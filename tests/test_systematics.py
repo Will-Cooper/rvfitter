@@ -2,6 +2,7 @@
 import logging
 
 import numpy as np
+import pytest
 
 from rvfitter import config, regions, systematics
 from rvfitter import templates as T
@@ -116,6 +117,15 @@ def test_template_spread_one_teff_step_about_the_best_fit(tmp_path, monkeypatch)
         out = systematics.template_spread_details(spec, sel, cfg, rng=np.random.default_rng(1))
         assert out['teff_steps'] == {'fake 2000/5/0/0': 10., 'fake 1900/5/0/0': 9., 'fake 2100/5/0/0': 11.}
         assert out['delta_modes'] == 427. and out['sd_templates'] == 1. and out['total'] == 1.
+    # two grids: their different physics is a separate source, added in quadrature to the Teff-step SD (pooling the
+    # grids' RVs with the Teff steps' would dilute it: SD of 9, 10, 11, 10, 18 is 3.7 km/s)
+    monkeypatch.setattr(systematics, 'grid_names', lambda t: ['fake', 'other'])
+    monkeypatch.setitem(REGISTRY, 'template_fit', lambda s, r, c, **k: fake(s, r, c, **k) if c.templates.grid != 'other'
+                        else MethodResult('template_fit', 18., 1., 1, [Measurement('template_fit', 'w', 18., 1., 0,
+                                                                                   dict(chi2=1e6, dof=1000))]))
+    out = systematics.template_spread_details(spec, sel, cfg, rng=np.random.default_rng(1))
+    assert out['grids'] == {'fake': 10., 'other': 18.}
+    assert out['total'] == pytest.approx(np.hypot(1., np.std([10., 18.], ddof=1)))
 
 
 def test_spread_follows_a_methods_override(tmp_path):

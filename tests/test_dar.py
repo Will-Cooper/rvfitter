@@ -100,7 +100,9 @@ def test_osiris_pa_convention_against_header_wcs():
 @pytest.mark.skipif(not TESTDATA, reason='RVFITTER_TESTDATA not set')
 def test_j1745_star_minus_sky_with_dar(real_telluric_model):
     """
-    J1745−1640 (auto): with the raw header the slit PA is known and s ≈ −0.05 is fixed; without it s is fitted
+    J1745−1640 (auto): at its own Teff prior (2100 K) the 9300 Å H2O band is not a safe reference, so only the
+    8200 Å node is left and the constant is unmeasured (flagged). The DAR machinery is checked at a 2400 K prior,
+    above that limit: with the raw header the slit PA is known and s ≈ −0.05 is fixed; without it s is fitted
     with a uniform prior, which widens the constant's error. Reported, not tuned to the benchmark.
     """
     from rvfitter import config
@@ -108,24 +110,30 @@ def test_j1745_star_minus_sky_with_dar(real_telluric_model):
     sci = Path(TESTDATA) / 'pypeit/R2500I/GTC54-15A0/OB0055/Science'
     spec1d = str(next(sci.glob('spec1d_*.fits')))
     raw = io.read_spectrum(sci / 'DENISJ174534.6-164053_tellcorr.fits', medium='vacuum', resolution=2602.)
-    out = {}
-    for known in (True, False):
+
+    def run(teff, known):
         c = config.Config()
         c.input.telluric_corrected, c.input.resolution = True, 2602.
         c.templates.local_dir = str(Path(TESTDATA) / 'templates/bt-settl-cifist/useful')
-        c.templates.teff_prior = 2100.
+        c.templates.teff_prior = teff
         c.calibration.wavelength_correction = 'auto'
         c.calibration.sky_source = c.calibration.telluric_source = spec1d
         c.input.raw_header_dir = str(Path(TESTDATA) / 'raw_headers') if known else None
-        _, info = wcorr.correct(raw, raw, c, 'J1745')
-        out[known] = info
+        return wcorr.correct(raw, raw, c, 'J1745')[1]
+
+    cool = run(2100., True)
+    assert not np.isfinite(cool['zp_star_sky']) and cool['zp_flags'] & wcorr.ZP_FLAGS['star_sky_unmeasured']
+    out = {}
+    for known in (True, False):
+        out[known] = info = run(2400., known)
         assert np.isfinite(info['zp_star_sky']) and info['star_sky']['n_nodes'] >= 2
         assert bool(info['zp_flags'] & wcorr.ZP_FLAGS['dar_pa_unknown']) is not known
     k, f = out[True], out[False]
     assert k['star_sky']['dar_mode'] == 'known' and k['zp_dar_s'] == pytest.approx(k['dar']['s'], abs=0.003)
     assert -0.1 < k['zp_dar_s'] < 0. and k['zp_dar_s_err'] < 0.05
     assert f['star_sky']['dar_mode'] == 'fitted' and f['zp_dar_s_err'] > 0.1
-    assert f['zp_star_sky_err'] > k['zp_star_sky_err']
+    # the fit's error (the template-family spread, also in the total, varies between runs and can hide this)
+    assert f['star_sky']['err_fit'] > k['star_sky']['err_fit']
 
 
 def test_dar_geometry_numpy_meta_values():

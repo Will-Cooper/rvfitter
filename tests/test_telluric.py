@@ -191,10 +191,21 @@ def test_o2a_dropped_for_cool_targets():
     """The catalogue marks O2 A as a safe zero-point reference only above 2800 K (the K I wings fill it below)"""
     spec = _observed()
     warm = TZ.measure(spec, resolution=R, teff=3200.)
-    cool = TZ.measure(spec, resolution=R, teff=2100.)
+    cool = TZ.measure(spec, resolution=R, teff=2500.)
     assert any(s['band'] == 'O2 A' and s['used'] for s in warm.segments)
     assert not any(s['band'] == 'O2 A' for s in cool.segments)
     assert cool.n_used == warm.n_used - sum(1 for s in warm.segments if s['band'] == 'O2 A' and s['used'])
+
+
+def test_h2o_9300_dropped_for_l_dwarfs():
+    """The catalogue marks the 9300 Å H2O band as a safe zero-point reference only above 2300 K: in L dwarfs the
+    star's own H2O (and FeH, CrH, Cs I) in the band biased the GTC star-sky constant by -6 to -13 km/s"""
+    spec = _observed()
+    warm = TZ.measure(spec, resolution=R, teff=2400.)
+    cool = TZ.measure(spec, resolution=R, teff=2200.)
+    assert any(s['band'] == 'H2O 9300' and s['used'] for s in warm.segments)
+    assert not any(s['band'] == 'H2O 9300' for s in cool.segments)
+    assert any(s['band'] == 'H2O 8200' and s['used'] for s in cool.segments)
 
 
 def test_pipeline_telluric_and_auto_modes():
