@@ -68,8 +68,9 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
     at its other parameters (one at a grid edge; measured if not a candidate), 'grids' {grid: rv} for each
     enabled grid (when several), 'window_modes' {mode: rv} for 'features' and 'full', and [km/s]
     'sd_templates' (the RMS of the Teff steps' RV − the best fit's RV), 'sd_grids' (the SD of the grids' RVs;
-    NaN with one grid, which has no grid choice), 'delta_modes' (full − features RV) and 'total', the
-    standard deviation (ddof = 1) of the 'teff_steps' and 'grids' RVs (sys_template; NaN with fewer than two).
+    NaN with one grid, which has no grid choice), 'delta_modes' (full − features RV) and 'total' (sys_template),
+    the standard deviation (ddof = 1) of the 'teff_steps' RVs (NaN with fewer than two) and, with several grids,
+    'sd_grids' in quadrature: the grids differ in their physics, so they are a separate source, not more points.
     The window modes are a diagnostic only: below R 4500 'features' is used because the grids model the
     molecular bands poorly, so a 'full' fit that disagrees is a model failure, not an uncertainty of the
     features fit (from R 4500 up both are the full spans). A variant that cannot be measured (ValueError) is
@@ -145,7 +146,9 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
     out['window_modes'][other] = rv(run(cfg, sel.get(method, []), seeds[2]))
     out['sd_grids'] = _sd(out['grids'].values())
     out['delta_modes'] = float(out['window_modes']['full'] - out['window_modes']['features'])
-    out['total'] = _sd([*out['teff_steps'].values(), *out['grids'].values()])
+    # the grids differ in their physics, not along one axis: their SD is a separate term, in quadrature (0 with one
+    # grid, which has no grid choice; NaN, i.e. unknown, when several are configured but fewer than two measured)
+    out['total'] = float(np.hypot(_sd(out['teff_steps'].values()), out['sd_grids'] if len(grids) > 1 else 0.))
     log.info('template spread (%s): %.2f km/s; one Teff step %.2f km/s about %s (of %d candidates), grids SD '
              '%.2f km/s; full − features windows %.2f km/s (diagnostic, not in the spread)', method, out['total'],
              out['sd_templates'], best.label if best is not None else '-', len(out['templates']), out['sd_grids'],
