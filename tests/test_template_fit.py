@@ -130,3 +130,31 @@ def test_windows_outside_the_template_are_dropped(method, caplog):
     assert 'dropping out (8500-8900 Å)' in caplog.text
     with pytest.raises(ValueError, match='contains no window: out'):
         REGISTRY[method](spec, [outside], cfg, rng=np.random.default_rng(0))
+
+
+def test_covered_regions_skips_species_a_grid_lacks():
+    """Diamondback has no Rb I/Cs I opacity: alone it loses those windows; with another grid it leaves the choice"""
+    from rvfitter.types import Region
+
+    class Grid:
+        axes = ('teff',)
+
+        def __init__(self, name):
+            self.name = name
+
+        def params(self, **p):
+            return p
+
+        def wave_range(self, **p):
+            return 6000., 10000.
+
+    rb = Region('BAND Rb I 7802', 'band', 7795., 7810., 7802.4)
+    na = Region('BAND Na I 8185+Na I 8197', 'band', 8178., 8204., 8191.)
+    db = C.Candidate('db', grid=Grid('sonora-diamondback'), params=(2000.,))
+    ci = C.Candidate('ci', grid=Grid('bt-settl-cifist'), params=(2000.,))
+    regs, cands = C.covered_regions('template_fit', [rb, na], [db])
+    assert regs == [na] and cands == [db]
+    regs, cands = C.covered_regions('template_fit', [rb, na], [db, ci])
+    assert regs == [rb, na] and [c.label for c in cands] == ['ci']
+    with pytest.raises(ValueError, match='no template grid models'):
+        C.covered_regions('template_fit', [rb], [db])

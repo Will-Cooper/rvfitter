@@ -224,8 +224,10 @@ def fit_epochs(spectra: Sequence[Spectrum], regions: Sequence[Sequence[Region]],
     resolution = res.pop()
     C.check_resolution(METHOD, resolution)
     cands = C.candidates(cfg, opts)
+    covered = [C.covered_regions(METHOD, r, cands) for r in regions]
+    regions = [r for r, _ in covered]
+    cands = [c for c in cands if all(any(c is k for k in ks) for _, ks in covered)]  # usable for every spectrum
     grid, points = _box(cands)
-    regions = [C.covered_regions(METHOD, r, cands) for r in regions]
     starts = [template_fit.measure(s, r, cfg, executor=executor, rng=g)
               for s, r, g in zip(spectra, regions, rng.spawn(len(spectra)), strict=True)]
     if not all(np.isfinite(s.rv) for s in starts):

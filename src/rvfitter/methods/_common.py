@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 
 from .. import broadening
+from .. import features as _features
 from .. import templates as T
 from ..combine import combine_regions
 from ..constants import C_KMS
@@ -100,8 +101,7 @@ def min_resolution(method: str) -> float:
     criterion (Kirkpatrick et al. 1999; McLean et al. 2003): R 1000 is an instrumental FWHM of 300 km/s, already
     wider than the alkali line cores, so an RV would come from blends and the broad molecular shape
     """
-    from ..features import features
-    use = [f.r_min for f in features() if (f.kind == 'line' if method == 'linecentre' else f.model_fidelity == 'good')
+    use = [f.r_min for f in _features.features() if (f.kind == 'line' if method == 'linecentre' else f.model_fidelity == 'good')
            and np.isfinite(f.r_min)]
     return float(min(use))
 
@@ -267,10 +267,26 @@ class Candidate:
         return self.grid.wave_range(**self.param_dict)
 
 
-def covered_regions(method: str, regions: Sequence[Region], cands: Sequence[Candidate]) -> list[Region]:
+def _absent(cand: Candidate) -> set[str]:
+    return set(T.ABSENT_SPECIES.get(cand.grid.name, ())) if cand.grid is not None else set()
+
+
+def _line_species(window: Region) -> set[str]:
+    return {f.species for f in _features.features() if f.kind == 'line' and window.wmin <= f.wave_vac <= window.wmax}
+
+
+def covered_regions(method: str, regions: Sequence[Region],
+                    cands: Sequence[Candidate]) -> tuple[list[Region], list[Candidate]]:
     """
-    The regions without the fitting windows that are not wholly inside every candidate template's wavelength range
-    (a WARNING names them; e.g. NIR data with an optical grid); ValueError when none remains
+    The regions and candidates a template method can use:
+
+    - fitting windows not wholly inside every candidate template's wavelength range are dropped (WARNING; e.g. NIR
+      data with an optical grid);
+    - a template cannot measure an RV from a line its grid has no opacity for (`templates.ABSENT_SPECIES`): windows
+      holding a line that no candidate models are dropped, then the candidates whose grid lacks a line of a kept
+      window (WARNING for each).
+
+    ValueError when no window or no candidate remains.
     """
     lo = max(c.wave_range[0] for c in cands)
     hi = min(c.wave_range[1] for c in cands)
@@ -281,7 +297,22 @@ def covered_regions(method: str, regions: Sequence[Region], cands: Sequence[Cand
         if len(dropped) == len(windows):
             raise ValueError(f'{method}: the templates cover {lo:.0f}-{hi:.0f} Å, which contains no window: {names}')
         log.warning('%s: the templates cover %.0f-%.0f Å: dropping %s', method, lo, hi, names)
-    return [r for r in regions if r not in dropped]
+    windows = [r for r in windows if r not in dropped]
+    species = {r.name: _line_species(r) for r in windows}
+    unmodelled = [r for r in windows if all(species[r.name] & _absent(c) for c in cands)]
+    if unmodelled:
+        names = ', '.join(r.name for r in unmodelled)
+        if len(unmodelled) == len(windows):
+            raise ValueError(f'{method}: no template grid models the lines of any window ({names})')
+        log.warning('%s: no template grid models the lines of %s: dropping them', method, names)
+        dropped += unmodelled
+    needed = set().union(*(species[r.name] for r in windows if r not in unmodelled))
+    kept = [c for c in cands if not needed & _absent(c)]
+    left_out = sorted({c.grid.name for c in cands if needed & _absent(c)})
+    if left_out:
+        log.warning('%s: %s left out of the template choice: no opacity for %s', method, ', '.join(left_out),
+                    ', '.join(sorted(needed & set().union(*(_absent(c) for c in cands)))))
+    return [r for r in regions if r not in dropped], kept
 
 
 def candidates(cfg: Any, opts: Mapping[str, Any]) -> list[Candidate]:

@@ -202,6 +202,12 @@ KNOWN_GRIDS: dict[str, GridMeta] = {
                      reference='Meisner et al. 2021', upstream='https://dataverse.harvard.edu/dataverse/lowz'),
 }
 
+# Line species a published grid has no opacity for, so its spectra have no such lines and a template from it cannot
+# measure an RV there (keyed by grid name: a property of the models, not of a local copy's metadata file).
+# Sonora Diamondback: the opacity list in each spectrum's header has Na and K but no Li, Rb or Cs; at 2000 K and
+# R 2500 its Rb I 7802/7949 depths are 0.04/0.00 (0.4-0.9 in BT-Settl, SAND, Bobcat and Elf Owl).
+ABSENT_SPECIES: dict[str, tuple[str, ...]] = {'sonora-diamondback': ('Li I', 'Rb I', 'Cs I')}
+
 
 def write_metadata(directory: str | Path, meta: GridMeta) -> Path:
     """Write `rvfitter_grid.toml` into a grid directory and return its path"""
