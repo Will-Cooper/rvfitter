@@ -97,6 +97,9 @@ def test_template_spread_one_teff_step_about_the_best_fit(tmp_path, monkeypatch)
         def params(self, **p):
             return dict(dict(logg=5., met=0., alpha=0.), **p)
 
+        def wave_range(self, **p):
+            return 3000., 30000.
+
     def cands(cfg, opts):
         t0 = cfg.templates.teff_prior
         return [C.Candidate(f'fake {t:g}/{g:g}/0/0', grid=Grid(), params=(t, g)) for t, g, _, _ in pts

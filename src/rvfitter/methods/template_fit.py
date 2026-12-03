@@ -219,7 +219,8 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     resolution = C.resolution_of(spectrum, cfg, opts)
     C.check_resolution(METHOD, resolution)
     cands = C.candidates(cfg, opts)
-    datas, kept = _prepare(spectrum, C.covered_regions(METHOD, regions, cands), opts, resolution)
+    regions, cands = C.covered_regions(METHOD, regions, cands)
+    datas, kept = _prepare(spectrum, regions, opts, resolution)
     if not datas:
         raise ValueError(f'no template-fit window has {opts["poly_degree"] + 10} usable pixels')
     rv_grid = _rv_grid(spectrum, opts)

@@ -831,7 +831,7 @@ All grids are converted to vacuum on reading, and their medium is verified again
 | `bt-settl-agss2009` | 400–70 000 | −0.5–6.0 | −4.0–+0.5 | [α/M] 0–0.4 | BT-Settl with Asplund et al. (2009) abundances | Non-solar metallicity, warmer stars | Allard et al. 2012 |
 | `sand` | 700–4000 | 2.0–6.0 | −2.4–+0.3 | [α/M] −0.05–0.4 | PHOENIX-based, metal-poor and alpha-enhanced (specific [M/H], [α/M] pairs) | M, L and T subdwarfs | Alvarado et al. 2024, RNAAS 8, 134 |
 | `sonora-bobcat` | 200–2400 | 3.0–5.5 | −0.5–+0.5 | C/O 0.5–1.5 | Cloud-free, chemical equilibrium | T and Y dwarfs; late-L dwarfs as a cloud-free comparison | Marley et al. 2021 |
-| `sonora-diamondback` | 900–2400 | 3.5–5.5 | −0.5–+0.5 | f_sed 0–8 (0 cloud-free) | Silicate clouds of variable sedimentation efficiency | Cloudy L and L/T transition dwarfs | Morley et al. 2024 |
+| `sonora-diamondback` | 900–2400 | 3.5–5.5 | −0.5–+0.5 | f_sed 0–8 (0 cloud-free) | Silicate clouds of variable sedimentation efficiency; no Li, Rb or Cs opacity, so the template methods skip those lines with it | Cloudy L and L/T transition dwarfs | Morley et al. 2024 |
 | `sonora-elfowl` | 275–2400 | 3.25–5.5 | −1.0–+1.0 | C/O 0.22–1.14, log K_zz 2–9 | Cloud-free, disequilibrium chemistry from vertical mixing | T and Y dwarfs, where CH4, CO and NH3 are out of equilibrium | Mukherjee et al. 2024; Wogan et al. 2025 |
 | `lowz` | 500–1600 | 3.5–5.25 | −2.5–+1.0 | C/O 0.1–0.85, log K_zz −1–10 | Cloud-free, low-metallicity, with mixing | Metal-poor T dwarfs; download manually and use [`templates.local_dir`](#templates-local_dir) | Meisner et al. 2021 |
 

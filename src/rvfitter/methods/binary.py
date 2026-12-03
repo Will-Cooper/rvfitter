@@ -94,7 +94,8 @@ def test(spectrum: Spectrum, regions: Sequence[Region], cfg: Any) -> dict:
     resolution = C.resolution_of(spectrum, cfg, opts)
     C.check_resolution('binary', resolution)
     cands = C.candidates(cfg, opts)
-    datas, _ = TF._prepare(spectrum, C.covered_regions('binary', regions, cands), opts, resolution)
+    regions, cands = C.covered_regions('binary', regions, cands)
+    datas, _ = TF._prepare(spectrum, regions, opts, resolution)
     if not datas:
         raise ValueError(f'binary test: no template-fit window has {opts["poly_degree"] + 10} usable pixels')
     rv_grid = TF._rv_grid(spectrum, opts)

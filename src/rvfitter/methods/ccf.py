@@ -287,7 +287,8 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     resolution = C.resolution_of(spectrum, cfg, opts)
     C.check_resolution(METHOD, resolution)
     cands = C.candidates(cfg, opts)
-    windows, masks = C.split_regions(C.covered_regions(METHOD, regions, cands))
+    regions, cands = C.covered_regions(METHOD, regions, cands)
+    windows, masks = C.split_regions(regions)
     if not windows:
         raise ValueError('no CCF windows among the regions')
     windows = C.segment(windows, resolution, opts['segment_res'])
