@@ -66,7 +66,8 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
     Returns 'templates' {label: rv} for each grid candidate (pinned) in the configured window mode, 'teff_steps'
     {label: rv} for the best-fitting candidate (least χ²) and the grid points one Teff step below and above it
     at its other parameters (one at a grid edge; measured if not a candidate), 'grids' {grid: rv} for each
-    enabled grid (when several; each on the windows every grid models, `methods._common.shared_regions`), 'window_modes' {mode: rv} for 'features' and 'full', and [km/s]
+    enabled grid (when several; each on the windows every grid models, `methods._common.shared_regions`),
+    'window_modes' {mode: rv} for 'features' and 'full', and [km/s]
     'sd_templates' (the RMS of the Teff steps' RV − the best fit's RV), 'sd_grids' (the SD of the grids' RVs;
     NaN with one grid, which has no grid choice), 'delta_modes' (full − features RV) and 'total' (sys_template),
     the standard deviation (ddof = 1) of the 'teff_steps' RVs (NaN with fewer than two) and, with several grids,
@@ -96,7 +97,9 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
         return np.nan if res is None else float(res.rv)
 
     try:
-        cands = C.candidates(cfg, {'teff_window': 300.})
+        # the candidates the main fit can choose from (a grid without a window's line is not one), so the Teff-step
+        # reference is never a template that fitted fewer windows
+        _, cands = C.covered_regions(method, regs, C.candidates(cfg, {'teff_window': 300.}))
     except ValueError as exc:
         log.warning('template spread not measured (sys_template is NaN): %s', exc)
         return out

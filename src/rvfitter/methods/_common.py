@@ -101,8 +101,8 @@ def min_resolution(method: str) -> float:
     criterion (Kirkpatrick et al. 1999; McLean et al. 2003): R 1000 is an instrumental FWHM of 300 km/s, already
     wider than the alkali line cores, so an RV would come from blends and the broad molecular shape
     """
-    use = [f.r_min for f in _features.features() if (f.kind == 'line' if method == 'linecentre' else f.model_fidelity == 'good')
-           and np.isfinite(f.r_min)]
+    use = [f.r_min for f in _features.features()
+           if (f.kind == 'line' if method == 'linecentre' else f.model_fidelity == 'good') and np.isfinite(f.r_min)]
     return float(min(use))
 
 
@@ -305,15 +305,16 @@ def covered_regions(method: str, regions: Sequence[Region],
             raise ValueError(f'{method}: the templates cover {lo:.0f}-{hi:.0f} Å, which contains no window: {names}')
         log.warning('%s: the templates cover %.0f-%.0f Å: dropping %s', method, lo, hi, names)
     windows = [r for r in windows if r not in dropped]
-    species = {r.name: _line_species(r) for r in windows}
-    unmodelled = [r for r in windows if all(species[r.name] & _absent(c) for c in cands)]
+    species = [_line_species(r) for r in windows]  # per region: a split window's pieces share its name
+    gone = [all(s & _absent(c) for c in cands) for s in species]
+    unmodelled = [r for r, g in zip(windows, gone, strict=True) if g]
     if unmodelled:
         names = ', '.join(r.name for r in unmodelled)
         if len(unmodelled) == len(windows):
             raise ValueError(f'{method}: no template grid models the lines of any window ({names})')
         log.warning('%s: no template grid models the lines of %s: dropping them', method, names)
         dropped += unmodelled
-    needed = set().union(*(species[r.name] for r in windows if r not in unmodelled))
+    needed = set().union(*(s for s, g in zip(species, gone, strict=True) if not g))
     kept = [c for c in cands if not needed & _absent(c)]
     left_out = sorted({c.grid.name for c in cands if needed & _absent(c)})
     if left_out:

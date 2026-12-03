@@ -158,6 +158,11 @@ def test_covered_regions_skips_species_a_grid_lacks():
     assert regs == [rb, na] and [c.label for c in cands] == ['ci']
     with pytest.raises(ValueError, match='no template grid models'):
         C.covered_regions('template_fit', [rb], [db])
+    # a window split across a gap keeps its name: species are per piece, so the K I piece stays
+    k = Region('BAND K I 7701+Rb I 7802', 'band', 7690., 7712., 7701.)
+    r = Region('BAND K I 7701+Rb I 7802', 'band', 7795., 7810., 7802.)
+    assert C.covered_regions('template_fit', [k, r], [db])[0] == [k]
+    assert C.covered_regions('template_fit', [r, k], [db])[0] == [k]
     # the grids SD compares like with like: every grid on the windows they all model
     assert C.shared_regions([rb, na], ['bt-settl-cifist', 'sonora-diamondback']) == [na]
     assert C.shared_regions([rb, na], ['bt-settl-cifist']) == [rb, na]
