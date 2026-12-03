@@ -275,6 +275,13 @@ def _line_species(window: Region) -> set[str]:
     return {f.species for f in _features.features() if f.kind == 'line' and window.wmin <= f.wave_vac <= window.wmax}
 
 
+def shared_regions(regions: Sequence[Region], grids: Iterable[str]) -> list[Region]:
+    """The regions without the fitting windows holding a line that any of `grids` has no opacity for"""
+    absent = set().union(*(T.ABSENT_SPECIES.get(g, ()) for g in grids))
+    windows, _ = split_regions(regions)
+    return [r for r in regions if not (r in windows and _line_species(r) & absent)]
+
+
 def covered_regions(method: str, regions: Sequence[Region],
                     cands: Sequence[Candidate]) -> tuple[list[Region], list[Candidate]]:
     """

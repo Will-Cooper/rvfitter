@@ -66,7 +66,7 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
     Returns 'templates' {label: rv} for each grid candidate (pinned) in the configured window mode, 'teff_steps'
     {label: rv} for the best-fitting candidate (least χ²) and the grid points one Teff step below and above it
     at its other parameters (one at a grid edge; measured if not a candidate), 'grids' {grid: rv} for each
-    enabled grid (when several), 'window_modes' {mode: rv} for 'features' and 'full', and [km/s]
+    enabled grid (when several; each on the windows every grid models, `methods._common.shared_regions`), 'window_modes' {mode: rv} for 'features' and 'full', and [km/s]
     'sd_templates' (the RMS of the Teff steps' RV − the best fit's RV), 'sd_grids' (the SD of the grids' RVs;
     NaN with one grid, which has no grid choice), 'delta_modes' (full − features RV) and 'total' (sys_template),
     the standard deviation (ddof = 1) of the 'teff_steps' RVs (NaN with fewer than two) and, with several grids,
@@ -131,11 +131,13 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
         dv = np.array(list(out['teff_steps'].values())[1:]) - out['teff_steps'][best.label]
         dv = dv[np.isfinite(dv)]
         out['sd_templates'] = float(np.sqrt(np.mean(dv ** 2))) if len(dv) else np.nan
-    # (2) each enabled grid (when several are configured)
+    # (2) each enabled grid (when several are configured), all on the windows every grid models, so their spread is
+    # the model physics; the line-to-line spread is already tau_line
     grids = grid_names(cfg.templates)
     if len(grids) > 1:
+        shared = C.shared_regions(regs, grids)
         for grid, seed in zip(grids, seeds[1].spawn(len(grids)), strict=True):
-            out['grids'][grid] = rv(run(_pinned(cfg, grid=grid), regs, seed))
+            out['grids'][grid] = rv(run(_pinned(cfg, grid=grid), shared, seed))
     # (3) the other window mode
     mode = cfg.regions.template_windows
     other = 'full' if mode == 'features' else 'features'
