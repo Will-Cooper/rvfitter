@@ -300,6 +300,7 @@ def test_jwst_resolution_rows():
     prism = {'instrument_names': ('NIRSPEC', 'JWST_NIRSPEC_PRISM')}
     assert io.implausible_resolution(118., prism) is None
     assert 'Jakobsen' in io.implausible_resolution(2000., prism)
+    assert 'no_slit' not in io._slit_meta({'TELESCOP': 'JWST', 'INSTRUME': 'NIRSPEC', 'GRATING': 'G395H'})
     assert io._slit_meta({'TELESCOP': 'JWST', 'INSTRUME': 'NIRSPEC', 'GRATING': 'G395H'})['instrument_names'] == \
         ('NIRSPEC', 'JWST_NIRSPEC_G395H')
 
@@ -326,3 +327,9 @@ def test_example_jwst_ifu():
     assert 1320. < spec.resolution < 3600. and not spec.meta['resolution_implausible']
     assert spec.meta['frame_in'] == 'barycentric' and spec.meta['frame_source'] == 'header:SPECSYS'
     assert np.nanmedian(spec.flux / spec.sigma) > 100.
+
+
+def test_fibre_spectrum_has_no_slit():
+    """A fibre-fed spectrum (SDSS/BOSS FIBERID, no slit width) gets no slit-centring term; a slit spectrum does"""
+    assert io._slit_meta({'FIBERID': 129})['no_slit'] == 'fibre spectrum (FIBERID 129)'
+    assert 'no_slit' not in io._slit_meta({'FIBERID': 129, 'SLITW': 1.0})
