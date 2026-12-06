@@ -479,3 +479,22 @@ def test_spextool_files(name, r, site):
     assert spec.resolution == r and spec.meta['site'] == site and spec.meta['medium_source'] == 'header:WAVETYPE'
     assert 6500. < spec.wave[0] < 9000. and 24000. < spec.wave[-1] < 26000.
     assert barycentric.correction(spec, 'auto', 'barycentric')[1] == 'computed'
+
+
+def test_two_row_image_with_wcs_is_flux_and_sigma_bands(tmp_path):
+    """A 2-row image whose first row is not a wavelength array (Magellan MagE/MASE: flux, uncertainty) takes its
+    wavelengths from the log-linear WCS; without a WCS it fails loudly rather than sorting fluxes into wavelengths"""
+    n = 2000
+    flux = 1. + 0.1 * np.random.default_rng(0).standard_normal(n)
+    hdr = fits.Header({'CRVAL1': 3.8, 'CDELT1': 2e-5, 'CRPIX1': 1, 'DC-FLAG': 1, 'AIRORVAC': 'vac'})
+    p = tmp_path / 'mage.fits'
+    fits.PrimaryHDU(np.vstack([flux, np.full(n, 0.05)]), header=hdr).writeto(p)
+    s = io.read_spectrum(p)
+    assert s.wave[0] == pytest.approx(10 ** 3.8) and s.wave[-1] == pytest.approx(10 ** (3.8 + 2e-5 * (n - 1)))
+    assert np.allclose(s.sigma, 0.05) and len(s.wave) == n
+    for k in ('CRVAL1', 'CDELT1', 'DC-FLAG'):
+        del hdr[k]
+    q = tmp_path / 'nowcs.fits'
+    fits.PrimaryHDU(np.vstack([flux, np.full(n, 0.05)]), header=hdr).writeto(q)
+    with pytest.raises(ValueError, match='not a monotonic wavelength array'):
+        io.read_spectrum(q)
