@@ -1175,12 +1175,24 @@ def _read_fits_generic(path: Path, hdu: int | str | None = None, columns: Any = 
             one = len(errs) == 1
             sigma = _clean_sigma(np.asarray(errs[0].data, dtype=float).ravel()) if one else np.full(len(flux), np.nan)
             unit = _image_unit(header)
-        else:  # rows
+        else:  # rows: wavelength, flux[, sigma]; or, with a wavelength WCS, bands flux[, sigma] on its grid
             arr = np.asarray(np.squeeze(ext.data), dtype=float)
             if arr.shape[0] > 3:
                 arr = arr.T
-            wave, flux = arr[0], arr[1]
-            sigma = _clean_sigma(arr[2]) if arr.shape[0] > 2 else np.full(len(wave), np.nan)
+            step = np.sign(np.diff(arr[0]))
+            step = step[np.isfinite(step)]
+            # a wavelength row is (nearly) monotonic; a flux row's steps are ~half up, half down. The common
+            # cleanup sorts and drops the odd duplicate/NaN/out-of-order sample, so tolerate a few
+            if len(step) and abs(step.mean()) >= 0.9:  # ≥95 per cent of steps share a sign
+                wave, flux = arr[0], arr[1]
+                sigma = _clean_sigma(arr[2]) if arr.shape[0] > 2 else np.full(len(wave), np.nan)
+            elif 'CRVAL1' in header:  # IRAF-style bands (e.g. Magellan MagE/MASE: flux, uncertainty)
+                wave = _wcs_wave(header, arr.shape[1])
+                flux = arr[0]
+                sigma = _clean_sigma(arr[1]) if arr.shape[0] > 1 else np.full(len(wave), np.nan)
+            else:
+                raise ValueError(f'{path.name}: HDU {idx}: the first row of the {arr.shape[0]}-row image is not a '
+                                 'monotonic wavelength array and the header has no wavelength WCS (CRVAL1)')
             unit = _image_unit(header)
     wave = _wave_to_angstrom(wave, unit, path.name)
     flux, sigma, note = _to_flambda(wave, flux, sigma, flux_unit, header, path.name)
