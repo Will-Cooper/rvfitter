@@ -270,7 +270,7 @@ def test_docs_box_states_the_defaults():
     root = Path(__file__).resolve().parents[1]
     for doc in ('README.md', 'docs/settings.md'):
         text = (root / doc).read_text()
-        assert 'Two settings that move RVs by tens of km/s' in text
+        assert 'One setting that moves RVs by tens of km/s' in text
         assert f'default `{config.Config().velocity_frame.correction}`' in text
 
 

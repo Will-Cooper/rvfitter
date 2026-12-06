@@ -4,12 +4,15 @@ refits = []
 
 [input]
 paths = [
-    "sxd_J0808+3157.fits",
-    "xtc_J1536+0646.fits",
+    "/home/wcooper/Documents/rvfitter/.claude/worktrees/gui-first/examples/near_infrared/sxd_J0808+3157.fits",
+    "/home/wcooper/Documents/rvfitter/.claude/worktrees/gui-first/examples/near_infrared/xtc_J1536+0646.fits",
 ]
 medium = "auto"
 medium_method = "ciddor"
 telluric_corrected = false
+objects = "auto"
+
+[input.cube]
 
 [grouping]
 
@@ -35,8 +38,7 @@ binary = false
 [regions]
 min_snr = 5.0
 telluric_strictness = 1.0
-max_regions = 12
-continuum_fwhm = 5.0
+continuum_fwhm = 3.0
 template_windows = "features"
 
 [regions.overrides]
@@ -45,8 +47,8 @@ template_windows = "features"
 systematic_floor = 0.0
 
 [calibration]
-wavelength_correction = "sky-if-needed"
 slit_prior = "auto"
+star_sky_applied = false
 seeing_fwhm = 0.8
 zero_point_known = false
 sky_segment_width = 250.0
@@ -56,7 +58,7 @@ telluric_template = true
 [parallel]
 
 [output]
-path = "output/results.csv"
+path = "/home/wcooper/Documents/rvfitter/.claude/worktrees/gui-first/examples/near_infrared/output/results.csv"
 formats = [
     "csv",
 ]
