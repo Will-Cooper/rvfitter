@@ -129,8 +129,6 @@ _SPEC: tuple[str | tuple, ...] = (
     ('template_window_delta_kms', 'systematics', 'template_window_delta', _num, None),
     # the SD of the configured grids' RVs (NaN with one grid): a model-choice diagnostic, not in sys_template
     ('template_grid_sd_kms', 'systematics', 'template_grid_sd', _num, None),
-    # how much the applied wavelength correction moved the RV (pipeline.wavelength_shift)
-    ('wavelength_shift_kms', 'barycentric', 'wavelength_shift_kms', _num, None),
     *TEMPLATE_COLUMNS,
     ('zp_sky_kms', 'systematics', 'zp_sky_kms', _num, None), ('zp_sky_err', 'systematics', 'zp_sky_err', _num, None),
     ('zp_sky_slope', 'systematics', 'zp_sky_slope', _num, None),
@@ -146,8 +144,6 @@ _SPEC: tuple[str | tuple, ...] = (
     ('slit_prior_kms', 'systematics', 'slit_prior', _num, None),  # the computed slit-centring prior, used or not
     # line centring used the opt-in template-calibrated shape correction (default False: model-free)
     ('linecentre_shape_correction', 'systematics', 'linecentre_shape_correction', bool, False),
-    ('wavelength_correction', 'barycentric', 'wavelength_correction_mode', str, ''),  # the configured mode
-    ('wavelength_correction_applied', 'barycentric', 'wavelength_correction', str, 'none'),  # what was applied
     ('zp_flags', 'barycentric', 'zp_flags', int, 0),  # pipeline.ZP_FLAGS bits
     ('rv_epoch_pvalue', 'epochs', 'pvalue', _num, None), ('rv_epoch_variable', 'epochs', 'variable', bool, False),
     ('n_epochs', 'epochs', 'n', int, 1),

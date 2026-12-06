@@ -126,18 +126,16 @@ def test_dotted_stem_and_floor(tmp_path):
 
 
 def test_zero_point_columns_and_total():
-    """sys_star_sky (an unapplied star - sky offset) enters rv_total_err; the correction and its flags are columns"""
+    """sys_star_sky (the slit prior or a measured star - sky term) enters rv_total_err; the flags are columns"""
     from rvfitter.types import ObjectResult
     sysd = {'template_spread': 1., 'wavelength_zero_point': 2., 'star_sky_systematic': 4., 'floor': 0.,
             'zp_star_sky': -3., 'zp_star_sky_err': 2.6, 'zp_star_sky_n': 1.}
     res = ObjectResult(object='X', files=['x.fits'], methods={}, adopted={'median': 20., 'err': 3.},
-                       systematics=sysd, barycentric={'wavelength_correction': 'sky',
-                                                      'wavelength_correction_mode': 'sky-if-needed', 'zp_flags': 1},
+                       systematics=sysd, barycentric={'zp_flags': 1},
                        binary={}, config_hash='h', version='v')
     row = results.to_table([res]).iloc[0]
     assert row['sys_star_sky'] == 4. and row['zp_star_sky_n'] == 1
     assert row['rv_total_err'] == pytest.approx(np.sqrt(9. + 1. + 4. + 16.))
-    assert row['wavelength_correction'] == 'sky-if-needed' and row['wavelength_correction_applied'] == 'sky'
     assert row['zp_flags'] == 1
 
 
@@ -146,3 +144,9 @@ def test_refitted_column():
     refit.refitted = True
     df = results.to_table([plain, refit])
     assert df['refitted'].tolist() == [False, True] and df['refitted'].dtype == bool
+
+
+def test_removed_columns_absent():
+    header = results.to_table([make_result()]).columns
+    for name in ('wavelength_shift_kms', 'wavelength_correction', 'wavelength_correction_applied'):
+        assert name not in header
