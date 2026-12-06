@@ -39,8 +39,6 @@ class Backend(Protocol):
 
     def frame_status(self, spectrum: Any, cfg: Any) -> Any: ...
 
-    def wavelength_status(self, spectrum: Any, cfg: Any) -> str: ...
-
     def setting_advice(self, spectrum: Any, cfg: Any, result: Any = None) -> dict[str, tuple[Any, str]]: ...
 
     def select_regions(self, spectrum: Any, cfg: Any, with_overrides: bool = False) -> dict[str, list[Any]]: ...
@@ -123,11 +121,6 @@ class LazyBackend:
         from rvfitter import barycentric
         vf = cfg.velocity_frame
         return barycentric.status(spectrum, vf.correction, vf.frame, vf.overrides)
-
-    def wavelength_status(self, spectrum: Any, cfg: Any) -> str:
-        """What the wavelength correction does for ``spectrum`` (``config.wavelength_status``)"""
-        from rvfitter import config
-        return config.wavelength_status(spectrum, cfg)
 
     def regime(self, spectrum: Any) -> str:
         """E.g. 'low-resolution optical' (``config.regime_for``)."""

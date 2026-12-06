@@ -10,7 +10,7 @@ from rvfitter import plotting
 from rvfitter.types import ObjectResult
 
 
-@pytest.mark.parametrize('fn', ['plot_line_fits', 'plot_ccf', 'plot_adopted', 'plot_wavelength_correction'])
+@pytest.mark.parametrize('fn', ['plot_line_fits', 'plot_ccf', 'plot_adopted'])
 def test_returns_figure(fn):
     fig = getattr(plotting, fn)(synthetic_result())
     assert isinstance(fig, Figure)
@@ -32,7 +32,7 @@ def test_missing_data_raises():
 
 def test_make_all_and_save(tmp_path):
     names = set(plotting.make_all(synthetic_result()))
-    assert {'line_fits', 'ccf', 'adopted', 'wavelength_correction'} <= names
+    assert {'line_fits', 'ccf', 'adopted'} <= names and 'wavelength_correction' not in names
     paths = plotting.save_all([synthetic_result()], tmp_path)
     assert paths
     assert all(p.stat().st_size > 0 and p.suffix == '.pdf' for p in paths)

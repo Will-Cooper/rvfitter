@@ -21,8 +21,6 @@ from matplotlib.figure import Figure
 from matplotlib.text import Text
 from matplotlib.transforms import blended_transform_factory
 
-from . import features
-from .calibration import sky_zeropoint
 from .config import METHOD_LABELS
 from .results import EXCLUDE_FLAGS
 from .types import Measurement, ObjectResult
@@ -30,7 +28,7 @@ from .types import Measurement, ObjectResult
 log = logging.getLogger(__name__)
 
 __all__ = ['style_context', 'plot_line_fits', 'plot_ccf', 'plot_adopted', 'plot_corner',
-           'plot_wavelength_correction', 'make_all', 'save_all']
+           'make_all', 'save_all']
 
 COLOURS = ('#000000', '#004488', '#DDAA33')  # black, blue, gold; then the same three dashed
 GREY = '0.45'
@@ -140,13 +138,6 @@ def _top_label(ax, x: float, text: str, line: bool = True) -> None:
         ax.axvline(x, color=GREY, ls='--', lw=0.8, zorder=0)
     ax.text(x, 1.02, _t(text), color=GREY, ha='center', va='bottom', fontsize=7,
             transform=blended_transform_factory(ax.transData, ax.transAxes))
-
-
-def _bracket(ax, lo: float, hi: float, text: str) -> None:
-    """A grey bracket marker along the top of the axes for a band (text '⊕' for a telluric band)"""
-    tr = blended_transform_factory(ax.transData, ax.transAxes)
-    ax.plot([lo, lo, hi, hi], [1.0, 1.03, 1.03, 1.0], color=GREY, lw=0.8, transform=tr, clip_on=False)
-    ax.text(0.5 * (lo + hi), 1.04, text, color=GREY, ha='center', va='bottom', fontsize=7, transform=tr)
 
 
 def _rv_text(ax, m: Measurement) -> None:
@@ -262,48 +253,12 @@ def plot_corner(result: ObjectResult) -> Figure:
     return fig
 
 
-# ------------------------------------------------------------------------------- wavelength correction
-@_styled
-def plot_wavelength_correction(result: ObjectResult) -> Figure:
-    """Sky Δv(λ) per segment, the applied correction curve and the telluric nodes (if measured)"""
-    cur = result.barycentric.get('wavelength_curves') or {}
-    sky, tell, applied = cur.get('sky_zeropoint'), cur.get('telluric_zeropoint'), cur.get('wavelength_correction')
-    if not (sky or tell):
-        raise ValueError(f'{result.object}: no wavelength-correction curves were measured')
-    fig = Figure(figsize=(6, 3), layout='tight')
-    ax = fig.add_subplot()
-    waves = []
-    for curve, col, label in ((sky, COLOURS[0], 'Sky segments'), (tell, COLOURS[2], 'Telluric nodes')):
-        if curve and len(curve['node_wave']):
-            ax.errorbar(curve['node_wave'], curve['node_dv'], yerr=curve['node_err'], fmt='o', ms=3, color=col,
-                        lw=1, label=label)
-            waves += list(curve['node_wave'])
-    if applied and applied.get('source') not in (None, 'none'):
-        w = np.linspace(min(waves), max(waves), 500)
-        dv = np.full_like(w, applied['constant_kms'])
-        for key in ('sky', 'telluric'):
-            if applied.get(key):
-                dv = dv + sky_zeropoint.curve_at(applied[key], w)[0]
-        ax.plot(w, dv, color=COLOURS[1], lw=1.2, label=f'Applied ({applied["source"]})')
-    ax.axhline(0, color=GREY, ls=':', lw=0.8)
-    for f in features.features():
-        if f.kind == 'telluric' and min(waves) < f.wmax and f.wmin < max(waves):
-            _bracket(ax, f.wmin, f.wmax, r'$\oplus$')
-    ax.set_xlabel(f'Wavelength [{_ang()}]')
-    ax.set_ylabel(f'$\\Delta v$ [{_kms()}]')
-    ax.legend(fontsize=7, frameon=False)
-    return fig
-
-
 # ------------------------------------------------------------------------------------------------ driver
 _AVAILABLE = {
     'line_fits': (plot_line_fits, lambda r: _measurements(r, 'linecentre', 'model')),
     'ccf': (plot_ccf, lambda r: _measurements(r, 'ccf', 'ccf')),
     'adopted': (plot_adopted, lambda r: any(np.isfinite(m.rv) for x in r.methods.values() for m in x.measurements)),
     'corner': (plot_corner, lambda r: _measurements(r, 'forward_mcmc', 'samples')),
-    'wavelength_correction': (plot_wavelength_correction, lambda r: (r.barycentric.get('wavelength_curves') or {})
-                              .get('sky_zeropoint') or (r.barycentric.get('wavelength_curves') or {})
-                              .get('telluric_zeropoint')),
 }
 
 

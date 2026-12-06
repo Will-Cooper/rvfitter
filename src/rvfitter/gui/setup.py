@@ -31,12 +31,11 @@ FIELDS = (
     ('input.medium', 'Wavelengths'),
     ('methods.enabled', 'Methods'),
     ('velocity_frame.correction', 'Velocity correction'),
-    ('calibration.wavelength_correction', 'Wavelength fix'),
     ('templates.grid', 'Templates'),
 )
 SOURCE_TEXT = {'header': 'from header', 'estimated': 'estimated: check', 'implausible': 'estimate out of range: type R',
                'default': 'default', 'user': 'set by you'}
-FRAME_PATH, WAVE_PATH = 'velocity_frame.correction', 'calibration.wavelength_correction'
+FRAME_PATH = 'velocity_frame.correction'
 # the README / settings-guide box on the two settings that move RVs by tens of km/s
 BIG_SETTINGS_LINK = f' <a href="{guide_url("two-settings")}">Why this matters</a>'
 SOURCE_ROLE = {'estimated': 'flagged', 'implausible': 'failed'}  # theme colour roles of the tags that need a look
@@ -75,12 +74,12 @@ class SetupPanel(QWidget):
     cubeRequested = Signal()
 
     def __init__(self, cfg: Any, template_status: Callable[[Any], dict], frame_status: Callable[[Any, Any], Any],
-                 wavelength_status: Callable[[Any, Any], str], parent: QWidget | None = None):
+                 parent: QWidget | None = None):
         super().__init__(parent)
         self._template_status = template_status  # Backend.template_status
-        self._frame_status, self._wavelength_status = frame_status, wavelength_status  # the Backend's
-        # what the velocity and wavelength corrections will do for the detected spectrum, and how big they are
-        self.status = {FRAME_PATH: QLabel(), WAVE_PATH: QLabel()}
+        self._frame_status = frame_status  # the Backend's
+        # what the velocity correction will do for the detected spectrum, and how big it is
+        self.status = {FRAME_PATH: QLabel()}
         for lab in self.status.values():
             lab.setWordWrap(True)
             lab.setOpenExternalLinks(True)
@@ -276,8 +275,8 @@ class SetupPanel(QWidget):
         self._show_status()
 
     def _show_status(self) -> None:
-        """The velocity-frame and wavelength rows: what happens to the detected spectrum and its size (gold when the
-        frame is unknown: Measure RVs then asks)"""
+        """The velocity-frame row: what happens to the detected spectrum and its size (gold when the frame is
+        unknown: Measure RVs then asks)"""
         if not self._detected:
             return
         spectrum, cfg = self._detected[0], self.get_config()
@@ -285,7 +284,6 @@ class SetupPanel(QWidget):
         lab = self.status[FRAME_PATH]
         lab.setText(st.text + '.' + BIG_SETTINGS_LINK)
         lab.setStyleSheet(f'color: {theme.colour("flagged", lab.palette()).name()}' if st.state == 'unknown' else '')
-        self.status[WAVE_PATH].setText(self._wavelength_status(spectrum, cfg) + BIG_SETTINGS_LINK)
 
     def _show_method_note(self) -> None:
         """A gold note on each ticked method that is not recommended for the detected spectrum (never blocks it)"""

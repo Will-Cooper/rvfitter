@@ -202,9 +202,6 @@ class FakeBackend:
         state = self.frame_state if vf.correction == 'auto' else self.frame_apply_state
         return FrameStatus(state, -20.9 * (state == 'computed'), 'test inputs', 25., vf.frame)
 
-    def wavelength_status(self, spectrum, cfg):
-        return 'test wavelength status'
-
     def regime(self, spectrum):
         return 'low-resolution optical'
 

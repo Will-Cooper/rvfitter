@@ -231,8 +231,7 @@ class MainWindow(QMainWindow):
 
         # tabs
         self.tabs = QTabWidget()
-        self.setup = SetupPanel(cfg, self.backend.template_status, self.backend.frame_status,
-                                self.backend.wavelength_status)
+        self.setup = SetupPanel(cfg, self.backend.template_status, self.backend.frame_status)
         self.setup.advancedRequested.connect(self.advanced_settings)
         self.setup.cubeRequested.connect(self.choose_cube)
         self.tabs.addTab(_scrolled(self.setup), 'Setup')
