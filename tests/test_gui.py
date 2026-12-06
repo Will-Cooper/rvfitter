@@ -598,6 +598,11 @@ def test_choice_fields_are_combo_boxes_from_config(qtbot):
     assert set(form.editor('output.formats').boxes) == set(config.OUTPUT_FORMATS)
     assert set(form.editor('methods.enabled').boxes) == set(config.METHOD_NAMES)
     assert isinstance(form.editor('input.telluric_corrected').widget, QCheckBox)
+    tc = form.editor('input.telluric_corrected')  # optional: unset, false and true are three states
+    assert tc.get() is None
+    for v in (True, False, None):
+        tc.set(v)
+        assert tc.get() is v
     assert form.editor('schema_version') is None
     assert form.get_config() == config.Config()
 

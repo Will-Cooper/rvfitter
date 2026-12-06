@@ -102,7 +102,9 @@ When R is unknown, the low-resolution defaults are used, with a WARNING.
 ### `input.telluric_corrected`
 
 Whether the spectra are already telluric-corrected.
-True or false; default false.
+True or false; default unset, which acts as false for the masking but declares nothing.
+Setting it explicitly also tells rvfitter whether the tellurics are still in the input: with no sky spectrum and no `calibration.telluric_source`, `false` makes it measure the star's telluric zero point from the input itself, whereas `true` (or unset, with no reader evidence) does not, and `sys_wavezp` is then the arc RMS, a lower bound (`zp_flags` bit `wavezp_arc_only`).
+A setting that contradicts the reader (e.g. a PypeIt spec1d, which is uncorrected) wins, with a WARNING.
 When true, the telluric masking of the regions is relaxed, since the bands no longer absorb.
 Set it for telluric-corrected coadds and for all space data (JWST), which has no telluric absorption.
 We note that the star's own zero point from its telluric lines then needs the uncorrected file, through [`calibration.telluric_source`](#calibration-telluric_source), and that `telluric_ref` cannot run on corrected spectra.

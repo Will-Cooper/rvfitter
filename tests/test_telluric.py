@@ -296,9 +296,10 @@ def _no_sky_input(corrected=None) -> Spectrum:
     return Spectrum(raw.wave, raw.flux, raw.sigma, None, meta, 'synthetic', None)
 
 
-def _arc_cfg() -> config.Config:
+def _arc_cfg(declared=None) -> config.Config:
     cfg = _budget_cfg()
     cfg.calibration.wave_rms_kms = 1.
+    cfg.input.telluric_corrected = declared
     return cfg
 
 
@@ -320,6 +321,37 @@ def test_telluric_not_measured_when_corrected_or_unknown(corrected, caplog):
     assert systematics.wavelength_zero_point(spec) == pytest.approx(wcorr.arc_kms(spec))
     assert any(r.levelname == 'WARNING' and 'cannot be checked' in r.message and 'lower bound' in r.message
                for r in caplog.records)
+
+
+def test_default_is_unset_and_behaves_as_before():
+    assert config.Config().input.telluric_corrected is None
+    raw = _no_sky_input()
+    _, info = wcorr.measure(raw, raw, _arc_cfg(None), 'X')
+    assert np.isnan(info['zp_tell_kms']) and info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
+
+
+def test_explicit_false_without_reader_evidence_is_measured(caplog):
+    raw = _no_sky_input()  # the reader says nothing
+    caplog.set_level('INFO')
+    spec, info = wcorr.measure(raw, raw, _arc_cfg(False), 'X')
+    assert np.isfinite(info['zp_tell_kms']) and not info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
+    assert 'from input.telluric_corrected' in caplog.text
+
+
+def test_explicit_true_is_not_measured():
+    raw = _no_sky_input()
+    _, info = wcorr.measure(raw, raw, _arc_cfg(True), 'X')
+    assert np.isnan(info['zp_tell_kms']) and info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
+
+
+def test_config_contradicting_the_reader_wins_with_a_warning(caplog):
+    raw = _no_sky_input(corrected=False)
+    _, info = wcorr.measure(raw, raw, _arc_cfg(True), 'X')  # reader: uncorrected; config: corrected
+    assert np.isnan(info['zp_tell_kms']) and info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
+    assert any(r.levelname == 'WARNING' and 'contradicts the reader' in r.message for r in caplog.records)
+    raw = _no_sky_input(corrected=True)
+    _, info = wcorr.measure(raw, raw, _arc_cfg(False), 'X')  # reader: corrected; config: uncorrected
+    assert np.isfinite(info['zp_tell_kms'])
 
 
 def test_input_with_sky_is_unchanged_by_the_header_flag(caplog):
