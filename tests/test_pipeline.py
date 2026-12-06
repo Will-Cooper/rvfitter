@@ -359,12 +359,3 @@ def test_unknown_frame_is_warned_and_flagged(fakes, monkeypatch, caplog):
     assert (table['bary_source'] == 'unknown').all() and (table['bary_kms'] == 0.).all()
     assert (table['zp_flags'] & wcorr.ZP_FLAGS['frame_unknown']).all()
     assert 'VELOCITY FRAME UNKNOWN for B_0.fits' in caplog.text and '±30.0 km/s' in caplog.text
-
-
-def test_wavelength_shift_is_minus_the_applied_dv_at_the_regions():
-    from rvfitter.calibration import sky_zeropoint
-    from rvfitter.types import Region
-    s = sky_zeropoint.apply(spec('A'), None, constant_kms=5.)
-    sel = {'ccf': [Region('a', 'line', 7400., 7410., 7405.), Region('t', 'telluric', 7600., 7700., None)]}
-    assert pipeline.wavelength_shift(s, sel) == pytest.approx(-5.)
-    assert pipeline.wavelength_shift(spec('A'), sel) == 0.

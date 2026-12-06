@@ -8,10 +8,10 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from rvfitter import config, io, pipeline, systematics
+from rvfitter import config, io, pipeline, results, systematics
 from rvfitter.calibration import wavelength_correction as wcorr
 from rvfitter.types import Spectrum
-from test_telluric import REGS, SLIT_META, _budget_cfg, _observed
+from test_telluric import SLIT_META, _budget_cfg, _observed, _star_and_sky
 
 TIES = {'WSKYERR': 2.9, 'WSTARERR': 6.3, 'WSTARCOR': True}
 
@@ -37,47 +37,47 @@ def test_config_accepts_numbers_and_header_cards():
             with pytest.raises(config.ConfigError, match=key):
                 cfg.validate()
         setattr(cfg.calibration, key, getattr(config.Config().calibration, key))
-    cfg.calibration.zero_point_tied, cfg.calibration.wavelength_correction = 3., 'sky'
-    with pytest.raises(config.ConfigError, match='replaces the tie'):
-        cfg.validate()
 
 
 def test_tied_replaces_sys_wavezp_but_the_curve_is_still_measured():
     raw = _tied()
-    cfg = _budget_cfg('none')
-    spec, info = wcorr.correct(raw, raw, cfg, 'X', regions=REGS)
+    cfg = _budget_cfg()
+    spec, info = wcorr.measure(raw, raw, cfg, 'X')
     assert np.isfinite(info['zp_sky_kms']) and np.isfinite(info['zp_sky_err'])  # the check is still reported
     w = np.array([8190., 8520.])
     measured = float(systematics.wavelength_zero_point(spec, wave=w))
-    assert pipeline._wavelength_term(spec, info, w, cfg, 'X') == (measured, 'measured')
+    assert pipeline._wavelength_term(spec, w, cfg, 'X') == (measured, 'measured')
     cfg.calibration.zero_point_tied = 3.5
-    assert pipeline._wavelength_term(spec, info, w, cfg, 'X') == (3.5, 'tied (calibration.zero_point_tied = 3.5)')
+    assert pipeline._wavelength_term(spec, w, cfg, 'X') == (3.5, 'tied (calibration.zero_point_tied = 3.5)')
     cfg.calibration.zero_point_tied = 'header:WSKYERR'
-    assert pipeline._wavelength_term(spec, info, w, cfg, 'X')[0] == 2.9
+    assert pipeline._wavelength_term(spec, w, cfg, 'X')[0] == 2.9
     cfg.calibration.zero_point_tied = 'header:NOPE'
     with pytest.raises(ValueError, match='tied.fits: no header card NOPE'):
-        pipeline._wavelength_term(spec, info, w, cfg, 'X')
+        pipeline._wavelength_term(spec, w, cfg, 'X')
     bad = replace(spec, meta={**spec.meta, 'header': {'WSKYERR': float('nan')}})
     cfg.calibration.zero_point_tied = 'header:WSKYERR'
     with pytest.raises(ValueError, match='not a velocity'):
-        pipeline._wavelength_term(bad, info, w, cfg, 'X')
+        pipeline._wavelength_term(bad, w, cfg, 'X')
 
 
-def test_slit_prior_header_and_the_double_correction_guard(caplog):
+def test_slit_prior_header_and_the_star_sky_applied_guard(caplog, monkeypatch):
     raw = _tied()
-    cfg = _budget_cfg('auto')
-    _, info = wcorr.correct(raw, raw, cfg, 'X', regions=REGS)
-    assert info['applied'] == 'star' and info['star_sky_applied']  # unguarded: auto applies the constant
+    monkeypatch.setattr(wcorr, 'matching_object', lambda path, spec, *a, **k: spec)  # the telluric_source is the input
+    cfg = _budget_cfg()
+    cfg.calibration.telluric_source = 'telluric.fits'
+    caplog.set_level('INFO')
+    spec, info = wcorr.measure(raw, raw, cfg, 'X')
+    assert np.isfinite(info['zp_star_sky']) and 'is not applied' in caplog.text  # measured, reported only
+    np.testing.assert_array_equal(spec.wave, raw.wave)
+    caplog.clear()
     cfg.calibration.star_sky_applied = 'header:WSTARCOR'
     cfg.calibration.slit_prior = 'header:WSTARERR'
-    caplog.set_level('INFO')
-    spec, info = wcorr.correct(raw, raw, cfg, 'X', regions=REGS)
-    assert info['applied'] == 'none' and not info['star_sky_applied'] and np.isfinite(info['zp_star_sky'])
-    assert 'already applied in the reduction' in caplog.text
+    spec, info = wcorr.measure(raw, raw, cfg, 'X')
+    assert np.isfinite(info['zp_star_sky']) and 'already applied in the reduction' in caplog.text
     term = wcorr.star_sky_term(info, spec, np.array([8190.]), cfg, 'X')
     assert term['value'] == 6.3 and term['flags'] & wcorr.ZP_FLAGS['slit_prior']
     with pytest.raises(ValueError, match='no header card WSTARCOR'):
-        wcorr.correct(_tied({}), _tied({}), cfg, 'X', regions=REGS)
+        wcorr.measure(_tied({}), _tied({}), cfg, 'X')
 
 
 def test_coadd_cards_come_from_its_spec1d_tables(tmp_path):
@@ -98,3 +98,28 @@ def test_coadd_cards_come_from_its_spec1d_tables(tmp_path):
     assert io.header_value(spec, 'WSTARCOR') is True
     with pytest.raises(ValueError, match='no header card WSTARC'):
         io.header_value(spec, 'WSTARC')
+
+
+@pytest.mark.parametrize('applied', [False, True])
+def test_sys_wavezp_and_star_sky_pinned_and_not_double_counted(applied, monkeypatch):
+    """The numbers the code before the removal of wavelength_correction gave in its mode `none` for a measured
+    star - sky constant of 25 km/s: the constant never enters sys_wavezp or sys_star_sky, whether or not the
+    reduction applied it (calibration.star_sky_applied)"""
+    from rvfitter.types import ObjectResult
+    raw = _star_and_sky(25.)
+    monkeypatch.setattr(wcorr, 'matching_object', lambda path, spec, *a, **k: spec)
+    cfg = _budget_cfg()
+    cfg.calibration.telluric_source = 'telluric.fits'
+    cfg.calibration.star_sky_applied = applied
+    at = np.array([8190., 8520.])
+    spec, info = wcorr.measure(raw, raw, cfg, 'X')
+    wzp = float(systematics.wavelength_zero_point(spec, wave=at))
+    ss = wcorr.star_sky_term(info, spec, at, cfg, 'X')['value']
+    assert wzp == pytest.approx(3.1877417775682213, rel=1e-12) and ss == pytest.approx(17.652416401721048, rel=1e-12)
+    assert info['zp_star_sky'] == pytest.approx(25.452115078746058, rel=1e-12)  # measured, reported, not an error
+    res = ObjectResult(object='X', files=['x.fits'], methods={}, adopted={'median': 20., 'err': 3.},
+                       systematics={'template_spread': 1., 'wavelength_zero_point': wzp, 'star_sky_systematic': ss,
+                                    'floor': 0.}, barycentric={}, binary={}, config_hash='h', version='v')
+    row = results.to_table([res]).iloc[0]
+    assert row['sys_wavezp'] == pytest.approx(wzp)
+    assert row['rv_total_err'] == pytest.approx(np.sqrt(9. + 1. + wzp ** 2 + ss ** 2))

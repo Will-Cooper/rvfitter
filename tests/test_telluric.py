@@ -151,9 +151,10 @@ def test_unavailable_model_skips_cleanly(tmp_path, monkeypatch, caplog):
     res = REGISTRY['telluric_ref'](spec, [], cfg_of({'input': {'resolution': 2500.}}), rng=np.random.default_rng(0))
     assert not np.isfinite(res.rv) and res.measurements[0].flag & 1
     cfg = config.Config()
-    cfg.calibration.wavelength_correction = 'telluric'
-    _, info = wcorr.correct(spec, spec, cfg, 'X')
-    assert info['applied'] == 'none' and info['zp_flags'] & wcorr.ZP_FLAGS['telluric_unavailable']
+    cfg.calibration.telluric_source = 'telluric.fits'  # the telluric term is only measured when asked for
+    out, info = wcorr.measure(spec, spec, cfg, 'X')
+    assert info['zp_flags'] & wcorr.ZP_FLAGS['telluric_unavailable'] and np.isnan(info['zp_tell_kms'])
+    np.testing.assert_array_equal(out.wave, spec.wave)
 
 
 def test_transmission_scaling_and_shift():
@@ -208,67 +209,6 @@ def test_h2o_9300_dropped_for_l_dwarfs():
     assert any(s['band'] == 'H2O 8200' and s['used'] for s in cool.segments)
 
 
-def test_pipeline_telluric_and_auto_modes():
-    raw = _observed(with_sky=True)
-    cfg = config.Config()
-    cfg.input.resolution = R
-    cfg.calibration.telluric_template = False
-    cfg.calibration.wavelength_correction = 'none'
-    spec0, info0 = wcorr.correct(raw, raw, cfg, 'X')  # 'none': the telluric term is not measured
-    assert info0['applied'] == 'none' and np.isnan(info0['zp_tell_kms'])
-    cfg.calibration.wavelength_correction = 'telluric'
-    spec, info = wcorr.correct(raw, raw, cfg, 'X')
-    assert info['applied'] == 'telluric' and np.isfinite(info['zp_tell_kms'])
-    assert np.isfinite(info['zp_star_sky']) and abs(info['zp_star_sky']) < 3. * info['zp_star_sky_err'] + 2.
-    assert info['zp_star_sky_n'] >= 1 and info['zp_flags'] & wcorr.ZP_FLAGS['telluric_applied']
-    lam = 9300.
-    corrected = float(np.interp(lam, raw.wave, spec.wave))
-    assert (lam / corrected - 1.) * 299792.458 == pytest.approx(_dv_true(lam), abs=5.)
-    # 'auto' (opt-in): the sky curve when needed, plus the star - sky constant when measured
-    regs = [Region('Na I', 'line', 8175., 8205.), Region('Rb I', 'line', 7940., 7960.),
-            Region('Cs I', 'line', 8515., 8530.)]
-    # sky-if-needed applies the sky curve only; the constant is measured and reported, not applied
-    cfg.calibration.wavelength_correction = 'sky-if-needed'
-    spec_d, info_d = wcorr.correct(raw, raw, cfg, 'X', regions=regs)
-    assert info_d['applied'] == 'sky' and not info_d.get('star_sky_applied')
-    assert np.isfinite(info_d['zp_star_sky']) and info_d['zp_star_sky_n'] >= 2
-    for mode in ('auto',):
-        cfg.calibration.wavelength_correction = mode
-        spec_a, info_a = wcorr.correct(raw, raw, cfg, 'X', regions=regs)
-        assert info_a['applied'] == 'sky+star' and info_a['star_sky_applied']
-        assert info_a['zp_flags'] & wcorr.ZP_FLAGS['star_sky_applied']
-        assert info_a['zp_star_sky_n'] >= 2 and info_a['star_sky']['method'] == 'direct sky'
-        assert abs(info_a['zp_star_sky']) < 3. * info_a['zp_star_sky_err'] + 2.  # the star sees the sky's curve
-        wc = spec_a.meta['wavelength_correction']
-        assert wc['constant_kms'] == pytest.approx(info_a['zp_star_sky']) and wc['sky'] is not None
-        # the constant's error is sys_star_sky, not part of sys_wavezp, which is the applied per-region sky's
-        assert set(info_a['sky_windows']) == {r.name for r in regs}
-        assert systematics.wavelength_zero_point(spec_a) == pytest.approx(wc['sky']['zp_sky_err'])
-    nosky = Spectrum(raw.wave, raw.flux, raw.sigma, None, raw.meta, 'x')
-    _, info_t = wcorr.correct(nosky, nosky, cfg, 'X', regions=regs)
-    assert info_t['applied'] == 'none' and info_t['zp_flags'] & wcorr.ZP_FLAGS['no_sky']
-
-
-def test_telluric_curve_refused_far_from_nodes(caplog):
-    """A region far from every telluric node is not corrected by the telluric curve; the WARNING names the region,
-    its nearest usable node and the distance"""
-    raw = _observed()
-    cfg = config.Config()
-    cfg.input.resolution = R
-    cfg.calibration.telluric_template = False
-    cfg.calibration.wavelength_correction = 'telluric'
-    _, ok = wcorr.correct(raw, raw, cfg, 'X', regions=[Region('Na I', 'line', 8180., 8200.)])
-    assert ok['applied'] == 'telluric'
-    out, bad = wcorr.correct(raw, raw, cfg, 'X', regions=[Region('X', 'line', 10700., 10720.)])
-    assert bad['applied'] == 'none' and bad['zp_flags'] & wcorr.ZP_FLAGS['telluric_refused']
-    assert np.array_equal(out.wave, raw.wave)
-    tzp = out.meta['telluric_zeropoint']
-    k = int(np.argmax(tzp['node_wave']))
-    msg = next(r.getMessage() for r in caplog.records if 'not applied' in r.getMessage())
-    node = tzp['node_wave'][k]
-    assert f'X: {10710. - node:.0f} Å from H2O' in msg and f'(node at {node:.0f} Å)' in msg
-
-
 # ------------------------------------------------------------------------------- the absolute zero-point budget
 REGS = [Region('Na I', 'line', 8175., 8205.), Region('Rb I', 'line', 7940., 7960.),
         Region('Cs I', 'line', 8515., 8530.)]
@@ -284,11 +224,10 @@ def _star_and_sky(constant: float, slit_meta: bool = True) -> Spectrum:
     return Spectrum(star.wave, star.flux, star.sigma, None, meta, 'synthetic', sky)
 
 
-def _budget_cfg(mode: str = 'sky-if-needed') -> config.Config:
+def _budget_cfg() -> config.Config:
     cfg = config.Config()
     cfg.input.resolution = R
     cfg.calibration.telluric_template = False
-    cfg.calibration.wavelength_correction = mode
     return cfg
 
 
@@ -299,63 +238,13 @@ def _expected_slit_prior(wave: np.ndarray, at: np.ndarray) -> float:
     return float(np.sqrt(np.mean(v * v)))
 
 
-def test_distortion_plus_constant_recovered_and_applied():
-    """Sky = distortion; star = distortion + 25 km/s: 'auto' applies both, the constant's error is sys_star_sky"""
-    raw = _star_and_sky(25.)
-    spec, info = wcorr.correct(raw, raw, _budget_cfg('auto'), 'X', regions=REGS)
-    assert info['applied'] == 'sky+star' and info['star_sky_applied']
-    ss = info['star_sky']
-    assert ss['n_nodes'] >= 2 and ss['consistent'] and ss['p'] > 0.01
-    assert abs(info['zp_star_sky'] - 25.) < 3. * info['zp_star_sky_err'] + 1., ss
-    # the spread over the telluric-fit star models (template families, smooth star) is in the constant's error
-    assert ss['family'] and ss['zp_star_sky_err'] == pytest.approx(np.hypot(ss['err_fit'], ss['err_family']))
-    # the applied correction is the distortion plus the constant, wherever the sky is measured
-    for lam in (7950., 8190., 8520.):
-        applied = float(sky_zeropoint.applied_dv(spec.meta, lam))
-        assert applied == pytest.approx(_dv_true(lam) + 25., abs=3. * info['zp_star_sky_err'] + 3.), lam
-    lam = np.array([8190., 8520.])
-    term = wcorr.star_sky_term(info, spec, lam, _budget_cfg(), 'X')
-    # no slit PA: s is fitted, and the term is the RMS of σ(a + s·D) at the measurements' wavelengths
-    d = wcorr._dar_nodes(info, lam)
-    var = info['zp_star_sky_err'] ** 2 + d ** 2 * ss['s_err'] ** 2 + 2. * d * ss['cov_as']
-    assert info['zp_flags'] & wcorr.ZP_FLAGS['dar_pa_unknown'] and abs(ss['s']) < 3. * ss['s_err'] + 0.1
-    assert term['value'] == pytest.approx(np.sqrt(np.mean(var))) and 'measured' in term['term']
-    assert np.isfinite(term['prior'])  # the slit prior is reported even when the constant was measured
-
-
-def test_auto_applies_constant_on_sky_tied_spectrum():
-    """A spectrum already tied to the sky (no sky distortion; the star 25 km/s off it): the sky tests find nothing
-    to correct, and 'auto' still applies the measured star - sky constant, alone ('star'); sky-if-needed does not"""
-    flat = lambda w: 0. * w  # noqa: E731
-    sky = _observed(dv_func=flat, with_sky=True).sky
-    star = _observed(dv_func=lambda w: 25. + 0. * w)
-    raw = Spectrum(star.wave, star.flux, star.sigma, None, {**star.meta, **SLIT_META}, 'synthetic', sky)
-    spec, info = wcorr.correct(raw, raw, _budget_cfg('auto'), 'X', regions=REGS)
-    assert info['zp_flags'] & wcorr.ZP_FLAGS['sky_not_needed'] and not info['zp_flags'] & wcorr.ZP_FLAGS['sky_applied']
-    assert info['applied'] == 'star' and info['star_sky_applied']
-    assert info['zp_flags'] & wcorr.ZP_FLAGS['star_sky_applied']
-    assert abs(info['zp_star_sky'] - 25.) < 3. * info['zp_star_sky_err'] + 1.
-    wc = spec.meta['wavelength_correction']
-    assert wc['sky'] is None and wc['constant_kms'] == pytest.approx(info['zp_star_sky'])
-    assert wc['constant_err'] == pytest.approx(info['zp_star_sky_err'])
-    for lam in (7950., 8520.):  # the constant (plus the fitted DAR term) everywhere
-        applied = float(sky_zeropoint.applied_dv(spec.meta, lam))
-        assert applied == pytest.approx(25., abs=3. * info['zp_star_sky_err'] + 3.)
-    # its error is sys_star_sky (measured), and sys_wavezp still carries the measured, unapplied sky curve's error
-    term = wcorr.star_sky_term(info, spec, np.array([8190., 8520.]), _budget_cfg('auto'), 'X')
-    assert 'measured' in term['term'] and term['value'] >= info['zp_star_sky_err'] - 1e-9
-    assert np.isfinite(systematics.wavelength_zero_point(spec))
-    _, info_s = wcorr.correct(raw, raw, _budget_cfg(), 'X', regions=REGS)
-    assert info_s['applied'] == 'none' and not info_s['star_sky_applied']
-
-
 def test_unmeasured_constant_uses_slit_prior(caplog):
-    """No telluric constraint (the input is telluric-corrected): sky applied, sys_star_sky = the slit-centring prior"""
+    """No telluric constraint (the input is telluric-corrected): sys_star_sky = the slit-centring prior"""
     raw = _star_and_sky(25.)
     cfg = _budget_cfg()
     cfg.input.telluric_corrected = True
-    spec, info = wcorr.correct(raw, raw, cfg, 'X', regions=REGS)
-    assert info['applied'] == 'sky' and not info['star_sky_applied'] and np.isnan(info['zp_star_sky'])
+    spec, info = wcorr.measure(raw, raw, cfg, 'X')
+    assert np.isnan(info['zp_star_sky']) and np.isfinite(info['zp_sky_kms'])
     at = np.array([8190., 7950., 8520.])
     term = wcorr.star_sky_term(info, spec, at, cfg, 'X')
     dc = wcorr._dar_nodes(info, at) - np.mean(wcorr._dar_nodes(info, at))
@@ -373,26 +262,25 @@ def test_unmeasured_constant_uses_slit_prior(caplog):
     assert known['value'] == 0. and known['flags'] == 0  # the term is defined as 0, not unknown
     cfg.calibration.zero_point_known = False
     bare = _star_and_sky(25., slit_meta=False)
-    _, info2 = wcorr.correct(bare, bare, cfg, 'X', regions=REGS)
+    _, info2 = wcorr.measure(bare, bare, cfg, 'X')
     caplog.set_level('WARNING')
     t2 = wcorr.star_sky_term(info2, bare, at, cfg, 'X')
     assert np.isnan(t2['value']) and t2['flags'] & wcorr.ZP_FLAGS['zp_unconstrained']
     assert 'unconstrained' in t2['term'] and 'absolute wavelength zero point is unconstrained' in caplog.text
 
 
-@pytest.mark.parametrize('mode', ['sky', 'none'])
-def test_measured_offset_value_never_enters_the_error(mode, monkeypatch):
-    """A measured but unapplied star - sky constant (0 or 60 km/s) gives the same error terms: never its value"""
+def test_measured_offset_value_never_enters_the_error(monkeypatch):
+    """A measured star - sky constant (0 or 60 km/s) gives the same error terms: never its value"""
     terms = []
     for constant in (0., 60.):
         raw = _star_and_sky(constant)
-        cfg = _budget_cfg(mode)
+        cfg = _budget_cfg()
         cfg.calibration.telluric_source = 'telluric.fits'  # measured from the input itself (patched below)
         monkeypatch.setattr(wcorr, 'matching_object', lambda *a, _raw=raw, **k: _raw)
-        spec, info = wcorr.correct(raw, raw, cfg, 'X', regions=REGS)
-        assert not info['star_sky_applied'] and abs(info['zp_star_sky'] - constant) < 10.  # measured
-        assert info['applied'] == ('sky' if mode == 'sky' else 'none')
-        from rvfitter import systematics
+        spec, info = wcorr.measure(raw, raw, cfg, 'X')
+        assert abs(info['zp_star_sky'] - constant) < 10.  # measured
+        assert info['star_sky']['method'] == 'direct sky' and info['zp_star_sky_n'] >= 2
+        np.testing.assert_array_equal(spec.wave, raw.wave)
         at = np.array([8190., 8520.])
         term = wcorr.star_sky_term(info, spec, at, cfg, 'X')
         terms.append((term['value'], systematics.wavelength_zero_point(spec, wave=at)))

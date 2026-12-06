@@ -53,7 +53,6 @@ def test_j1745():
     c.velocity_frame.frame = 'heliocentric'
     c.methods.enabled = ['template_fit']
     c.methods.binary = True
-    c.calibration.wavelength_correction = 'none'
     obj = pipeline.run(c, [str(sci / 'DENISJ174534.6-164053_tellcorr.fits')], n_procs=1)[0]
     row = results.to_table([obj]).iloc[0]
     e = obj.binary['epochs'][0]

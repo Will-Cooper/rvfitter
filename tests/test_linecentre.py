@@ -126,33 +126,27 @@ J1745 = Path('pypeit/R2500I/GTC54-15A0/OB0055/Science')
 @pytest.mark.data
 @pytest.mark.slow
 def test_j1745(caplog):
-    """J1745−1640: per-line and method RVs without and with the default sky correction (reported, not tuned)"""
+    """J1745−1640: per-line and method RVs (reported, not tuned)"""
     from rvfitter import pipeline, results
     root = os.environ.get('RVFITTER_TESTDATA')
     if not root:
         pytest.skip('RVFITTER_TESTDATA not set')
     sci = Path(root) / J1745
-    out = {}
-    for mode in ('none', 'sky-if-needed'):
-        c = config.Config()
-        c.input.telluric_corrected = True
-        c.velocity_frame.correction = 'skip'
-        c.velocity_frame.frame = 'heliocentric'
-        c.input.resolution = 2602.
-        c.methods.enabled = ['linecentre']
-        c.calibration.wavelength_correction = mode
-        c.calibration.sky_source = str(next(sci.glob('spec1d_*.fits')))
-        obj = pipeline.run(c, [str(sci / 'DENISJ174534.6-164053_tellcorr.fits')], n_procs=1)[0]
-        m = obj.methods['linecentre']
-        total = float(results.to_table([obj]).iloc[0]['rv_total_err'])
-        for x in m.measurements:
-            log.info('%s %s: %.2f ± %.2f km/s (flag %d)', mode, x.region, x.rv, x.rv_err, x.flag)
-        log.info('%s: %.2f ± %.2f km/s (total %.2f; z %.2f)', mode, m.rv, m.rv_err, total,
-                 abs(m.rv - 26.2) / np.hypot(2.3, total))
-        assert m.n_regions >= 3 and np.isfinite(m.rv) and np.isfinite(total)
-        out[mode] = m.rv
-    # sky-if-needed applies the sky curve and drops the K I lines (in its unmeasured O2 A gap)
-    assert out['sky-if-needed'] != pytest.approx(out['none'])
+    c = config.Config()
+    c.input.telluric_corrected = True
+    c.velocity_frame.correction = 'skip'
+    c.velocity_frame.frame = 'heliocentric'
+    c.input.resolution = 2602.
+    c.methods.enabled = ['linecentre']
+    c.calibration.sky_source = str(next(sci.glob('spec1d_*.fits')))
+    obj = pipeline.run(c, [str(sci / 'DENISJ174534.6-164053_tellcorr.fits')], n_procs=1)[0]
+    m = obj.methods['linecentre']
+    total = float(results.to_table([obj]).iloc[0]['rv_total_err'])
+    for x in m.measurements:
+        log.info('%s: %.2f ± %.2f km/s (flag %d)', x.region, x.rv, x.rv_err, x.flag)
+    log.info('%.2f ± %.2f km/s (total %.2f; z %.2f)', m.rv, m.rv_err, total,
+             abs(m.rv - 26.2) / np.hypot(2.3, total))
+    assert m.n_regions >= 3 and np.isfinite(m.rv) and np.isfinite(total)
 
 
 def _blended(shift_aa: float = 0.6, ratio: float = 0.6):

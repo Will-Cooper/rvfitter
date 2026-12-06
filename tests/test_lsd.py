@@ -61,30 +61,28 @@ J1745 = Path('pypeit/R2500I/GTC54-15A0/OB0055/Science')
 @pytest.mark.data
 @pytest.mark.slow
 def test_j1745():
-    """J1745−1640: LSD RV without and with the default sky correction (reported, not tuned)"""
+    """J1745−1640: LSD RV (reported, not tuned)"""
     from rvfitter import pipeline, results
     root = os.environ.get('RVFITTER_TESTDATA')
     if not root:
         pytest.skip('RVFITTER_TESTDATA not set')
     sci = Path(root) / J1745
-    for mode in ('none', 'sky-if-needed'):
-        c = config.Config()
-        c.templates.local_dir = str(Path(root) / 'templates' / 'bt-settl-cifist' / 'useful')
-        c.templates.teff_prior = 2100.
-        c.input.telluric_corrected = True
-        c.input.resolution = 2602.
-        c.velocity_frame.correction = 'skip'
-        c.velocity_frame.frame = 'heliocentric'
-        c.methods.enabled = ['lsd']
-        c.calibration.wavelength_correction = mode
-        c.calibration.sky_source = str(next(sci.glob('spec1d_*.fits')))
-        obj = pipeline.run(c, [str(sci / 'DENISJ174534.6-164053_tellcorr.fits')], n_procs=1)[0]
-        m = obj.methods['lsd']
-        d = m.measurements[0].diagnostics
-        total = float(results.to_table([obj]).iloc[0]['rv_total_err'])
-        log.info('%s: lsd %.2f ± %.2f km/s (total %.2f; z %.2f stat, %.2f total; zero point %.2f; vsini %s, < %.0f; '
-                 '%d mask lines; template %s)', mode, m.rv, m.rv_err, total, abs(m.rv - 26.2) / np.hypot(2.3, m.rv_err),
-                 abs(m.rv - 26.2) / np.hypot(2.3, total), d['mask_zero_point'], d['vsini'], d['vsini_upper'],
-                 d['n_mask_lines'], d['template'])
-        # lsd alone: the template spread is measured with lsd itself, so rv_total_err is defined
-        assert np.isfinite(m.rv) and np.isfinite(total)
+    c = config.Config()
+    c.templates.local_dir = str(Path(root) / 'templates' / 'bt-settl-cifist' / 'useful')
+    c.templates.teff_prior = 2100.
+    c.input.telluric_corrected = True
+    c.input.resolution = 2602.
+    c.velocity_frame.correction = 'skip'
+    c.velocity_frame.frame = 'heliocentric'
+    c.methods.enabled = ['lsd']
+    c.calibration.sky_source = str(next(sci.glob('spec1d_*.fits')))
+    obj = pipeline.run(c, [str(sci / 'DENISJ174534.6-164053_tellcorr.fits')], n_procs=1)[0]
+    m = obj.methods['lsd']
+    d = m.measurements[0].diagnostics
+    total = float(results.to_table([obj]).iloc[0]['rv_total_err'])
+    log.info('lsd %.2f ± %.2f km/s (total %.2f; z %.2f stat, %.2f total; zero point %.2f; vsini %s, < %.0f; '
+             '%d mask lines; template %s)', m.rv, m.rv_err, total, abs(m.rv - 26.2) / np.hypot(2.3, m.rv_err),
+             abs(m.rv - 26.2) / np.hypot(2.3, total), d['mask_zero_point'], d['vsini'], d['vsini_upper'],
+             d['n_mask_lines'], d['template'])
+    # lsd alone: the template spread is measured with lsd itself, so rv_total_err is defined
+    assert np.isfinite(m.rv) and np.isfinite(total)

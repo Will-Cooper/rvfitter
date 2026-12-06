@@ -77,7 +77,6 @@ def inject(cfg, template: Spectrum, wave: np.ndarray, resolution: float, snr: fl
            airmass: float | None = None, pwv: float | None = None) -> Table:
     """Run the injections and return the summary table: per injected RV, one row per method, then 'adopted'"""
     cfg = copy.deepcopy(cfg)
-    cfg.calibration.wavelength_correction = 'none'
     # synthetic spectra have no observation: the reduction-specific (possibly header-backed) calibration settings
     # take their defaults, so the tied-spectrum recipe (e.g. zero_point_tied = "header:WSKYERR") still injects
     default = config.CalibrationConfig()

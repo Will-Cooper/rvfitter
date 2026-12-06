@@ -224,10 +224,10 @@ def wavelength_zero_point(spectrum: Spectrum, *, wave: np.ndarray | Sequence[flo
 
     - Arc RMS (`wavelength_correction.arc_kms`): a lower bound, since an internally consistent arc fit can hide a
       distortion of the whole solution (J1745: arc RMS ≈3 km/s against a +10 to +25 km/s sky-line distortion).
-    - Zero point: the RMS, over the measurements' wavelengths `wave`, of the uncertainty σ(λ) of the applied curve
-      (meta['wavelength_correction']), else of the measured but unapplied one (sky, else telluric); for a sky curve
-      the model spread is added in quadrature. A measured offset's value is never an error (it is applied, or the
-      slit-centring prior covers it). Without `wave`, the curve's summary error. NaN if neither term is known.
+    - Zero point: the RMS, over the measurements' wavelengths `wave`, of the uncertainty σ(λ) of the measured curve
+      (sky, else telluric); for a sky curve the model spread is added in quadrature. A measured offset's value is
+      never an error (the slit-centring prior covers it). Without `wave`, the curve's summary error. NaN if neither
+      term is known.
     """
     meta = spectrum.meta
     arc = arc_kms(spectrum)
@@ -235,13 +235,8 @@ def wavelength_zero_point(spectrum: Spectrum, *, wave: np.ndarray | Sequence[flo
     if lam is not None:
         lam = lam[np.isfinite(lam)]
         lam = lam if len(lam) else None
-    wc = meta.get('wavelength_correction') or {}
-    if wc.get('sky') or wc.get('telluric'):  # applied (a star − sky constant's error is sys_star_sky)
-        sky = bool(wc.get('sky'))
-        curve = wc['sky' if sky else 'telluric']
-    else:  # measured but not applied
-        sky = bool(meta.get('sky_zeropoint'))
-        curve = meta.get('sky_zeropoint') or meta.get('telluric_zeropoint')
+    sky = bool(meta.get('sky_zeropoint'))
+    curve = meta.get('sky_zeropoint') or meta.get('telluric_zeropoint')
     zp = np.nan
     if curve and lam is None:
         zp = float(curve.get('zp_sky_err' if sky else 'zp_tell_err', np.nan))

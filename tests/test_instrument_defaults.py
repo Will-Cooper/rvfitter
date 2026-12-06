@@ -24,7 +24,7 @@ def _speex(instrument_names=('SpeX Spectrograph', 'uSpeX')):
 
 def _budget(spec, cfg):
     """(rv_total_err, zp flags) of a 5 km/s measurement through the zero-point terms, as the pipeline forms them"""
-    spec, info = wcorr.correct(spec, spec, cfg, 'X')
+    spec, info = wcorr.measure(spec, spec, cfg, 'X')
     term = wcorr.star_sky_term(info, spec, WAVE[::100], cfg, 'X')
     wavezp = systematics.wavelength_zero_point(spec, wave=WAVE[::100])
     return results._quad(5., 1., wavezp, term['value']), info['zp_flags'] | term['flags']
@@ -59,7 +59,7 @@ def test_typical_value_gives_finite_total_with_flags(typical, caplog):
 def test_config_override_wins(typical):
     cfg = config.Config()
     cfg.calibration.wave_rms_kms = 9.
-    spec, info = wcorr.correct(_speex(), _speex(), cfg, 'X')
+    spec, info = wcorr.measure(_speex(), _speex(), cfg, 'X')
     assert wcorr.arc_kms(spec) == 9. and 'calibration.wave_rms_kms' in spec.meta['wave_rms_source']
     assert info['zp_flags'] & FLAGS['wave_rms_assumed']
 
@@ -67,7 +67,7 @@ def test_config_override_wins(typical):
 def test_config_override_works_for_unknown_instrument():
     cfg = config.Config()
     cfg.calibration.wave_rms_kms = 3.
-    spec, info = wcorr.correct(_speex(('Mystery',)), _speex(('Mystery',)), cfg, 'X')
+    spec, info = wcorr.measure(_speex(('Mystery',)), _speex(('Mystery',)), cfg, 'X')
     assert wcorr.arc_kms(spec) == 3. and info['zp_flags'] & FLAGS['wave_rms_assumed']
 
 
@@ -79,7 +79,7 @@ def test_unknown_instrument_is_nan(typical):
 def test_file_arc_rms_is_not_replaced(typical):
     spec = _speex()
     spec.meta['wave_rms'] = 0.5
-    out, info = wcorr.correct(spec, spec, config.Config(), 'X')
+    out, info = wcorr.measure(spec, spec, config.Config(), 'X')
     assert 'wave_rms_kms' not in out.meta and not info['zp_flags'] & FLAGS['wave_rms_assumed']
 
 
@@ -98,7 +98,7 @@ def test_spextool_spectra_get_scale_and_seeing(name):
     spec = io.read_spectrum(Path(root) / 'gemma_spectra' / 'spectra' / name)
     cfg = config.Config()
     cfg.calibration.wave_rms_kms = 5.
-    spec, info = wcorr.correct(spec, spec, cfg, 'X')
+    spec, info = wcorr.measure(spec, spec, cfg, 'X')
     term = wcorr.star_sky_term(info, spec, spec.wave[::200], cfg, 'X')
     assert np.isfinite(term['value']) and info['zp_flags'] & FLAGS['seeing_assumed']
     assert np.isfinite(systematics.wavelength_zero_point(spec, wave=spec.wave[::200]))
