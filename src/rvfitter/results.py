@@ -127,6 +127,8 @@ _SPEC: tuple[str | tuple, ...] = (
     'rv_total_err',
     # the template_fit RV with full spans − with feature windows: a model-failure diagnostic, not in sys_template
     ('template_window_delta_kms', 'systematics', 'template_window_delta', _num, None),
+    # the SD of the configured grids' RVs (NaN with one grid): a model-choice diagnostic, not in sys_template
+    ('template_grid_sd_kms', 'systematics', 'template_grid_sd', _num, None),
     # how much the applied wavelength correction moved the RV (pipeline.wavelength_shift)
     ('wavelength_shift_kms', 'barycentric', 'wavelength_shift_kms', _num, None),
     *TEMPLATE_COLUMNS,

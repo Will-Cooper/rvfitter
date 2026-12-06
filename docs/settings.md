@@ -201,7 +201,7 @@ The model-atmosphere grid used by `template_fit`, `ccf`, `lsd`, `forward_mcmc` a
 
 The grid name, or a list of names; default `bt-settl-cifist`.
 Templates are downloaded and cached on first use.
-With several grids, all are searched together and their spread enters the error budget as a systematic.
+With several grids, all are searched together; the spread of their RVs is reported as a diagnostic (column `template_grid_sd_kms`), not added to the error, because the grids differ in their physics and the choice between them is a choice of model.
 We recommend BT-Settl-CIFIST for late-M and L dwarfs in the optical, because it covers 1200–7000 K at solar metallicity, its medium has been verified against the NIST alkali lines, and it is the grid of the validation on 56 GTC/OSIRIS spectra ([methods.md](methods.md#validation-on-published-spectra)).
 For cooler, metal-poor or near-infrared targets, see [Choosing a model grid](#choosing-a-model-grid).
 Listing two physically different grids is the most direct way to see how much the RV depends on the model physics.
@@ -869,7 +869,7 @@ Between 2000 and 4000 K the CIFIST grid is validated here on M and L dwarfs, and
 Between 1300 and 2000 K, in the L dwarfs, clouds shape the spectrum, so the cloudy grids come first.
 Below 1300 K, in the T dwarfs, CH4, CO and NH3 are out of equilibrium and clouds matter less, so the cloud-free disequilibrium grid `sonora-elfowl` comes first.
 
-When in doubt, list two grids in [`templates.grid`](#templates-grid): their spread enters the error as a systematic.
+When in doubt, list two grids in [`templates.grid`](#templates-grid): the best-fitting one is used, and the spread of their RVs is reported as a diagnostic.
 
 ## References
 

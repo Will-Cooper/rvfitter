@@ -68,7 +68,7 @@ def fakes(monkeypatch):
     monkeypatch.setattr(systematics, 'wavelength_zero_point', lambda s, **kw: 0.5)
     monkeypatch.setattr(systematics, 'template_spread_details',
                         lambda s, r, c, *, executor=None, rng, method: dict(
-                            total=0.4, delta_modes=0.3, window_modes=dict(full=1.3, features=1.)))
+                            total=0.4, delta_modes=0.3, sd_grids=np.nan, window_modes=dict(full=1.3, features=1.)))
     monkeypatch.setattr(pipeline, 'REGISTRY', {'ccf': FakeMethod('ccf'), 'template_fit': FakeMethod('template_fit'),
                                                'telluric_ref': FakeMethod('telluric_ref', fail=True)})
     return types.SimpleNamespace(calls=calls)
@@ -224,11 +224,12 @@ def test_binary_test_only_when_enabled(fakes, monkeypatch, enabled):
 def test_template_window_delta_is_a_column_and_warns_only_beyond_3_total_errors(fakes, monkeypatch, caplog):
     for delta, warns in ((0.3, False), (-317., True)):
         monkeypatch.setattr(systematics, 'template_spread_details', lambda *a, d=delta, **k: dict(
-            total=0.4, delta_modes=d, window_modes=dict(full=1. + d, features=1.)))
+            total=0.4, delta_modes=d, sd_grids=2.5, window_modes=dict(full=1. + d, features=1.)))
         caplog.clear()
         res = pipeline.run(config.loads(config.dumps(CFG)), INPUTS[:1], n_procs=1, failures=[])
         row = results.to_table(res).iloc[0]
         assert row['template_window_delta_kms'] == delta and row['sys_template'] == 0.4
+        assert row['template_grid_sd_kms'] == 2.5  # reported, not in sys_template
         assert any('full-span template fit (-316.00 km/s)' in r.getMessage() for r in caplog.records
                    if r.levelno == logging.WARNING) is warns
 
@@ -238,7 +239,8 @@ def test_failed_template_method_leaves_no_template_term(fakes, monkeypatch):
     model-free line centring alone has no template systematic (absent, not unknown)"""
     monkeypatch.setattr(pipeline, 'REGISTRY', {'linecentre': FakeMethod('linecentre'),
                                                'template_fit': FakeMethod('template_fit', fail=True)})
-    monkeypatch.setattr(systematics, 'template_spread_details', lambda *a, **k: dict(total=np.nan, delta_modes=np.nan))
+    monkeypatch.setattr(systematics, 'template_spread_details',
+                        lambda *a, **k: dict(total=np.nan, delta_modes=np.nan, sd_grids=np.nan))
     cfg = config.loads(config.dumps(CFG))
     cfg.methods.enabled = ['linecentre', 'template_fit']
     res = pipeline.run(cfg, INPUTS, n_procs=1, failures=[])
@@ -256,7 +258,7 @@ def test_template_spread_uses_an_enabled_template_method(fakes, monkeypatch, ena
     def details(s, sel, c, *, executor=None, rng, method):
         assert method in sel  # its own selected regions
         seen.append(method)
-        return dict(total=0.4, delta_modes=0.3, window_modes=dict(full=1.3, features=1.))
+        return dict(total=0.4, delta_modes=0.3, sd_grids=np.nan, window_modes=dict(full=1.3, features=1.))
 
     monkeypatch.setattr(systematics, 'template_spread_details', details)
     monkeypatch.setattr(pipeline, 'REGISTRY', {m: FakeMethod(m) for m in enabled})
