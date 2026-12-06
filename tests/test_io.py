@@ -498,3 +498,11 @@ def test_two_row_image_with_wcs_is_flux_and_sigma_bands(tmp_path):
     fits.PrimaryHDU(np.vstack([flux, np.full(n, 0.05)]), header=hdr).writeto(q)
     with pytest.raises(ValueError, match='not a monotonic wavelength array'):
         io.read_spectrum(q)
+    # an explicit wavelength row with a NaN and one swapped pair stays wavelengths even with a WCS present
+    wave = np.linspace(7000., 9000., n)
+    wave[100], (wave[200], wave[201]) = np.nan, (wave[201], wave[200])
+    r = tmp_path / 'rows.fits'
+    fits.PrimaryHDU(np.vstack([wave, flux, np.full(n, 0.05)]),
+                    header=fits.Header({'CRVAL1': 3.8, 'CDELT1': 2e-5, 'AIRORVAC': 'vac'})).writeto(r)
+    s = io.read_spectrum(r)
+    assert 7000. <= s.wave[0] and s.wave[-1] <= 9000. and np.allclose(s.sigma, 0.05)

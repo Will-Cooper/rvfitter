@@ -1179,8 +1179,11 @@ def _read_fits_generic(path: Path, hdu: int | str | None = None, columns: Any = 
             arr = np.asarray(np.squeeze(ext.data), dtype=float)
             if arr.shape[0] > 3:
                 arr = arr.T
-            step = np.diff(arr[0])
-            if np.all(step > 0) or np.all(step < 0):
+            step = np.sign(np.diff(arr[0]))
+            step = step[np.isfinite(step)]
+            # a wavelength row is (nearly) monotonic; a flux row's steps are ~half up, half down. The common
+            # cleanup sorts and drops the odd duplicate/NaN/out-of-order sample, so tolerate a few
+            if len(step) and abs(step.mean()) >= 0.9:  # ≥95 per cent of steps share a sign
                 wave, flux = arr[0], arr[1]
                 sigma = _clean_sigma(arr[2]) if arr.shape[0] > 2 else np.full(len(wave), np.nan)
             elif 'CRVAL1' in header:  # IRAF-style bands (e.g. Magellan MagE/MASE: flux, uncertainty)
