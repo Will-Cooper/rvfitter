@@ -229,6 +229,20 @@ def test_save_and_load_config(win, tmp_path):
     assert win.current_config() == cfg
 
 
+def test_loading_a_toml_with_a_removed_key_shows_the_error(win, backend, tmp_path, monkeypatch):
+    """A refit TOML from an old run (calibration.wavelength_correction) gives the removal message, not a crash"""
+    from rvfitter import config
+    backend.load_config = lambda path: config.load(path)
+    path = tmp_path / 'old.toml'
+    path.write_text('[calibration]\nwavelength_correction = "none"\n')
+    from PySide6.QtWidgets import QMessageBox
+    shown = []
+    monkeypatch.setattr(QMessageBox, 'warning', lambda *a: shown.append(a[2]))
+    assert not win.load_config(path)
+    assert 'was removed' in shown[0] and 'star_sky_applied' in shown[0]
+    assert win.isVisible() or win.current_config() is not None  # the window is alive
+
+
 def test_optional_count_auto_sentinel_is_next_to_valid_values(win):
     """n_procs: 'auto' (None) sits just below 1, so one arrow click switches between automatic and explicit"""
     from rvfitter.gui.forms import IntEditor
@@ -575,7 +589,6 @@ def test_choice_fields_are_combo_boxes_from_config(qtbot):
     for path, choices in {
         'input.medium': config.INPUT_MEDIA, 'input.medium_method': tuple(config.AIR_METHODS),
         'velocity_frame.correction': config.VELOCITY_CORRECTIONS, 'velocity_frame.frame': config.VELOCITY_FRAMES,
-        'calibration.wavelength_correction': config.WAVELENGTH_CORRECTIONS,
         'regions.template_windows': config.TEMPLATE_WINDOWS, 'output.plot_style': config.PLOT_STYLES,
         'output.medium': config.MEDIA,
     }.items():
@@ -892,14 +905,14 @@ def test_settings_guide_has_an_anchor_for_every_setting_shown():
     assert not missing
 
 
-def test_setup_shows_the_frame_and_wavelength_status(qtbot, win, backend, spectra_dir):
-    from rvfitter.gui.setup import FRAME_PATH, WAVE_PATH
+def test_setup_shows_the_frame_status(qtbot, win, backend, spectra_dir):
+    from rvfitter.gui.setup import FRAME_PATH
     backend.frame_state = 'unknown'
     _load(qtbot, win, spectra_dir)
     frame = win.setup.status[FRAME_PATH]
     assert frame.text().startswith('Unknown (test inputs): a wrong choice shifts RVs by up to ±25.0 km/s')
     assert 'two-settings' in frame.text() and 'color' in frame.styleSheet()  # gold, with the docs link
-    assert win.setup.status[WAVE_PATH].text().startswith('test wavelength status (none)')
+    assert set(win.setup.status) == {FRAME_PATH}  # no wavelength row: rvfitter changes no wavelengths
 
 
 @pytest.mark.parametrize('answer, correction, frame', [('heliocentric', 'skip', 'heliocentric'),
@@ -947,15 +960,3 @@ def test_measure_does_not_run_on_an_unknown_frame_without_an_answer(qtbot, win, 
     assert win.run() is None and not backend.runs
     assert 'velocity_frame.overrides' in shown[0]
     assert win.current_config().velocity_frame.correction == 'auto'
-
-
-def test_diagnostics_say_how_much_the_wavelength_correction_moved_the_rv():
-    from types import SimpleNamespace
-
-    from rvfitter.gui.diagnostics import DiagnosticsPanel
-    res = SimpleNamespace(barycentric={'applied_kms': 0., 'source': 'unknown', 'frame': 'barycentric',
-                                       'wavelength_correction': 'sky', 'wavelength_shift_kms': -21.4})
-    text = DiagnosticsPanel.bary_text(res)
-    assert 'The sky correction moved this RV by −21.4 km/s' in text and 'frame_unknown' in text
-    res.barycentric.update(wavelength_correction='none', wavelength_correction_mode='none', source='computed')
-    assert 'No wavelength correction applied (none)' in DiagnosticsPanel.bary_text(res)

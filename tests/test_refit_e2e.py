@@ -34,7 +34,6 @@ def test_refit_reproduced_byte_for_byte(tmp_path):
     cfg.methods.enabled = ['template_fit', 'ccf']
     cfg.methods.options = {'template_fit': {'segment_res': 0.}, 'ccf': {'n_mc': 20}}
     cfg.regions.template_windows = 'full'
-    cfg.calibration.wavelength_correction = 'none'
 
     first = pipeline.run(cfg, files, n_procs=1)
     assert [r.object for r in first] == ['objA', 'objB']

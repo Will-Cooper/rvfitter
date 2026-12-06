@@ -270,7 +270,10 @@ def test_docs_box_states_the_defaults():
     root = Path(__file__).resolve().parents[1]
     for doc in ('README.md', 'docs/settings.md'):
         text = (root / doc).read_text()
-        assert 'Two settings that move RVs by tens of km/s' in text
-        assert f'default `{config.WAVELENGTH_CORRECTION_DEFAULT}`' in text
+        assert 'One setting that moves RVs by tens of km/s' in text
         assert f'default `{config.Config().velocity_frame.correction}`' in text
-    assert config.Config().calibration.wavelength_correction == config.WAVELENGTH_CORRECTION_DEFAULT
+
+
+def test_removed_wavelength_correction_key_raises():
+    with pytest.raises(ConfigError, match=r"\[calibration\] wavelength_correction was removed"):
+        config.loads('[calibration]\nwavelength_correction = "none"\n')

@@ -39,9 +39,6 @@ from ..config import (
     METHOD_LABELS,
     METHOD_NAMES,
     OUTPUT_FORMATS,
-    WAVELENGTH_CORRECTION_DEFAULT,
-    WAVELENGTH_MODE_TEXT,
-    WAVELENGTH_SIZE_TEXT,
 )
 from ..templates import KNOWN_GRIDS
 from . import theme
@@ -127,9 +124,6 @@ TIPS = {
                          'when combining. Empty = automatic (the median error).',
     'combine.systematic_floor': 'Added in quadrature to the adopted error [km/s], e.g. a known instrument floor. '
                                 'Default 0.',
-    'calibration.wavelength_correction': 'Wavelength zero-point correction. ' + '; '.join(
-        f'{m}{" (default)" * (m == WAVELENGTH_CORRECTION_DEFAULT)}: {t}' for m, t in WAVELENGTH_MODE_TEXT.items())
-        + '. ' + WAVELENGTH_SIZE_TEXT,
     'calibration.slit_prior': 'Slit-centring error when the star - sky constant is not applied: auto ((W - F)/√12 '
                               'from the slit width and trace FWHM; without a slit width the total error is '
                               'undefined), a velocity [km/s], header:KEY (read per spectrum from its header, '

@@ -1,9 +1,9 @@
 """
-Wavelength zero-point policy: measure the sky and telluric zero points of a spectrum, choose what to apply
-(``calibration.wavelength_correction``) and give the star's absolute zero-point term (`star_sky_term`).
+Wavelength zero-point measurement: measure the sky and telluric zero points of a spectrum (`measure`; the
+wavelengths are never changed) and give the star's absolute zero-point term (`star_sky_term`).
 
-A measured offset's value never becomes an error: it is either applied (its uncertainty is then a systematic) or
-unknown (the slit-centring prior covers it).
+A measured offset's value never becomes an error: only its uncertainty does, and the slit-centring prior covers the
+absolute zero point.
 """
 import logging
 from collections.abc import Sequence
@@ -14,7 +14,6 @@ from typing import Any
 import numpy as np
 from astropy.io import fits
 from scipy.ndimage import median_filter
-from scipy.stats import chi2 as chi2_dist
 
 from .. import io
 from ..config import HEADER_PREFIX
@@ -25,7 +24,7 @@ from ..templates import GridCoverageError
 from ..types import Spectrum
 from . import dar, sky_zeropoint, slit, telluric, telluric_zeropoint
 
-__all__ = ['correct', 'star_sky_term', 'combine_epochs', 'setting_value', 'setting_kms', 'arc_kms',
+__all__ = ['measure', 'star_sky_term', 'combine_epochs', 'setting_value', 'setting_kms', 'arc_kms',
            'valid_range', 'matching_object', 'ZP_KEYS',
            'ZP_FLAGS', 'zp_flag_names']
 
@@ -36,13 +35,9 @@ ZP_KEYS = ('zp_sky_kms', 'zp_sky_err', 'zp_sky_slope', 'zp_sky_model_spread', 'z
 
 #: Bits of the ``zp_flags`` results column: what the wavelength zero-point step did, and why
 ZP_FLAGS: dict[str, int] = {
-    'sky_applied': 1,  # the sky curve Δv_sky(λ) was applied
-    'telluric_applied': 2,  # the star's telluric curve was applied
-    'star_sky_applied': 4,  # the star − sky constant was applied, with the sky curve ('sky+star') or alone ('star')
     'sky_not_needed': 8,  # sky-if-needed: the offset is not significant or below the practical floor
     'sky_unsafe': 16,  # sky-if-needed: too few sky segments, or the regions rely on unmeasured parts of the curve
     'telluric_unavailable': 32,  # the telluric model is not built: telluric terms skipped
-    'telluric_refused': 64,  # the telluric curve does not cover the regions: not applied
     'star_sky_unmeasured': 128,  # fewer than 2 telluric nodes with the sky measured in the same window: NaN
     'no_sky': 256,  # no sky spectrum: the sky zero point is not measured
     'star_sky_inconsistent': 512,  # the star − sky nodes disagree (χ² p ≤ 0.01): error Birge-inflated
@@ -56,15 +51,6 @@ ZP_FLAGS: dict[str, int] = {
     'frame_unknown': 262144,  # velocity_frame.correction auto could not tell the input frame: nothing applied
     'total_err_undefined': 65536,  # a term of rv_total_err is NaN (unknown), so the total is NaN (results.to_table)
 }
-
-# sky-if-needed criteria (calibration data only; fixed a priori)
-SKY_MIN_SEGMENTS = 3  # well-measured (used) sky segments
-SKY_MAX_UNMEASURED = 0.5  # each region: at most this fraction outside the measured sky segments
-SKY_SIGNIFICANCE = 3.  # |weighted mean Δv| / σ(curve ⊕ arc RMS)
-SKY_VARIATION_P = 1e-3  # χ² p-value of the segments against a constant
-SKY_FLOOR_RESEL = 0.05  # the correction must exceed this fraction of a resolution element (c/R)
-TELLURIC_MAX_NODE_GAP = 250.  # [Å] a region farther than this from every telluric node is not covered
-
 
 def zp_flag_names(flags: int) -> list[str]:
     """Names of the bits set in a ``zp_flags`` value"""
@@ -100,111 +86,6 @@ def _assume_arc(spec: Spectrum, cfg: Any, name: str, info: dict) -> Spectrum:
     log.warning('%s: the file records no arc RMS: assuming a wavelength-calibration accuracy of %.2f km/s (%s)',
                 name, value, source)
     return replace(spec, meta={**spec.meta, 'wave_rms_kms': value, 'wave_rms_source': source})
-
-
-def _region_list(sel: dict | Sequence | None) -> list:
-    """The distinct non-telluric regions of a `regions.select` result (dict method → regions, or a list)"""
-    if not sel:
-        return []
-    regs = [r for lst in sel.values() for r in lst] if isinstance(sel, dict) else list(sel)
-    out, seen = [], set()
-    for r in regs:
-        key = (round(r.wmin, 2), round(r.wmax, 2))
-        if r.kind != 'telluric' and key not in seen:
-            seen.add(key)
-            out.append(r)
-    return out
-
-
-def _sky_needed(zp: Any, spec: Spectrum, cfg: Any, regions: Sequence, name: str) -> tuple[bool, dict]:
-    """
-    The sky-if-needed decision: apply the sky curve only if (a) it is well measured where the regions are, (b) the
-    offset or the distortion is significant and (c) the correction exceeds a practical floor. Calibration data and
-    region positions only (never the stellar line scatter).
-    """
-    t: dict[str, Any] = {'n_segments': int(zp.n_used)}
-    # (a) coverage: the regions in the observatory frame against the measured sky segments
-    ff = telluric_zeropoint.frame_factor(spec.meta)
-    fracs = [zp.measured_fraction(r.wmin / ff, r.wmax / ff) for r in regions]
-    t['region_measured'] = {r.name: round(f, 3) for r, f in zip(regions, fracs, strict=True)}
-    t['min_measured_fraction'] = float(min(fracs)) if fracs else float('nan')
-    poor = [r.name for r, f in zip(regions, fracs, strict=True) if f <= 1. - SKY_MAX_UNMEASURED]
-    # regions on unmeasured parts of the curve are dropped if the correction is applied (see `uncovered`), so they
-    # veto it only when they are the majority
-    t['uncovered'] = sorted(set(poor))
-    ok_a = zp.n_used >= SKY_MIN_SEGMENTS and bool(regions) and 2 * len(poor) < len(regions)
-    # (b) significance: weighted mean of the segment values, σ from the curve (with its model spread) and the arc
-    v, e = np.asarray(zp.node_dv, float), np.asarray(zp.node_err, float)
-    w = 1. / e ** 2
-    mean = float(np.sum(w * v) / np.sum(w))
-    spread = zp.model_spread if np.isfinite(zp.model_spread) else 0.
-    arc = arc_kms(spec)
-    sigma = float(np.sqrt(1. / np.sum(w) + spread ** 2 + (arc ** 2 if np.isfinite(arc) else 0.)))
-    chi2 = float(np.sum(w * (v - mean) ** 2))
-    p = float(chi2_dist.sf(chi2, len(v) - 1)) if len(v) > 1 else 1.
-    t.update(mean_kms=mean, sigma_kms=sigma, arc_kms=arc, n_sigma=abs(mean) / sigma, chi2=chi2, dof=len(v) - 1,
-             p_variation=p)
-    ok_b = t['n_sigma'] > SKY_SIGNIFICANCE or p < SKY_VARIATION_P
-    # (c) floor: the largest correction at the regions against 0.05 resolution elements
-    res = spec.resolution or cfg.input.resolution
-    if not res and np.isfinite(zp.fwhm) and zp.fwhm > 0:
-        res = float(np.median(spec.wave) / zp.fwhm)  # from the sky-line width
-    t['resolution'] = float(res) if res else float('nan')
-    t['floor_kms'] = SKY_FLOOR_RESEL * C_KMS / res if res else 0.
-    centres = np.array([0.5 * (r.wmin + r.wmax) / ff for r in regions])
-    t['max_correction_kms'] = float(np.max(np.abs(zp.dv(centres)))) if len(centres) else abs(mean)
-    ok_c = t['max_correction_kms'] > t['floor_kms']
-    t.update(coverage_ok=bool(ok_a), significant=bool(ok_b), above_floor=bool(ok_c))
-    apply = ok_a and ok_b and ok_c
-    if apply:
-        verdict = 'applying'
-        if poor:
-            verdict += (f'; dropping region(s) {", ".join(t["uncovered"])}, which rely on unmeasured parts of the '
-                        f'sky curve for more than {SKY_MAX_UNMEASURED:.0%} of their width')
-    elif not ok_a:
-        if zp.n_used < SKY_MIN_SEGMENTS:
-            why = f'only {zp.n_used} measured sky segments (< {SKY_MIN_SEGMENTS})'
-        elif not regions:
-            why = 'no regions to check the coverage against'
-        else:
-            why = (f'most regions ({", ".join(t["uncovered"])}) rely on unmeasured (held-flat, ramped or '
-                   f'extrapolated) parts of the sky curve for more than {SKY_MAX_UNMEASURED:.0%} of their width')
-        verdict = f'not applied because unsafe: {why}'
-    elif not ok_b:
-        verdict = (f'not applied: neither the offset (≤ {SKY_SIGNIFICANCE:g}σ) nor the variation '
-                   f'(p ≥ {SKY_VARIATION_P:g}) is significant')
-    else:
-        verdict = f'not applied: the correction is below {SKY_FLOOR_RESEL:g} resolution elements'
-    t['verdict'] = verdict
-    # unsafe is a fallback the user should see (WARNING); "not needed" is ordinary (INFO)
-    (log.info if ok_a and not (apply and poor) else log.warning)(
-        '%s: sky zero point %+.1f ± %.1f km/s (%.1fσ incl. arc RMS %.1f km/s; segment variation χ² %.1f for %d dof, '
-        'p = %.2g; %d segments; regions measured ≥ %.0f per cent; max |Δv| at the regions %.1f km/s, floor %.1f '
-        'km/s): %s', name, mean, sigma, t['n_sigma'], arc if np.isfinite(arc) else 0., chi2, len(v) - 1, p,
-        zp.n_used, 100. * t['min_measured_fraction'] if fracs else 0., t['max_correction_kms'], t['floor_kms'],
-        verdict)
-    return apply, t
-
-
-def _telluric_coverage(tzp: Any, spec: Spectrum, regions: Sequence) -> tuple[bool, str]:
-    """Whether the telluric curve may be applied at the regions: a node within 250 Å of each, and not O2 A alone"""
-    used = [s for s in tzp.segments if s.get('used')]
-    if used and all(str(s['band']).startswith('O2') for s in used):
-        return False, 'the curve is anchored by the O2 bands alone'
-    if not regions:
-        return True, 'ok'
-    ff = telluric_zeropoint.frame_factor(spec.meta)
-    nodes = np.asarray(tzp.node_wave, float)  # the used segments' centres, in order
-    far = []
-    for r in regions:
-        gap = np.abs(nodes - 0.5 * (r.wmin + r.wmax) / ff)
-        k = int(np.argmin(gap))
-        if gap[k] > TELLURIC_MAX_NODE_GAP:
-            far.append(f'{r.name}: {gap[k]:.0f} Å from {used[k]["band"]} (node at {nodes[k]:.0f} Å)')
-    if far:
-        return False, (f'{len(far)} region(s) lie more than {TELLURIC_MAX_NODE_GAP:.0f} Å from the nearest usable '
-                       f'telluric node: ' + '; '.join(far))
-    return True, 'ok'
 
 
 def _read_source(path: str, cfg: Any, resolution: float, hdu: int | None = None) -> Spectrum:
@@ -353,27 +234,19 @@ def _check_sky_source(raw: Spectrum, other: Spectrum, name: str, path: str) -> N
                     100 * overlap, len(other.wave), len(raw.wave))
 
 
-def correct(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '', regions: dict | Sequence | None = None
-            ) -> tuple[Spectrum, dict]:
+def measure(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '') -> tuple[Spectrum, dict]:
     """
-    Measure the wavelength zero point of one spectrum and apply what ``calibration.wavelength_correction`` asks for
+    Measure the wavelength zero point of one spectrum; the wavelengths are never changed
 
-    ``raw`` is the spectrum as read, ``spec`` as it will be measured (e.g. barycentric-corrected; the correction is
-    a multiplicative factor). ``regions`` (selected before any correction) feed the sky-if-needed and telluric
-    coverage tests. Modes: 'sky-if-needed' the sky curve when `_sky_needed` passes; 'auto' the star − sky constant
-    whenever it is measured, with that sky curve ('sky+star') or alone ('star', e.g. a spectrum already tied to the
-    sky in the reduction); 'sky' the sky curve; 'telluric' the telluric curve if it covers the regions; 'none'
-    nothing. The tellurics are measured for 'telluric' and 'auto', when the sky is applied in sky-if-needed, or
-    whenever ``calibration.telluric_source`` is given. Returns the spectrum (with
-    meta['sky_zeropoint'], ['telluric_zeropoint'] and ['star_minus_sky'] when measured) and {'mode', 'applied',
-    'zp_flags', 'sky_tests', 'star_sky_applied', 'star_sky', 'slit', *ZP_KEYS}.
+    ``raw`` is the spectrum as read, ``spec`` as it will be measured (e.g. barycentric-corrected). The sky is
+    measured when a sky spectrum exists (in the file, else ``calibration.sky_source``), the star's telluric zero point
+    and the star − sky constant when ``calibration.telluric_source`` is given. Returns the spectrum (the same
+    wavelengths and fluxes, with meta['sky_zeropoint'], ['telluric_zeropoint'] and ['star_minus_sky'] when measured)
+    and {'zp_flags', 'star_sky', 'slit', 'dar', *ZP_KEYS}.
     """
     cal = cfg.calibration
-    mode = cal.wavelength_correction
     nan = float('nan')
-    info: dict[str, Any] = {'mode': mode, 'applied': 'none', 'zp_flags': 0, 'sky_tests': {},
-                            'star_sky_applied': False, 'star_sky': {}, 'slit': None, **dict.fromkeys(ZP_KEYS, nan)}
-    regions = _region_list(regions)
+    info: dict[str, Any] = {'zp_flags': 0, 'star_sky': {}, 'slit': None, **dict.fromkeys(ZP_KEYS, nan)}
     spec = _assume_arc(spec, cfg, name, info)
     # sky: the shape of the wavelength solution
     zp = None
@@ -389,39 +262,21 @@ def correct(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '', regions: di
         zp = _measure_sky(src, cfg, name, raw)
     else:
         info['zp_flags'] |= ZP_FLAGS['no_sky']
-        log.info('%s: no sky spectrum: the sky zero point is not measured%s', name,
-                 ' and nothing is applied' if mode in ('sky', 'sky-if-needed') else '')
+        log.info('%s: no sky spectrum: the sky zero point is not measured', name)
     if zp is not None:
         info.update(zp_sky_kms=zp.zp_kms, zp_sky_err=zp.zp_err, zp_sky_slope=zp.slope,
                     zp_sky_model_spread=zp.model_spread)
         spec = replace(spec, meta={**spec.meta, 'sky_zeropoint': {**zp.as_dict(), 'source_hdu': zp.source_hdu}})
-    # does the sky need correcting? (calibration data and region positions only)
-    sky_ok = False
-    if zp is not None and mode in ('sky-if-needed', 'auto'):
-        sky_ok, info['sky_tests'] = _sky_needed(zp, spec, cfg, regions, name)
-        if not sky_ok:
-            info['zp_flags'] |= ZP_FLAGS['sky_not_needed' if info['sky_tests']['coverage_ok'] else 'sky_unsafe']
-    elif zp is not None and mode == 'sky':
-        sky_ok = True
-    # telluric (the star's own zero point): for 'telluric', for the star - sky constant in 'auto', and when
-    # sky-if-needed applies the sky; always measured when a telluric_source is given
+    # telluric (the star's own zero point): measured when a telluric_source is given
     tzp, tsrc = None, None
-    if mode in ('telluric', 'auto') or cal.telluric_source or (mode == 'sky-if-needed' and sky_ok):
-        loud = log.warning if (mode == 'telluric' or cal.telluric_source) else log.info
+    if cal.telluric_source:
         if not telluric.available():
             info['zp_flags'] |= ZP_FLAGS['telluric_unavailable']
-            loud('%s: telluric zero point skipped: %s', name, telluric.unavailable_message())
+            log.warning('%s: telluric zero point skipped: %s', name, telluric.unavailable_message())
         else:
-            if cal.telluric_source:
-                tsrc = matching_object(cal.telluric_source, raw, cfg, name)
-                _check_sky_source(raw, tsrc, name, cal.telluric_source)
-            elif not cfg.input.telluric_corrected:
-                tsrc = raw
-            else:
-                loud('%s: the input is telluric-corrected and no calibration.telluric_source is set; the telluric '
-                     'zero point (and so the star - sky constant) is not measured', name)
-            if tsrc is not None:
-                tzp = _telluric_zeropoint(tsrc, cfg, name)
+            tsrc = matching_object(cal.telluric_source, raw, cfg, name)
+            _check_sky_source(raw, tsrc, name, cal.telluric_source)
+            tzp = _telluric_zeropoint(tsrc, cfg, name)
     # inputs of the slit-centring prior and of the DAR (always reported when available): the target's own spec1d
     # table first (the telluric match, else the sky_source object matching the input), then the input
     cands = [tsrc, raw]
@@ -446,52 +301,16 @@ def correct(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '', regions: di
             elif not ss['consistent']:
                 info['zp_flags'] |= ZP_FLAGS['star_sky_inconsistent']
             spec = replace(spec, meta={**spec.meta, 'star_minus_sky': ss})
-    elif mode == 'telluric':
-        log.warning('%s: wavelength_correction = "telluric" but the telluric zero point could not be measured; '
-                    'nothing applied', name)
-    # apply: the sky measured in each region's own window where it can be (`_region_sky`)
-    if sky_ok:
-        zp = _region_sky(zp, regions, spec, cfg, name, info)
-    done = mode == 'auto' and np.isfinite(info['zp_star_sky']) and _star_sky_done(spec, cfg, name, info)
-    if mode == 'auto' and np.isfinite(info['zp_star_sky']) and not done:  # with the sky curve if applied, else alone
-        source = 'sky+star' if sky_ok else 'star'
-        spec = sky_zeropoint.apply(spec, zp if sky_ok else None, constant_kms=info['zp_star_sky'],
-                                   constant_err=info['zp_star_sky_err'], dar=_dar_table(info, spec), source=source)
-        info['applied'] = source
-        info['star_sky_applied'] = True
-        info['zp_flags'] |= ZP_FLAGS['star_sky_applied'] | (ZP_FLAGS['sky_applied'] if sky_ok else 0)
-    elif sky_ok:
-        spec = sky_zeropoint.apply(spec, zp, source='sky')
-        info['applied'] = 'sky'
-        info['zp_flags'] |= ZP_FLAGS['sky_applied']
-    elif mode == 'telluric' and tzp is not None:
-        ok, why = _telluric_coverage(tzp, spec, regions)
-        if ok:
-            spec = sky_zeropoint.apply(spec, tzp, source='telluric')
-            info['applied'] = 'telluric'
-            info['zp_flags'] |= ZP_FLAGS['telluric_applied']
-        else:
-            info['zp_flags'] |= ZP_FLAGS['telluric_refused']
-            log.warning('%s: the telluric zero-point curve is not applied: %s', name, why)
-    if info['applied'] != 'none':
-        wc = spec.meta['wavelength_correction']
-        log.info('%s: wavelength correction applied (%s): Δv %+.1f to %+.1f km/s over the spectrum%s', name,
-                 info['applied'], wc['dv_min'], wc['dv_max'],
-                 f"; the star - sky constant {info['zp_star_sky']:+.1f} ± {info['zp_star_sky_err']:.1f} km/s "
-                 f"({info['zp_star_sky_n']} nodes; DAR s = {info['zp_dar_s']:+.3f}) is included and its error is "
-                 f"sys_star_sky" if info['star_sky_applied'] else '')
-    else:
-        log.info('%s: no wavelength correction applied (mode %s)%s', name, mode,
-                 '; only the measured curve\'s uncertainty (not its value) is counted in sys_wavezp'
-                 if zp or tzp else '')
-        if zp is not None and abs(zp.zp_kms) > 3. * zp.zp_err:
-            log.warning('%s: the OH sky lines say the wavelength solution is offset by %+.1f ± %.1f km/s (%.0f-%.0f '
-                        'Å), but no correction is applied (mode %s) and that offset is not in the errors', name,
-                        zp.zp_kms, zp.zp_err, *zp.main_span, mode)
-    if np.isfinite(info['zp_star_sky']) and not info['star_sky_applied'] and not done:
-        log.info('%s: the measured star - sky offset %+.1f ± %.1f km/s (%d nodes) is not applied (mode %s, %s): its '
-                 'value is not an error; the slit-centring prior is used instead', name, info['zp_star_sky'],
-                 info['zp_star_sky_err'], info['zp_star_sky_n'], mode, info['applied'])
+    log.info('%s: wavelengths unchanged%s', name,
+             "; only the measured curve's uncertainty (not its value) is counted in sys_wavezp" if zp or tzp else '')
+    if zp is not None and abs(zp.zp_kms) > 3. * zp.zp_err:
+        log.warning('%s: the OH sky lines say the wavelength solution is offset by %+.1f ± %.1f km/s (%.0f-%.0f Å); '
+                    'rvfitter does not change wavelengths and that offset is not in the errors (correct it in the '
+                    'reduction)', name, zp.zp_kms, zp.zp_err, *zp.main_span)
+    if np.isfinite(info['zp_star_sky']) and not _star_sky_done(spec, cfg, name, info):
+        log.info('%s: the measured star - sky offset %+.1f ± %.1f km/s (%d nodes) is not applied: its value is not '
+                 'an error; the slit-centring prior is used instead', name, info['zp_star_sky'],
+                 info['zp_star_sky_err'], info['zp_star_sky_n'])
     return spec, info
 
 
@@ -524,60 +343,6 @@ def _star_sky_done(spec: Spectrum, cfg: Any, name: str, info: dict) -> bool:
                  'term is calibration.slit_prior', name, setting, info['zp_star_sky'], info['zp_star_sky_err'],
                  info['zp_star_sky_n'])
     return bool(done)
-
-
-def _region_sky(zp: Any, regions: Sequence, spec: Spectrum, cfg: Any, name: str, info: dict) -> Any:
-    """
-    The sky curve to apply, with one node per region: the sky Δv measured directly in a window centred on the
-    region, so each region gets its local zero point rather than the curve interpolated between 250 Å segments
-
-    The window starts at the region's width (at least `sky_zeropoint.MIN_WIDTH`) and grows by 25 per cent until
-    `measure_windows` uses it (correlation ≥ 0.7 and the synthetic bias test within 0.1 resolution elements: the
-    minimum width the bias test allows) and its error (statistical ⊕ bias) is no larger than the curve's there,
-    so the local value is never noisier than the curve; up to ``calibration.sky_segment_width``, clipped to the
-    telluric-free span holding the region, so no deep telluric band enters it. Where no window passes, the
-    curve's own value and error are used (WARNING, flag sky_window_fallback). Regions that the coverage test
-    drops (`_sky_needed`) are skipped. Without regions the curve is returned unchanged.
-    """
-    dropped = set(info.get('sky_tests', {}).get('uncovered', ()))
-    regions = [r for r in regions if r.name not in dropped]
-    if not regions:
-        return zp
-    ff = telluric_zeropoint.frame_factor(spec.meta)
-    nodes, fallback = [], []
-    for r in regions:
-        lo, hi = r.wmin / ff, r.wmax / ff
-        c = 0.5 * (lo + hi)
-        curve_err = float(zp.dv_err(c))
-        span = next(((a, b) for a, b in zp.span_bounds.values() if a <= c <= b), None)
-        width, res = max(hi - lo, sky_zeropoint.MIN_WIDTH), None
-        while span is not None:
-            a, b = max(c - width / 2., span[0]), min(c + width / 2., span[1])
-            res = sky_zeropoint.measure_windows(zp.source_spectrum, [(a, b)], zp.fwhm)[0]
-            res['used'] &= bool(res['err'] <= curve_err)
-            if res['used'] or width >= cfg.calibration.sky_segment_width or (a, b) == span:
-                break
-            width = min(1.25 * width, cfg.calibration.sky_segment_width)
-        if res is not None and res['used']:
-            nodes.append((c, res['dv'], res['err'], r.name, f"window {res['wmin']:.0f}-{res['wmax']:.0f} Å"))
-        else:
-            fallback.append(r.name)
-            nodes.append((c, float(zp.dv(c)), curve_err, r.name, 'sky curve (fallback)'))
-    nodes.sort()
-    if fallback:
-        info['zp_flags'] |= ZP_FLAGS['sky_window_fallback']
-        log.warning('%s: no usable sky window for region(s) %s (too few lines, the bias test failed or noisier than '
-                    'the curve); the sky curve is applied there instead', name, ', '.join(fallback))
-    info['sky_windows'] = {n: dict(wave=w, dv=v, err=e, source=src) for w, v, e, n, src in nodes}
-    log.info('%s: sky Δv per region: %s', name, '; '.join(f'{n} {v:+.1f} ± {e:.1f} km/s ({src})'
-                                                           for w, v, e, n, src in nodes))
-    w = np.array([n[0] for n in nodes])
-    keep = np.concatenate([[True], np.diff(w) > 0])  # regions sharing a centre share a node
-    return replace(zp, node_wave=w[keep], node_dv=np.array([n[1] for n in nodes])[keep],
-                   node_err=np.array([n[2] for n in nodes])[keep], node_span=np.zeros(int(keep.sum()), dtype=int),
-                   main_span=(float(w.min()), float(w.max())),
-                   span_bounds={0: (float(min(a for a, _ in zp.span_bounds.values())),
-                                    float(max(b for _, b in zp.span_bounds.values())))})
 
 
 def _raw_headers(raw: Spectrum, tsrc: Spectrum | None, cfg: Any, name: str) -> tuple[dict, list[dict]]:
@@ -702,21 +467,11 @@ def _family_templates(tsrc: Spectrum, cfg: Any, name: str, tzp: Any) -> list[tup
     return out
 
 
-def _dar_table(info: dict, spec: Spectrum) -> dict | None:
-    """The fitted s·D(λ) tabulated over the spectrum (observatory frame), for `sky_zeropoint.apply`"""
-    ff = telluric_zeropoint.frame_factor(spec.meta)
-    wave = np.linspace(spec.wave[0] / ff, spec.wave[-1] / ff, 200)
-    d = _dar_nodes(info, wave)
-    return None if d is None else dict(wave=[float(x) for x in wave], kms=[float(x) for x in info['zp_dar_s'] * d])
-
-
 def star_sky_term(info: dict, spec: Spectrum, waves: np.ndarray | None, cfg: Any, name: str) -> dict[str, Any]:
     """
     The star's absolute zero-point term (``sys_star_sky``) of one epoch
 
-    The applied star − sky correction's error, the RMS over the measurements' wavelengths of
-    σ²(a + s·D) = σ_a² + D²σ_s² + 2D cov(a, s); none (0) when the telluric curve was applied (its error is in
-    sys_wavezp), for a spectrum without a slit (``meta['no_slit']``, e.g. an IFU cube extraction), with
+    None (0) for a spectrum without a slit (``meta['no_slit']``, e.g. an IFU cube extraction), with
     ``calibration.zero_point_known`` or with slit_prior 'none' (warned); otherwise the
     slit-centring prior (``calibration.slit_prior``: a number [km/s], or 'auto' for `slit.prior_kms` at the
     measurements' wavelengths, with the assumed ``calibration.seeing_fwhm`` when the trace FWHM is unknown). The
@@ -741,21 +496,11 @@ def star_sky_term(info: dict, spec: Spectrum, waves: np.ndarray | None, cfg: Any
     dar_d = _dar_nodes(info, lam) if info.get('dar') is not None else None
     if dar_d is not None:  # the DAR's share of the term (see dar.py and the docstring)
         dc = dar_d - np.mean(dar_d)
-        if info.get('star_sky_applied'):
-            out['dar'] = float(np.sqrt(np.mean(info['zp_dar_s_err'] ** 2 * dar_d ** 2)))
-        elif info['dar']['pa_known']:
+        if info['dar']['pa_known']:
             out['dar'] = float(np.hypot(info['dar']['s'], info['dar']['s_err']) * np.sqrt(np.mean(dc * dc)))
         else:
             out['dar'] = float(np.sqrt(np.mean(dc * dc) / 3.))  # s uniform in [-1, 1]: <s²> = 1/3
-    if info.get('star_sky_applied'):
-        ss = info['star_sky']
-        var = info['zp_star_sky_err'] ** 2 + (0. if dar_d is None else
-                                              dar_d ** 2 * ss['s_err'] ** 2 + 2. * dar_d * ss['cov_as'])
-        out.update(value=float(np.sqrt(np.mean(np.broadcast_to(var, lam.shape)))),
-                   term='star - sky constant + DAR (measured, applied)')
-    elif info.get('applied') == 'telluric':
-        out.update(value=0., term='none: the star\'s telluric curve was applied')
-    elif spec.meta.get('no_slit'):
+    if spec.meta.get('no_slit'):
         out.update(value=0., term=f"none: {spec.meta['no_slit']} (no slit)")
         log.info('%s: %s: no slit, so no slit-centring term', name, spec.meta['no_slit'])
     elif cfg.calibration.zero_point_known:
@@ -782,8 +527,8 @@ def star_sky_term(info: dict, spec: Spectrum, waves: np.ndarray | None, cfg: Any
             why = (f'the seeing FWHM {inp.fwhm_arcsec:.2f} arcsec is not smaller than the slit width '
                    f'{inp.width_arcsec:.2f} arcsec')
         out.update(term=f'unconstrained ({why})', flags=ZP_FLAGS['zp_unconstrained'])
-        log.warning('%s: the absolute wavelength zero point is unconstrained: the star - sky constant is not applied '
-                    'and the slit-centring prior cannot be computed (%s); sys_star_sky, and so rv_total_err, is '
+        log.warning('%s: the absolute wavelength zero point is unconstrained: the slit-centring prior cannot '
+                    'be computed (%s); sys_star_sky, and so rv_total_err, is '
                     'NaN. Set calibration.slit_prior [km/s], or calibration.zero_point_known = true for fibre/IFU '
                     'data', name, why)
     log.info('%s: sys_star_sky = %.1f km/s (%s; DAR share %.1f km/s)', name, out['value'], out['term'],
@@ -794,7 +539,7 @@ def star_sky_term(info: dict, spec: Spectrum, waves: np.ndarray | None, cfg: Any
 def combine_epochs(zp_epochs: list[dict]) -> dict[str, Any]:
     """
     One set of zero-point terms for the object: an epoch's own with one epoch; with several, the mean of the
-    offsets, the RMS of the errors and systematics, the applied corrections joined by '/' and the flags OR-ed
+    offsets, the RMS of the errors and systematics, the flags OR-ed
     """
     if len(zp_epochs) == 1:
         z = dict(zp_epochs[0])
@@ -814,9 +559,6 @@ def combine_epochs(zp_epochs: list[dict]) -> dict[str, Any]:
         for key in ('star_sky_term', 'wavezp_term'):
             z[key] = '/'.join(dict.fromkeys(e[key] for e in zp_epochs))
         z['slit'] = zp_epochs[0]['slit']
-        z['applied'] = '/'.join(dict.fromkeys(e['applied'] for e in zp_epochs))
-        z['mode'] = zp_epochs[0]['mode']
         z['zp_flags'] = int(np.bitwise_or.reduce([e['zp_flags'] for e in zp_epochs]))
-        z['sky_tests'] = zp_epochs[0]['sky_tests']
     z['star_sky_systematic'] = z.pop('star_sky')
     return z

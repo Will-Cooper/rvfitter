@@ -56,11 +56,11 @@ The high line-centring value matches the large scatter that Burgasser et al. (20
 
 | Method | Previous release | Previous release, bug-fixed | rvfitter | z (quadrature) |
 |---|---|---|---|---|
-| Line centring (model-free) | 36.2 ± 4.4 | | `sky-if-needed` (opt-in): 13.60 ± 3.64 (σ_total 19.43); `none` (default): 34.99 ± 5.55 (σ_total 22.83) | sky-if-needed 2.92 (0.64 total); none 1.46 (0.38 total) |
+| Line centring (model-free) | 36.2 ± 4.4 | | 34.99 ± 5.55 (σ_total 22.83) | 1.46 (0.38 total) |
 | Cross-correlation | 28.8 ± 4.7 (by eye) | | | |
 | Template fit | — | | | |
-| Forward model (MCMC) | — | | `sky-if-needed` (opt-in): 18.83 ± 2.45 (σ_total 20.62); `none` (default): 37.58 ± 4.85 (σ_total 21.04); vsini 39–88 km/s and Teff 1810–1970 K per window (not physical at R 2600) | sky-if-needed 2.19 (0.36 total); none 2.12 (0.54 total) |
-| LSD | — | | `sky-if-needed` (opt-in): 10.61 ± 10.63 (σ_total 22.26); `none` (default): 33.57 ± 10.94 (σ_total 22.40); template mask (BT-Settl 2000/5.0, ~2720 lines), χ²/ν ≈ 94 inflates the error; vsini unresolved (< 126 km/s) | sky-if-needed 1.43 (0.70 total); none 0.66 (0.33 total) |
+| Forward model (MCMC) | — | | 37.58 ± 4.85 (σ_total 21.04); vsini 39–88 km/s and Teff 1810–1970 K per window (not physical at R 2600) | 2.12 (0.54 total) |
+| LSD | — | | 33.57 ± 10.94 (σ_total 22.40); template mask (BT-Settl 2000/5.0, ~2720 lines), χ²/ν ≈ 94 inflates the error; vsini unresolved (< 126 km/s) | 0.66 (0.33 total) |
 | Telluric-referenced | — | | | |
 | Adopted | 32.7 ± 6.5 | | | |
 
@@ -109,12 +109,11 @@ Each node's error includes the spread over the neighbouring templates (±100 K).
 We fixed the following error budget before running the benchmark, and did not change it afterwards.
 An offset is either applied, with its error carried as a systematic, or unknown, with a physically motivated prior width; a measured offset's value is never added to the error budget.
 
-rvfitter measures the sky zero point whenever a sky spectrum is present, in every mode. The default, `none`, only reports it, because the sky correction did not improve the agreement with the literature on the GTC sample ([Sky correction on the GTC sample](#sky-correction-on-the-gtc-sample)). With the opt-in `wavelength_correction = "sky-if-needed"`, it applies the sky shape only when three tests on the calibration data pass:
-(a) at least three measured sky segments, with every region more than half covered by them;
-(b) a significant offset (|mean Δv| > 3σ, with σ combining the curve and arc-RMS errors) or a significant variation between segments (χ² p < 0.001);
-(c) a correction larger than 0.05 resolution elements.
-The stellar line scatter is never used.
-In `auto` (and whenever `calibration.telluric_source` is given), the star's telluric zero point is measured too, and in `auto` the star − sky constant is applied whenever at least two telluric nodes have the sky measured in the same window: with the sky curve when the three tests pass (`wavelength_correction_applied = "sky+star"`), and alone otherwise (`"star"`, e.g. on a spectrum already tied to the sky in the reduction, where the tests find nothing to correct).
+rvfitter makes no wavelength correction other than the barycentric or heliocentric one: it never changes the wavelengths it is given.
+It measures the sky zero point whenever a sky spectrum is present, and, whenever `calibration.telluric_source` is given, the star's telluric zero point and the star − sky constant; all of these are reported (`zp_sky_kms`, `zp_tell_kms`, `zp_star_sky` and their errors) but never applied.
+This is because on the GTC sample the sky correction did not improve the agreement with the literature ([Sky correction on the GTC sample](#sky-correction-on-the-gtc-sample)), and because applying a measured offset is a choice of the reduction, which knows its own wavelength solution.
+A reduction that applied the star − sky offset itself declares it with `calibration.star_sky_applied`, so that the measured constant is only a check.
+Earlier versions offered opt-in corrections (`wavelength_correction = "sky-if-needed"`, `"auto"`, `"sky"` and `"telluric"`); we removed them, and the studies below that used them are kept as the evidence for that decision.
 O2 A is not a node below 2800 K (its `teff_min` in the feature catalogue), because the pressure-broadened K I 7667/7701 wings fill it, so for L dwarfs the constant rests on the H2O nodes alone.
 The star model of the telluric fit is the template nearest the priors from the first configured grid; the fit is repeated with the prior template of every other configured grid (`templates.grid`) and with a smooth star, and the spread is added to the constant's error.
 Until 2.2.0 every grid in the template cache joined this spread, whether configured or not, so the error of the constant depended on what happened to be downloaded (e.g. on GTC54-15A0/OB0019, 6.9, 6.3 and 4.2 km/s with BT-Settl alone against 9.2, 12.2 and 7.4 km/s with Sonora Bobcat also cached); it now uses the configured grids only.
@@ -169,27 +168,7 @@ For J1745−1640 (frame 0000809229), the slit was at PA 36.1° against a paralla
 D(λ) spans +27 to −9 km/s per unit s between 7700 and 9800 Å, so the DAR moves the star by less than 1.5 km/s here, but it would reach 25 km/s for a slit perpendicular to the parallactic angle.
 Without the raw header, the four nodes give s = +0.20 ± 0.44, consistent with the known value but far less precise.
 
-### J1745−1640 after the task-15 fixes
-
-Since the table below was first made, four changes were made, all decided before the benchmark was looked at:
-the DAR term above;
-the sky applied at each region is measured in a window centred on that region, grown from the region's width until the synthetic bias test passes and its error is no larger than the curve's (otherwise the curve is used, with a WARNING and the bit `sky_window_fallback`; on J1745−1640 this happens for the Na I doublet, where the packaged OH list has few lines);
-the star − sky constant carries the spread over the telluric-fit star models (BT-Settl −23.7, SAND −23.0 and a smooth star −19.4 km/s; 2.3 km/s; SAND entered because it was in the cache, which no longer counts unless SAND is configured);
-and the tellcorr file inherits `VEL_CORR` from its spec1d, so the curves are evaluated in the observatory frame.
-
-Table: J1745−1640 (CCF + template fit; feature windows; R 2602; BT-Settl; `sky_source` and `telluric_source` = the Science spec1d; `input.raw_header_dir` = the raw headers). The benchmark is 26.2 ± 2.3 km/s, and z = |RV − 26.2|/√(2.3² + σ²). σ_total = σ_stat ⊕ sys_template ⊕ sys_wavezp ⊕ sys_star_sky (the floor is 0). In every mode zp_star_sky = −23.7 ± 4.3 km/s, zp_dar_s = −0.052 ± 0.016 and the slit prior is 18.0 km/s (its DAR share is below 0.5 km/s). Recomputed with rvfitter 2.2.x (2026-11-20); sys_template is the one-Teff-grid-step term and the window-mode comparison is reported separately. Earlier versions gave RVs up to 1.1 km/s higher.
-
-| Mode | Applied | Adopted RV [km/s] | σ_stat (z) | σ_total (z) | τ_line | sys_template | sys_wavezp | sys_star_sky |
-|---|---|---|---|---|---|---|---|---|
-| none (default) | none | 36.63 | 3.77 (2.36) | 21.55 (0.48) | 9.3 | 0.7 | 11.1 | 18.1 (slit prior ⊕ DAR) |
-| sky-if-needed | sky | 15.24 | 2.59 (3.17) | 19.29 (0.56) | 4.8 | 1.4 | 6.1 | 18.0 (slit prior ⊕ DAR) |
-| auto (opt-in), PA known | sky + star (a = −23.7, s = −0.052) | 40.60 | 2.49 (4.25) | 8.27 (1.68) | 4.3 | 1.4 | 6.1 | 4.7 (measured) |
-| auto (opt-in), PA unknown | sky + star (a = −23.9, s = +0.20 ± 0.44) | 36.02 | 2.38 (2.97) | 11.78 (0.82) | 3.5 | 1.6 | 6.1 | 9.6 (measured) |
-
-The per-region sky windows lower `sys_wavezp` from 9.7 to 6.1 km/s and τ_line is 3.5–4.8 km/s, whilst `sky-if-needed` moves from 18.95 to 15.24 km/s.
-With the PA known, the DAR barely changes the constant, and `auto` lands 14.4 km/s above the benchmark (z = 1.68 with the total error, 4.3 with the statistical error alone), much as before (42.86 km/s).
-With the PA unknown, the fitted s takes up some of the slope between the 8200 Å node and the 9300 Å nodes and the RV falls to 36.0 km/s; this is not evidence for either value of s, since the known s is well inside the fitted posterior.
-We therefore do not regard the DAR as the cause of the `auto` offset on this spectrum: the slit was close to the parallactic angle.
+### J1745−1640 line centring
 
 Line centring is model-free by default: its RVs come from the NIST rest wavelengths alone, with no template, so it is the template-independent cross-check of CCF and the template fit, whose agreement would otherwise rest on the same models.
 The opt-in `shape_correction` subtracts, line by line, the RV that the same profile fit measures on the noise-free template nearest the priors (same R, pixels and windows), and adds the spread over the ±1 Teff-step neighbours to the error; the method is then template-dependent (INFO, and `linecentre_shape_correction` in the results).
@@ -198,58 +177,25 @@ These per-line offsets partly cancel in the combined RV but inflate the line-to-
 Because `shape_correction` calibrates exactly these offsets on the template, it removes the bias, and we recommend turning it on whenever templates are available, keeping it off only when line centring must stay the model-free check.
 Cs I 8946 is no longer used for line centring: its catalogue caveat now says it is blended at R ≈ 2600 (BT-Settl fits of it range from −54 to +3 km/s).
 
-Table: J1745−1640 line centring (Voigt; R 2602; same inputs as above), with the default (model-free) and with `shape_correction`.
+Table: J1745−1640 line centring (Voigt; R 2602; `sky_source` and `telluric_source` = the Science spec1d; `input.raw_header_dir` = the raw headers), with the default (model-free) and with `shape_correction`.
 
-| Mode | shape_correction | RV [km/s] | σ_stat (z) | σ_total (z) | τ_line | sys_wavezp | sys_star_sky |
-|---|---|---|---|---|---|---|---|
-| none | off (default) | 34.99 | 5.55 (1.46) | 22.83 (0.38) | 11.0 | 12.7 | 18.1 |
-| none | on | 36.63 | 6.30 (1.56) | 23.02 (0.45) | 12.9 | 12.7 | 18.1 |
-| sky-if-needed | off (default) | 13.60 | 3.64 (2.92) | 19.43 (0.64) | 6.5 | 6.2 | 18.0 |
-| sky-if-needed | on | 15.44 | 4.40 (2.17) | 19.59 (0.55) | 8.4 | 6.2 | 18.0 |
+| shape_correction | RV [km/s] | σ_stat (z) | σ_total (z) | τ_line | sys_wavezp | sys_star_sky |
+|---|---|---|---|---|---|---|
+| off (default) | 34.99 | 5.55 (1.46) | 22.83 (0.38) | 11.0 | 12.7 | 18.1 |
+| on | 36.63 | 6.30 (1.56) | 23.02 (0.45) | 12.9 | 12.7 | 18.1 |
 
 The shape correction moves the method by +1.6 to +2.0 km/s and increases τ_line, so on this spectrum the profile bias is not what separates line centring from the template methods.
 
-Earlier table (before the task-15 fixes, kept for comparison):
-
-Table: J1745−1640 (CCF + template fit; feature windows; R 2602; BT-Settl; `sky_source` and `telluric_source` = the Science spec1d). The benchmark is 26.2 ± 2.3 km/s, and z = |RV − 26.2|/√(2.3² + σ²). σ_total = σ_stat ⊕ sys_template ⊕ sys_wavezp ⊕ sys_star_sky (the floor is 0).
-
-| Mode | Applied | Adopted RV [km/s] | σ_stat (z) | σ_total (z) | τ_line | sys_template | sys_wavezp | sys_star_sky |
-|---|---|---|---|---|---|---|---|---|
-| none (default) | none | 37.73 | 5.03 (2.08) | 22.23 (0.52) | 8.3 | 7.0 | 9.7 | 18.0 (slit prior) |
-| sky | sky | 18.95 | 3.32 (1.80) | 22.12 (0.33) | 2.0 | 7.6 | 9.7 | 18.0 (slit prior) |
-| sky-if-needed | sky | 18.95 | 3.32 (1.80) | 22.12 (0.33) | 2.0 | 7.6 | 9.7 | 18.0 (slit prior) |
-| auto (opt-in) | sky + star (−23.8) | 42.86 | 3.25 (4.18) | 13.16 (1.25) | 1.9 | 7.5 | 9.7 | 3.6 (measured) |
-| telluric | refused (coverage) | 37.73 | 5.03 (2.08) | 22.23 (0.52) | 8.3 | 7.0 | 9.7 | 18.0 (slit prior) |
-
-Correcting the sky shape collapses the line-to-line scatter (τ_line falls from 8.3 to 1.9 km/s), a test that does not use the benchmark.
-The modes without a measured constant now carry the 18.0 km/s slit prior instead of the measured offset's value, so their total errors (22.1–22.2 km/s) are honest but large.
-`auto` applies the measured constant and lands 16.7 km/s above the benchmark, at z = 1.25 with the total error but z = 4.2 with the statistical error alone.
-The two methods agree (CCF 43.2 and template fit 42.5 km/s), so the offset is common to both.
-We note three possible causes, none of which we tested against the benchmark: the H2O 9300 nodes, three of the four, lie 540–1260 Å redward of Cs I 8523, the reddest alkali line, so the constant assumes that the star − sky difference is the same at 7800–8500 Å, which only the 8200 Å node (−17.3 ± 10.6 km/s) tests directly; the BT-Settl template in the telluric fit may bias the nodes (a smooth star gave a constant 3.5 km/s less negative in the audit); and the literature value itself, from a different instrument and epoch, has its own zero point.
-In conclusion, on this spectrum the wavelength calibration, not the RV method, limits the absolute RV, and the budget now says so without ever counting a measured offset as an error.
-
-### Why the star − sky constant is opt-in
-
-On J1745−1640 the telluric nodes measure the star 23.8 ± 3.6 km/s bluer than the sky (4 nodes, χ² 0.4/3), and applying it moves the RV from 18.9 to 42.9 km/s, further from Burgasser et al. (2015).
-The physics of the correction is sound, but it has been tested on one object only, and three of the four nodes lie 540–1260 Å redward of the bluest alkali line used.
-We therefore kept it opt-in (`wavelength_correction = "auto"`) until it was validated on a larger sample with independent RVs ([below](#the-star--sky-constant-on-sky-tied-spectra)), and report the measured constant (`zp_star_sky`) in every mode.
-In the other modes, the star's slit-centring term enters only through the slit prior (18.0 km/s for J1745).
+In conclusion, on this spectrum the wavelength calibration, not the RV method, limits the absolute RV, and the budget says so without ever counting a measured offset as an error.
 
 ### The star − sky constant on sky-tied spectra
 
 Here, we discuss the validation of the constant on a larger sample, from an independent re-reduction of the GTC/OSIRIS R2500I sample of Cooper et al. (2024) with `PypeIt` 2.0.1, in which each exposure's wavelength scale was tied to its own OH sky lines before rvfitter was run.
-On these spectra the sky tests find nothing to correct, so before this version `auto` fell back to the slit-centring prior and the measured constant was never applied.
 The constant was measured for 73 of the 75 exposures: median −8.5 km/s, 16th–84th percentiles −24.0 to +9.3 km/s, and a median error of 7.4 km/s.
 It is consistent between exposures of the same object (e.g. J1745−1640: −15.4 ± 4.3 and −11.1 ± 4.4 km/s).
-Against literature RVs (N = 18), not applying it gave a median offset of −15.9 km/s and a robust scatter of 31.7 km/s; applying it gave about −2.5 and 14.3 km/s.
-As a result, `auto` now applies a measured constant (with its error, `sys_star_sky`) whenever it is measured, with or without the sky curve.
+Against literature RVs (N = 18), not applying it gave a median offset of −15.9 km/s and a robust scatter of 31.7 km/s; applying it (with the removed `auto` mode) gave about −2.5 and 14.3 km/s.
+As a result, we recommend that the reduction applies the measured constant and declares it with `calibration.star_sky_applied`; rvfitter no longer applies it.
 We note that on the original reductions, which were not tied to the sky, `auto` was not better than `none` ([Sky correction on the GTC sample](#sky-correction-on-the-gtc-sample): median +1.7 km/s and robust scatter 32.7 km/s, against −5.4 and 29.8 km/s), probably because there the arc distortion, not the slit centring, dominates.
-We therefore keep `none` as the default, and recommend `auto` for spectra whose wavelength scale is tied to the sky.
-
-### Regions on unmeasured parts of the sky curve
-
-A region that lies on an unmeasured part of the sky curve (held flat, ramped or extrapolated over more than half its width) is dropped from every method when the sky correction is applied, with a WARNING naming it. The correction is refused (`sky_unsafe`) only when such regions are the majority.
-This was decided after line centring added K I 7667, which lies in the O2 A gap of J1745's sky: under the earlier rule that single line refused the correction for every method, silently returning J1745's sky-if-needed result to the uncorrected values. With the current rule, J1745's line centring moves from 34.0 (uncorrected) to 15.5 km/s, consistent with the sky-corrected CCF and template fit (≈19 km/s); whether the sky correction itself brings the star closer to its true RV is tested on the GTC sample ([Sky correction on the GTC sample](#sky-correction-on-the-gtc-sample)).
 
 ## Sky and star zero points across the slit
 
@@ -263,7 +209,7 @@ Consequently, an offset is either applied, with its error carried as a systemati
 ## Validation on published spectra
 
 We compared rvfitter with independent literature values and with the previous, script-based release (kept in the git history and the Zenodo archive of earlier versions) for two sets of published spectra.
-The analysis plan and the rule for the default wavelength-correction mode were fixed before any comparison, and nothing was tuned to it.
+The analysis plan and the rule for the wavelength-correction decision were fixed before any comparison, and nothing was tuned to it.
 The optical set is 56 late-M and L dwarfs observed with GTC/OSIRIS R2500I (Cooper et al. 2024), as telluric-corrected `PypeIt` coadds, run with `template_fit`, `ccf` and `linecentre` and the BT-Settl-CIFIST grid (wavelength correction `none`; only J1745−1640 among them has a sky spectrum).
 The near-infrared set is 44 ultracool dwarfs from IRTF/SpeX SXD and Blanco/ARCoIRIS (Cheng et al. 2025), run with `linecentre` only, because our local BT-Settl-CIFIST grid had been cut to 4000–11 000 Å (a downloaded grid covers the near infrared; [settings.md](settings.md#choosing-a-model-grid)); Spextool files have no sky, so no wavelength correction was applied in any mode; their 8 SpeX prism spectra (R ≈ 80–220) are refused, as intended.
 The pull is ΔRV/√(σ₁² + σ₂²), and a robust pull width of 0.8–1.2 (1.4826 × MAD) counts as honest errors.
@@ -283,7 +229,7 @@ The pull is ΔRV/√(σ₁² + σ₂²), and a robust pull width of 0.8–1.2 (1
 - `rv_total_err` is undefined for the near-infrared spectra, because no wavelength-calibration accuracy could be sourced for SpeX or ARCoIRIS; setting `calibration.wave_rms_kms` gives one.
 - The largest outliers are 2MASS J1331+3407 (−97 km/s; the Rb I 7802 line lies where that wavelength solution is distorted) and 2MASS J0940+2946 (+55 km/s; the previous release was also high, so the cause is probably the zero point or the low-resolution literature value).
 - Several optical coadds have solutions distorted blueward of about 7950 Å; a leave-one-out line-outlier test removes the affected lines.
-- Only J1745−1640 has a sky spectrum among these coadds, so this set alone cannot choose a wavelength-correction mode; the GTC sample below does.
+- Only J1745−1640 has a sky spectrum among these coadds, so this set alone cannot decide on a wavelength correction; the GTC sample below does.
 
 We also calibrated the statistical errors on injections of model templates (1600–2800 K) into pure noise, with and without tellurics, at S/N 10, 20, 50 and 100.
 The pull width of the adopted RV's statistical error was ≈0.85–1.1 at every S/N, so the adopted error is close to honest.
@@ -292,8 +238,8 @@ Methods that share pixels are highly correlated (median ρ ≈ 0.96 between `tem
 
 ### Sky correction on the GTC sample
 
-Here, we present the test that set the default wavelength-correction mode.
-We reran the GTC/OSIRIS sample with each spectrum's sky (its `PypeIt` spec1d) in the three modes `none`, `sky-if-needed` and `auto`, and compared each with the literature RVs, under a decision rule that we fixed before looking at the results.
+Here, we present the test that decided that rvfitter should not correct the wavelengths.
+We reran the GTC/OSIRIS sample with each spectrum's sky (its `PypeIt` spec1d) in the three modes (of an earlier version) `none`, `sky-if-needed` and `auto`, and compared each with the literature RVs, under a decision rule that we fixed before looking at the results.
 The table gives the comparison with the literature for the 20 objects that have a literature RV.
 
 | Mode | N | Median Δ [km/s] | Robust σ [km/s] | Pull width (total error) |
@@ -309,8 +255,7 @@ On the nine literature objects where `sky-if-needed` applied the sky, the robust
 The sky distortion shapes agree within a night (correlation r ≥ 0.9 on 10 of 14 nights) but vary between nights, so a correction from one night's sky cannot be carried to another.
 We could not test `auto`, because the sample has only H₂O telluric nodes and no O₂ A band.
 On J1745−1640 the adopted RV (template fit, CCF and line centring) was 36.6 km/s with `none`, 15.2 km/s with `sky-if-needed` and 40.5 km/s with `auto`, against the sample's literature value of 26.0 ± 2.0 km/s, so even the benchmark does not favour one mode.
-As a result, `none` is the default, and `sky-if-needed` and `auto` are opt-in; we recommend `sky-if-needed` only as a check when a sky spectrum is present, since it moves RVs by up to tens of km/s, and `auto` for spectra already tied to the sky ([The star − sky constant on sky-tied spectra](#the-star--sky-constant-on-sky-tied-spectra)).
-The sky zero point is still measured and reported in every mode (`zp_sky_kms`), and the Diagnostics tab and the `wavelength_shift_kms` column give how much an applied correction moved each RV.
+As a result, rvfitter applies no wavelength correction (the modes were later removed); the sky zero point is still measured and reported (`zp_sky_kms`), and a reduction whose wavelength scale is tied to the sky can declare its own star − sky correction ([The star − sky constant on sky-tied spectra](#the-star--sky-constant-on-sky-tied-spectra)).
 
 ## References
 

@@ -116,10 +116,9 @@ def test_j1745_star_minus_sky_with_dar(real_telluric_model):
         c.input.telluric_corrected, c.input.resolution = True, 2602.
         c.templates.local_dir = str(Path(TESTDATA) / 'templates/bt-settl-cifist/useful')
         c.templates.teff_prior = teff
-        c.calibration.wavelength_correction = 'auto'
         c.calibration.sky_source = c.calibration.telluric_source = spec1d
         c.input.raw_header_dir = str(Path(TESTDATA) / 'raw_headers') if known else None
-        return wcorr.correct(raw, raw, c, 'J1745')[1]
+        return wcorr.measure(raw, raw, c, 'J1745')[1]
 
     cool = run(2100., True)
     assert not np.isfinite(cool['zp_star_sky']) and cool['zp_flags'] & wcorr.ZP_FLAGS['star_sky_unmeasured']

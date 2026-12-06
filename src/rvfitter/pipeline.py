@@ -18,7 +18,6 @@ from typing import Any
 import numpy as np
 
 from . import __version__, archives, barycentric, combine, regions, systematics
-from .calibration import sky_zeropoint
 from .calibration import wavelength_correction as wcorr
 from .config import resolution_too_low
 from .methods import REGISTRY, binary, forward
@@ -70,9 +69,8 @@ def template_methods(cfg: Any, names: Sequence[str] | None = None) -> list[str]:
 
 
 def needs_templates(cfg: Any, names: Sequence[str] | None = None) -> bool:
-    """Whether the run reads the template grid: a template method, or the telluric fit modelling the star"""
-    return bool(template_methods(cfg, names)) or (
-        cfg.calibration.wavelength_correction in ('telluric', 'auto') and cfg.calibration.telluric_template)
+    """Whether the run reads the template grid: a template method"""
+    return bool(template_methods(cfg, names))
 
 
 def _failed(method: str, exc: Exception) -> MethodResult:
@@ -99,23 +97,11 @@ def _barycentric(spectra: Sequence[Spectrum], cfg: Any, mode: str, name: str) ->
                        'frame_unknown': 'unknown' in sources}
 
 
-def wavelength_shift(spec: Spectrum, sel: dict) -> float:
-    """How much the applied wavelength correction moved the RV [km/s]: −Δv (λ' = λ / D(Δv)), averaged over the
-    centres of the measured regions (0 if nothing was applied)"""
-    centres = [0.5 * (r.wmin + r.wmax) for r in wcorr._region_list(sel)]
-    return -float(np.mean(sky_zeropoint.applied_dv(spec.meta, np.array(centres)))) if centres else 0.
-
 def region_selector(cfg: Any, names: list[str], overrides: bool = True) -> Callable[[Spectrum], dict]:
     """`regions.select` for these methods with the configured options (and ``regions.overrides`` if `overrides`)"""
     opts = regions.options_for(cfg)
     ov = cfg.regions.overrides if overrides else None
     return lambda spec: regions.select(spec, teff=cfg.templates.teff_prior, methods=names, overrides=ov, options=opts)
-
-
-def _drop_uncovered(sel: dict, info: dict) -> dict:
-    """Without the regions the applied sky correction does not cover (logged by `wavelength_correction`)"""
-    gone = set(info.get('sky_tests', {}).get('uncovered', ())) if info.get('applied', 'none') != 'none' else set()
-    return {m: [r for r in regs if r.name not in gone] for m, regs in sel.items()} if gone else sel
 
 
 def _run_methods(spec: Spectrum, sel: dict, names: list[str], cfg: Any, executor: Executor | None,
@@ -138,12 +124,11 @@ def _run_methods(spec: Spectrum, sel: dict, names: list[str], cfg: Any, executor
     return out
 
 
-def _binary(spectra: list[Spectrum], infos: list[dict], cfg: Any, name: str, failures: Failures) -> dict:
+def _binary(spectra: list[Spectrum], cfg: Any, name: str, failures: Failures) -> dict:
     """The single- versus two-template test of each epoch (`methods.binary`): the largest ΔBIC, flag if any"""
     select = region_selector(cfg, ['template_fit'])
     try:
-        tests = [binary.test(s, _drop_uncovered(select(s), i)['template_fit'], cfg)
-                 for s, i in zip(spectra, infos, strict=True)]
+        tests = [binary.test(s, select(s)['template_fit'], cfg) for s in spectra]
     except ValueError as exc:  # the test cannot run on these data
         log.error('%s: binary test failed: %s', name, exc)
         failures.append((f'{name} binary', f'ValueError: {exc}'))
@@ -175,40 +160,22 @@ def _measurement_wave(meas: Measurement) -> float:
     return float(np.median(np.asarray(w, dtype=float))) if w is not None and len(w) else float('nan')
 
 
-def _uncorrect(per_epoch: list[dict[str, MethodResult]], corrected: list[Spectrum]) -> list[list[float]]:
-    """
-    Record each measurement's first-order uncorrected RV (the correction lowered it by the Δv applied at its
-    wavelength), and return the wavelengths of each epoch's usable measurements
-    """
-    waves: list[list[float]] = []
-    for res_by_method, spec in zip(per_epoch, corrected, strict=True):
-        lams = []
-        for res in res_by_method.values():
-            for meas in res.measurements:
-                lam = _measurement_wave(meas)
-                dv = float(sky_zeropoint.applied_dv(spec.meta, lam)) if np.isfinite(lam) else np.nan
-                meas.diagnostics['zp_applied_kms'] = dv
-                meas.diagnostics['rv_uncorrected'] = float(meas.rv + dv) if np.isfinite(dv) else np.nan
-                if np.isfinite(lam) and np.isfinite(meas.rv) and not meas.flag & EXCLUDE_FLAGS:
-                    lams.append(lam)
-        waves.append(lams)
-    return waves
+def _measurement_waves(per_epoch: list[dict[str, MethodResult]]) -> list[list[float]]:
+    """The wavelengths of each epoch's usable measurements"""
+    return [[lam for res in res_by_method.values() for meas in res.measurements
+             if np.isfinite(lam := _measurement_wave(meas)) and np.isfinite(meas.rv) and not meas.flag & EXCLUDE_FLAGS]
+            for res_by_method in per_epoch]
 
 
-def _wavelength_term(spec: Spectrum, info: dict, w: np.ndarray | None, cfg: Any, name: str) -> tuple[float, str]:
+def _wavelength_term(spec: Spectrum, w: np.ndarray | None, cfg: Any, name: str) -> tuple[float, str]:
     """
     sys_wavezp of one epoch and what it is: ``calibration.zero_point_tied`` (the error of the reduction's tie to the
-    sky, whose wavelengths are those in use) unless rvfitter applied a curve of its own; else
-    `systematics.wavelength_zero_point`
+    sky, whose wavelengths are those in use); else `systematics.wavelength_zero_point`
     """
     measured = float(systematics.wavelength_zero_point(spec, wave=w))
     tied = cfg.calibration.zero_point_tied
     if tied is None:
         return measured, 'measured'
-    if info['applied'] not in ('none', 'star'):
-        log.warning('%s: calibration.zero_point_tied is set but the %s curve was applied here, so the wavelengths are '
-                    'no longer the tie\'s: sys_wavezp is that curve\'s %.1f km/s', name, info['applied'], measured)
-        return measured, f'measured ({info["applied"]} curve applied over the tie)'
     value = wcorr.setting_kms(tied, spec, 'calibration.zero_point_tied')
     log.info('%s: sys_wavezp = %.1f km/s, the reduction\'s tie to the sky (calibration.zero_point_tied = %s), '
              'replacing the measured %.1f km/s (the sky curve is reported as a check)', name, value, tied, measured)
@@ -222,9 +189,8 @@ def _zero_point_terms(corrected: list[Spectrum], infos: list[dict], waves: list[
     for spec, info, lams in zip(corrected, infos, waves, strict=True):
         w = np.asarray(lams) if lams else None
         term = wcorr.star_sky_term(info, spec, w, cfg, name)
-        wzp, wterm = _wavelength_term(spec, info, w, cfg, name)
-        out.append({**{key: info[key] for key in wcorr.ZP_KEYS}, 'mode': info['mode'], 'applied': info['applied'],
-                    'zp_flags': int(info['zp_flags']) | term['flags'], 'sky_tests': info['sky_tests'],
+        wzp, wterm = _wavelength_term(spec, w, cfg, name)
+        out.append({**{key: info[key] for key in wcorr.ZP_KEYS}, 'zp_flags': int(info['zp_flags']) | term['flags'],
                     'wavelength_zero_point': wzp, 'wavezp_term': wterm,
                     'star_sky': term['value'], 'star_sky_term': term['term'], 'slit_prior': term['prior'],
                     'slit': term['slit']})
@@ -255,16 +221,14 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
         s.meta.get('resolution_source', '') for s in spectra))
     select = region_selector(cfg, names)
 
-    # wavelength zero point, applied once to the wavelengths; the regions the methods will use (selected before
-    # any correction, which moves them by much less than their width) feed the sky-if-needed and telluric tests
-    needs_regions = cfg.calibration.wavelength_correction in ('sky-if-needed', 'telluric', 'auto')
+    # wavelength zero point: measured, never applied
     cal_infos = []
     for k, (raw, spec) in enumerate(zip(spectra, corrected, strict=True)):
-        corrected[k], info = wcorr.correct(raw, spec, cfg, name, regions=select(spec) if needs_regions else None)
+        corrected[k], info = wcorr.measure(raw, spec, cfg, name)
         cal_infos.append(info)
 
     method_rngs = dict(zip(names, rng.spawn(len(names)), strict=True))
-    sels = [_drop_uncovered(select(spec), info) for spec, info in zip(corrected, cal_infos, strict=True)]
+    sels = [select(spec) for spec in corrected]
     joint = forward.METHOD in names and len(corrected) > 1  # one forward model shared by the epochs
     per_epoch = [_run_methods(spec, sel, [m for m in names if not (joint and m == forward.METHOD)], cfg, executor,
                               method_rngs, name, cancel, failures, on_step)
@@ -288,7 +252,7 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
                 | FLAGS['resolution_too_low'] * bool(too_low))
         for meas in (m for r in res_by_method.values() for m in r.measurements):
             meas.flag |= bits
-    zp_epochs = _zero_point_terms(corrected, cal_infos, _uncorrect(per_epoch, corrected), cfg, name)
+    zp_epochs = _zero_point_terms(corrected, cal_infos, _measurement_waves(per_epoch), cfg, name)
 
     # several epochs: regions become '<epoch>:<region>', and the epochs are combined in a second level
     labels = combine.epoch_labels(corrected)
@@ -325,20 +289,10 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
     else:
         log.warning('%s: no adopted RV', name)
 
-    binary_info = _binary(corrected, cal_infos, cfg, name, failures) if cfg.methods.binary else {}
+    binary_info = _binary(corrected, cfg, name, failures) if cfg.methods.binary else {}
     sysd = wcorr.combine_epochs(zp_epochs)
     frame_flag = wcorr.ZP_FLAGS['frame_unknown'] * bary_info.pop('frame_unknown')
-    bary_info.update(wavelength_correction=sysd.pop('applied'), wavelength_correction_mode=sysd.pop('mode'),
-                     zp_flags=int(sysd.pop('zp_flags')) | frame_flag,
-                     sky_tests=sysd.pop('sky_tests'), wavelength_shift_kms=float(np.mean(
-                         [wavelength_shift(s, sel) for s, sel in zip(corrected, sels, strict=True)])))
-    meta = corrected[0].meta  # the curves `plotting.plot_wavelength_correction` draws (first epoch)
-    bary_info['wavelength_curves'] = {k: meta.get(k) for k in ('sky_zeropoint', 'telluric_zeropoint',
-                                                              'wavelength_correction')}
-    if len(zp_epochs) > 1:
-        bary_info['wavelength_correction_epochs'] = [
-            {k: v for k, v in z.items() if k != 'sky_tests'} | {'epoch': lab}
-            for z, lab in zip(zp_epochs, labels, strict=True)]
+    bary_info['zp_flags'] = int(sysd.pop('zp_flags')) | frame_flag
     if 'linecentre' in results:  # True only with the opt-in, template-calibrated shape correction
         sysd['linecentre_shape_correction'] = any(m.diagnostics.get('shape_correction')
                                                   for m in results['linecentre'].measurements)

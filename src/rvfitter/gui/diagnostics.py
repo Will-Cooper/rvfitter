@@ -87,12 +87,6 @@ class DiagnosticsPanel(QWidget):
         if b.get('source') == 'unknown':
             lines.append('Frame unknown (flag frame_unknown): nothing applied, so the RV is off by up to ±30 km/s '
                          'if the spectrum was not corrected.')
-        applied, shift = b.get('wavelength_correction', 'none'), b.get('wavelength_shift_kms')
-        if applied != 'none' and shift is not None:
-            moved = f'{shift:+.1f}'.replace('-', '−')
-            lines.append(f'The {applied} correction moved this RV by {moved} km/s (mean over the measured regions).')
-        elif applied == 'none':
-            lines.append(f'No wavelength correction applied ({b.get("wavelength_correction_mode", "?")}).')
         return '\n'.join(lines)
 
     def show_result(self, result: Any, rv: float | None = None, err: float | None = None,
