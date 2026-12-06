@@ -45,10 +45,17 @@ def test_lamrms_is_nm_to_angstrom():
 @pytest.mark.parametrize('head, name, no_slit', [
     ({'FIBERID': 876, 'VERS2D': 'v5_13_2', 'PLATETYP': 'eBOSS'}, 'BOSS', 'FIBERID 876'),
     ({'FIBERID': 300, 'V_APRED': '0.17.16'}, 'APOGEE', 'FIBERID 300'),
-    ({'TARGETID': 1056931997286400}, 'DESI', 'TARGETID 1056931997286400')])
+    ({'TARGETID': 1056931997286400, 'SURVEY': 'sv3', 'PROGRAM': 'bright'}, 'DESI', 'TARGETID 1056931997286400'),
+    ({'INSTRUME': 'DESI', 'TARGETID': 7}, 'DESI', 'TARGETID 7')])
 def test_fibre_instruments(head, name, no_slit):
     m = io._slit_meta(head)
     assert name in m['instrument_names'] and no_slit in m['no_slit']
+
+
+def test_targetid_alone_is_not_desi():
+    m = io._slit_meta({'TARGETID': 1056931997286400, 'SLITNAME': 'LongSlits1.23Arcsec'})
+    assert 'no_slit' not in m and m['slit_width_arcsec'] == 1.23 and 'DESI' not in m['instrument_names']
+    assert 'no_slit' not in io._slit_meta({'TARGETID': 1056931997286400})
 
 
 def test_original_sdss_is_not_boss():

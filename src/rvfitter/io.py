@@ -432,11 +432,12 @@ def _instrument_slit_width(header: Mapping[str, Any]) -> tuple[float | None, str
 
 def _fibre_instrument(header: Mapping[str, Any]) -> str | None:
     """
-    The fibre spectrograph of a header with no INSTRUME, for the ``data/instruments.csv`` key: 'DESI' (SPARCL
-    tables: ``TARGETID`` and no FIBERID), 'APOGEE' (``V_APRED``, the apogeereduce version), 'BOSS' (idlspec2d
+    The fibre spectrograph of a header with no INSTRUME, for the ``data/instruments.csv`` key: 'DESI' (``INSTRUME`` 'DESI', or
+    ``TARGETID`` together with DESI's ``SURVEY`` and ``PROGRAM``; ``TARGETID`` alone is not enough), 'APOGEE' (``V_APRED``, the apogeereduce version), 'BOSS' (idlspec2d
     ``VERS2D`` with ``PLATETYP`` 'BOSS' or 'eBOSS'; the original SDSS spectrographs have no ``PLATETYP``)
     """
-    if header.get('TARGETID') is not None and header.get('FIBERID') is None:
+    if str(header.get('INSTRUME', '')).strip().upper() == 'DESI' or all(
+            header.get(k) is not None for k in ('TARGETID', 'SURVEY', 'PROGRAM')):
         return 'DESI'
     if header.get('FIBERID') is not None and header.get('V_APRED') is not None:
         return 'APOGEE'
@@ -464,8 +465,8 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
     - ``slit_width_arcsec`` also comes from `_instrument_slit_width` (X-shooter, UVES, MagE).
     - ``binning_spec``/``binning_spat`` also from ``ESO DET WIN1 BINX``/``BINY`` when equal.
     - ``trace_fwhm_pix``: PypeIt's object FWHM along the slit [binned pixels].
-    - ``no_slit`` (only when it applies): a fibre-fed spectrum (``FIBERID``, e.g. SDSS/BOSS and APOGEE, or DESI's
-      ``TARGETID``, and no slit width) has no slit to centre the star in, so no slit-centring term, DAR across a slit
+    - ``no_slit`` (only when it applies): a fibre-fed spectrum (``FIBERID``, e.g. SDSS/BOSS and APOGEE, or a DESI
+      header (`_fibre_instrument`), and no slit width) has no slit to centre the star in, so no slit-centring term, DAR across a slit
       or star - sky offset.
     """
     out: dict[str, Any] = {}
@@ -500,9 +501,9 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
     fibre = header.get('FIBERID')
     if fibre is not None and width is None:
         out['no_slit'] = f'fibre spectrum (FIBERID {fibre})'
-    elif width is None and header.get('TARGETID') is not None:  # DESI via SPARCL: a table with TARGETID, no FIBERID
-        out['no_slit'] = f'fibre spectrum (DESI TARGETID {header["TARGETID"]})'
     fibre_inst = _fibre_instrument(header)
+    if fibre is None and width is None and fibre_inst == 'DESI':
+        out['no_slit'] = f'fibre spectrum (DESI TARGETID {header.get("TARGETID")})'
     if fibre_inst:
         out['instrument_names'] += (fibre_inst,)
     spec_bin = spat_bin = None
