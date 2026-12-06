@@ -164,8 +164,8 @@ def test_table_ivar_and_columns_override(tmp_path):
     cols = [fits.Column(name='lam_obs', format='D', array=WAVE), fits.Column(name='f', format='D', array=FLUX),
             fits.Column(name='iv', format='D', array=IVAR)]
     fits.HDUList([fits.PrimaryHDU(), fits.BinTableHDU.from_columns(cols)]).writeto(tmp_path / 't.fits')
-    # unrecognised names: read by position, so the third column is taken as the error (hence `columns=`)
-    np.testing.assert_allclose(io.read_spectrum(tmp_path / 't.fits', medium='vacuum').sigma, 400.)
+    with pytest.raises(ValueError):
+        io.read_spectrum(tmp_path / 't.fits', medium='vacuum')
     cmap = {'wave': 'lam_obs', 'flux': 'f', 'ivar': 'iv'}
     spec = io.read_spectrum(tmp_path / 't.fits', medium='vacuum', columns=cmap)
     np.testing.assert_allclose(spec.sigma, 0.05)

@@ -121,7 +121,7 @@ def _table(path, names, cols):
 
 
 def test_unnamed_fits_table_by_position(tmp_path, caplog):
-    path = _table(tmp_path / 't.fits', ['A', 'B', 'C'], [W, F, np.full_like(W, 0.05)])
+    path = _table(tmp_path / 't.fits', ['col1', 'col2', 'col3'], [W, F, np.full_like(W, 0.05)])
     with caplog.at_level(logging.INFO, logger='rvfitter.io'):
         spec = io.read_spectrum(path, medium='vacuum')
     np.testing.assert_allclose(spec.wave, W)
@@ -130,7 +130,7 @@ def test_unnamed_fits_table_by_position(tmp_path, caplog):
 
 
 def test_unnamed_votable_by_position(tmp_path):
-    tab = Table({'a': W, 'b': F, 'c': np.full_like(W, 0.05)})
+    tab = Table({'col1': W, 'col2': F, 'col3': np.full_like(W, 0.05)})
     from_table(tab).to_xml(str(tmp_path / 'u.vot'))
     spec = io.read_spectrum(tmp_path / 'u.vot', medium='vacuum')
     np.testing.assert_allclose(spec.flux, F)
@@ -138,7 +138,8 @@ def test_unnamed_votable_by_position(tmp_path):
 
 
 def test_four_unnamed_columns_need_sky_role(tmp_path):
-    path = _table(tmp_path / 't4.fits', ['A', 'B', 'C', 'D'], [W, F, np.full_like(W, 0.05), np.ones_like(W)])
+    cols = [W, F, np.full_like(W, 0.05), np.ones_like(W)]
+    path = _table(tmp_path / 't4.fits', ['col1', 'col2', 'col3', 'col4'], cols)
     with pytest.raises(ValueError, match='fourth'):
         io.read_spectrum(path, medium='vacuum')
     spec = io.read_spectrum(path, medium='vacuum', columns={'sky': 3})
@@ -152,7 +153,7 @@ def test_positional_failures(tmp_path):
              'negative': ([W, F, -err], 'negative'),
              'five': ([W, F, err, err, err], 'five|5 columns')}
     for name, (cols, match) in cases.items():
-        path = _table(tmp_path / f'{name}.fits', list('ABCDE')[:len(cols)], cols)
+        path = _table(tmp_path / f'{name}.fits', [f'col{i}' for i in range(len(cols))], cols)
         with pytest.raises(ValueError, match=match):
             io.read_spectrum(path, medium='vacuum')
 
@@ -176,6 +177,20 @@ def test_text_failures(tmp_path):
     for name, match in (('five', '5 columns'), ('neg', 'negative'), ('shuf', 'monotonic')):
         with pytest.raises(ValueError, match=match):
             io.read_spectrum(tmp_path / f'{name}.txt', medium='vacuum')
+
+
+def test_named_but_unrecognised_raises(tmp_path):
+    # an ivar column under an unknown name must not be misread as the error
+    path = _table(tmp_path / 'n.fits', ['lam_obs', 'f', 'iv'], [W, F, np.full_like(W, 400.)])
+    with pytest.raises(ValueError, match='Could not read'):
+        io.read_spectrum(path, medium='vacuum')
+    rows = '\n'.join(f'{w:.3f} {f:.5f} 400' for w, f in zip(W, F, strict=True))
+    (tmp_path / 'n.txt').write_text('# lam f iv\n' + rows)
+    with pytest.raises(ValueError, match='columns='):
+        io.read_spectrum(tmp_path / 'n.txt', medium='vacuum')
+    from_table(Table({'lam_obs': W, 'f': F, 'iv': np.full_like(W, 400.)})).to_xml(str(tmp_path / 'n.vot'))
+    with pytest.raises(ValueError, match='columns='):
+        io.read_spectrum(tmp_path / 'n.vot', medium='vacuum')
 
 
 # ----------------------------------------------------------------------------------------------------------------------

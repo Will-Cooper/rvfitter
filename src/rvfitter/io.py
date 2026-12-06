@@ -561,11 +561,24 @@ def _positional_roles(cols: list[np.ndarray], roles: dict[str, int], source: str
     return {'wave': 0, 'flux': 1, **({'err': 2} if n > 2 else {}), **({'sky': 3} if n == 4 else {})}
 
 
+_GENERIC_NAME = re.compile(r'(col|column|c|field|f|x)?[_\- ]?\d*', re.IGNORECASE)  # col1, c0, field_1, 3, ''
+
+
+def _generic_names(names: list[str]) -> bool:
+    """True if every column name is empty, numeric or an automatic one (col1, c0, field_1): the file has no header"""
+    return all(_GENERIC_NAME.fullmatch(str(n).strip()) for n in names)
+
+
 def _table_roles(names: list[str], columns: Any, get: Callable[[int], np.ndarray], source: str) -> dict[str, int]:
-    """Roles of a table's columns by name, else by position (`_positional_roles`; ``get(i)`` gives column i)"""
+    """
+    Roles of a table's columns by name; by position (`_positional_roles`) only if the names are absent or generic.
+    Names that exist but are not recognised raise: a column such as an inverse variance must not be misread as an error.
+    """
     roles = _role_lookup(names, columns)
     if 'wave' in roles and 'flux' in roles:
         return roles
+    if not _generic_names(names):
+        raise ValueError(f'{source}: column names {names} not recognised as wave and flux; name them with columns=')
     return _positional_roles([get(i) for i in range(len(names))], roles, source)
 
 
@@ -1243,10 +1256,10 @@ def _generic_kind(hdu_obj: Any, columns: Any) -> str | None:
         roles = _role_lookup(names, columns)
         if 'wave' in roles and 'flux' in roles:
             return 'table'
-        # unnamed: three or four scalar numeric columns, read by position (validated when read)
+        # headerless (generic names): three or four scalar numeric columns, read by position (checked when read)
         data = hdu_obj.data
         scalar = data is not None and all(data[n].ndim == 1 and data[n].dtype.kind in 'fiu' for n in names)
-        return 'table' if scalar and len(names) in (3, 4) and len(data) > 1 else None
+        return 'table' if _generic_names(names) and scalar and len(names) in (3, 4) and len(data) > 1 else None
     data = getattr(hdu_obj, 'data', None)
     if data is None or getattr(data, 'dtype', None) is None or data.dtype.names:
         return None
