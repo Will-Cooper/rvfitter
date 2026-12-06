@@ -335,6 +335,7 @@ def _meta_from_header(header: Mapping[str, Any]) -> dict[str, Any]:
     - frame_in: ``VEL_TYPE``, else ``SPECSYS`` 'BARYCENT'/'HELIOCEN' (FITS WCS paper III), else 'barycentric' for
       JWST (`JWST_FRAME_SOURCE`); ``frame_source`` records which. vel_corr: ``VEL_CORR`` (PypeIt's factor already
       applied to the wavelengths) and ``vel_corr_kms``, the same as a velocity.
+    - wave_rms: ``LAMRMS`` [nm] of ESO Phase 3 spectra (X-shooter) as Å: the RMS of the wavelength solution.
     """
     meta: dict[str, Any] = {}
     obj, _ = _first(header, ('RVF_OBJECT', 'OBJECT', 'TARGNAME', 'TARGET', 'OBJNAME'))
@@ -392,10 +393,57 @@ def _meta_from_header(header: Mapping[str, Any]) -> dict[str, Any]:
     raw = header.get('RVF_RAW_FILES') or header.get('FILENAME')  # PypeIt: the raw frame(s) behind the spectrum
     meta['raw_files'] = [s for s in str(raw).split(',') if s] if raw else []
     meta.update(_slit_meta(header))
+    lamrms = _as_float(header.get('LAMRMS'))  # ESO Phase 3 standard: RMS of the wavelength solution [nm]
+    if lamrms is not None and lamrms > 0:
+        meta['wave_rms'] = 10. * lamrms
     return meta
 
 
 _SLIT_WIDTH_RE = re.compile(r'(\d+(?:\.\d+)?)\s*(?:arcsec|asec|")', re.IGNORECASE)
+
+
+_ESO_SLIT_RE = re.compile(r'^\s*(\d+(?:\.\d+)?)\s*x\s*\d')  # '0.9x11': width x length [arcsec]
+
+
+def _instrument_slit_width(header: Mapping[str, Any]) -> tuple[float | None, str | None]:
+    """
+    Slit width [arcsec] and its card from instrument-specific cards (after the generic ones found nothing)
+
+    - X-shooter (ESO Phase 3): ``ESO QC SLITW`` 'width x length' (older products), else ``ESO QC SLIT WIDTH``.
+    - UVES: ``ESO INS SLIT3 WID`` (red arm) or ``ESO INS SLIT2 WID`` (blue arm), by ``ESO INS PATH``.
+    - MagE: ``SLITNAME``, a bare number in arcsec ('0.70').
+    """
+    inst = str(header.get('INSTRUME', '')).strip().upper()
+    if inst == 'XSHOOTER':
+        m = _ESO_SLIT_RE.match(str(header.get('ESO QC SLITW', '')))
+        if m:
+            return float(m.group(1)), 'ESO QC SLITW'
+        w = _as_float(header.get('ESO QC SLIT WIDTH'))
+        return (w, 'ESO QC SLIT WIDTH') if w is not None and w > 0 else (None, None)
+    if inst == 'UVES':
+        card = {'RED': 'ESO INS SLIT3 WID', 'BLUE': 'ESO INS SLIT2 WID'}.get(str(header.get('ESO INS PATH')).strip())
+        w = _as_float(header.get(card)) if card else None
+        return (w, card) if w is not None and w > 0 else (None, None)
+    if inst == 'MAGE':
+        w = _as_float(header.get('SLITNAME'))
+        return (w, 'SLITNAME') if w is not None and w > 0 else (None, None)
+    return None, None
+
+
+def _fibre_instrument(header: Mapping[str, Any]) -> str | None:
+    """
+    The fibre spectrograph of a header with no INSTRUME, for the ``data/instruments.csv`` key: 'DESI' (SPARCL
+    tables: ``TARGETID`` and no FIBERID), 'APOGEE' (``V_APRED``, the apogeereduce version), 'BOSS' (idlspec2d
+    ``VERS2D`` with ``PLATETYP`` 'BOSS' or 'eBOSS'; the original SDSS spectrographs have no ``PLATETYP``)
+    """
+    if header.get('TARGETID') is not None and header.get('FIBERID') is None:
+        return 'DESI'
+    if header.get('FIBERID') is not None and header.get('V_APRED') is not None:
+        return 'APOGEE'
+    if header.get('FIBERID') is not None and header.get('VERS2D') is not None \
+            and str(header.get('PLATETYP', '')).strip().upper() in ('BOSS', 'EBOSS'):
+        return 'BOSS'
+    return None
 
 
 def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
@@ -409,10 +457,16 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
       factors are equal (its axis order is instrument-dependent).
     - ``pixscale_arcsec``: ``PIXSCALE``, ``PLATESCL`` or ``SECPIX`` [arcsec per (binned) pixel] if present.
     - ``instrument``: ``INSTRUME``, else ``INSTR`` (Spextool); ``instrument_names``: every INSTRUME/INSTR value, then
-      '<TELESCOP>_<INSTRUME>_<GRATING>' when all three exist (the per-mode rows of ``data/instruments.csv``).
+      '<TELESCOP>_<INSTRUME>_<GRATING>' when all three exist (the per-mode rows of ``data/instruments.csv``);
+      '<INSTRUME>_<arm>' for ESO products (UVES: ``ESO INS PATH``; X-shooter: ``DISPELEM``:
+      'UVES_RED', 'XSHOOTER_VIS'); and
+      `_fibre_instrument`'s 'BOSS', 'APOGEE' or 'DESI'.
+    - ``slit_width_arcsec`` also comes from `_instrument_slit_width` (X-shooter, UVES, MagE).
+    - ``binning_spec``/``binning_spat`` also from ``ESO DET WIN1 BINX``/``BINY`` when equal.
     - ``trace_fwhm_pix``: PypeIt's object FWHM along the slit [binned pixels].
-    - ``no_slit`` (only when it applies): a fibre-fed spectrum (``FIBERID``, e.g. SDSS/BOSS, and no slit width) has
-      no slit to centre the star in, so no slit-centring term, DAR across a slit or star - sky offset.
+    - ``no_slit`` (only when it applies): a fibre-fed spectrum (``FIBERID``, e.g. SDSS/BOSS and APOGEE, or DESI's
+      ``TARGETID``, and no slit width) has no slit to centre the star in, so no slit-centring term, DAR across a slit
+      or star - sky offset.
     """
     out: dict[str, Any] = {}
     inst, _ = _first(header, ('INSTRUME', 'INSTRUMENT', 'INSTR'))
@@ -420,6 +474,10 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
     # every INSTRUME/INSTR value: Spextool files carry both ('SpeX Spectrograph', 'uSpeX'), and the table keys on INSTR
     out['instrument_names'] = tuple(str(header[k]).strip() for k in ('INSTRUME', 'INSTRUMENT', 'INSTR')
                                     if header.get(k) is not None)
+    # ESO Phase 3 arm: UVES 'ESO INS PATH' 'RED'/'BLUE'; X-shooter 'DISPELEM' 'VIS' (its INS PATH is 'SLITSPEC')
+    arm = header.get('ESO INS PATH') if str(header.get('INSTRUME')).strip() == 'UVES' else header.get('DISPELEM')
+    if header.get('INSTRUME') and arm and header.get('ORIGIN') == 'ESO':
+        out['instrument_names'] += (f"{str(header['INSTRUME']).strip()}_{str(arm).strip()}",)
     if all(header.get(k) for k in ('TELESCOP', 'INSTRUME', 'GRATING')):  # a mode row, e.g. 'JWST_NIRSPEC_G395H'
         out['instrument_names'] += ('_'.join(str(header[k]).strip() for k in ('TELESCOP', 'INSTRUME', 'GRATING')),)
     pyp =header.get('PYP_SPEC')
@@ -436,11 +494,21 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
             if m and float(m.group(1)) > 0:
                 width, key = float(m.group(1)), k
                 break
+    if width is None:
+        width, key = _instrument_slit_width(header)
     out['slit_width_arcsec'], out['slit_width_key'] = width, key
     fibre = header.get('FIBERID')
     if fibre is not None and width is None:
         out['no_slit'] = f'fibre spectrum (FIBERID {fibre})'
+    elif width is None and header.get('TARGETID') is not None:  # DESI via SPARCL: a table with TARGETID, no FIBERID
+        out['no_slit'] = f'fibre spectrum (DESI TARGETID {header["TARGETID"]})'
+    fibre_inst = _fibre_instrument(header)
+    if fibre_inst:
+        out['instrument_names'] += (fibre_inst,)
     spec_bin = spat_bin = None
+    bx, by = header.get('ESO DET WIN1 BINX'), header.get('ESO DET WIN1 BINY')  # ESO: axis order varies, so equal only
+    if bx is not None and bx == by and str(bx).isdigit():
+        spec_bin = spat_bin = int(bx)
     b = header.get('BINNING')
     if b is not None:
         parts = re.split(r'[,x\s]+', str(b).strip())

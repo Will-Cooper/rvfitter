@@ -1,0 +1,70 @@
+"""Slit width, arm, fibre and arc-RMS cards of the validation instruments (X-shooter, UVES, MagE, BOSS, DESI, APOGEE)"""
+import pytest
+
+from rvfitter import io
+from rvfitter.calibration import slit
+
+XSH = {'INSTRUME': 'XSHOOTER', 'ORIGIN': 'ESO', 'DISPELEM': 'VIS', 'ESO INS PATH': 'SLITSPEC'}
+
+
+@pytest.mark.parametrize('cards, width, key', [
+    ({'ESO QC SLITW': '0.9x11'}, 0.9, 'ESO QC SLITW'),
+    ({'ESO QC SLITW': '5.0x11'}, 5.0, 'ESO QC SLITW'),
+    ({'ESO QC SLIT WIDTH': '1.2'}, 1.2, 'ESO QC SLIT WIDTH'),
+    ({'ESO QC SLITW': 'junk'}, None, None),
+    ({}, None, None)])
+def test_xshooter_slit_width(cards, width, key):
+    m = io._slit_meta({**XSH, **cards})
+    assert (m['slit_width_arcsec'], m['slit_width_key']) == (width, key)
+
+
+@pytest.mark.parametrize('path, card, width', [('RED', 'ESO INS SLIT3 WID', 0.8), ('BLUE', 'ESO INS SLIT2 WID', 1.2)])
+def test_uves_slit_width_by_arm(path, card, width):
+    head = {'INSTRUME': 'UVES', 'ORIGIN': 'ESO', 'ESO INS PATH': path, 'ESO INS SLIT3 WID': 0.8,
+            'ESO INS SLIT2 WID': 1.2}
+    m = io._slit_meta(head)
+    assert (m['slit_width_arcsec'], m['slit_width_key']) == (width, card)
+    assert f'UVES_{path}' in m['instrument_names']
+
+
+def test_mage_slit_name_is_arcsec():
+    assert io._slit_meta({'INSTRUME': 'MagE', 'SLITNAME': '0.70'})['slit_width_arcsec'] == 0.7
+
+
+def test_xshooter_arm_key_and_binning():
+    m = io._slit_meta({**XSH, 'ESO DET WIN1 BINX': 2, 'ESO DET WIN1 BINY': 2})
+    assert 'XSHOOTER_VIS' in m['instrument_names'] and (m['binning_spec'], m['binning_spat']) == (2, 2)
+    assert io._slit_meta({**XSH, 'ESO DET WIN1 BINX': 1, 'ESO DET WIN1 BINY': 2})['binning_spec'] is None
+
+
+def test_lamrms_is_nm_to_angstrom():
+    assert io._meta_from_header({'LAMRMS': 0.013})['wave_rms'] == pytest.approx(0.13)
+    assert 'wave_rms' not in io._meta_from_header({'INSTRUME': 'UVES'})
+
+
+@pytest.mark.parametrize('head, name, no_slit', [
+    ({'FIBERID': 876, 'VERS2D': 'v5_13_2', 'PLATETYP': 'eBOSS'}, 'BOSS', 'FIBERID 876'),
+    ({'FIBERID': 300, 'V_APRED': '0.17.16'}, 'APOGEE', 'FIBERID 300'),
+    ({'TARGETID': 1056931997286400}, 'DESI', 'TARGETID 1056931997286400')])
+def test_fibre_instruments(head, name, no_slit):
+    m = io._slit_meta(head)
+    assert name in m['instrument_names'] and no_slit in m['no_slit']
+
+
+def test_original_sdss_is_not_boss():
+    assert io._slit_meta({'FIBERID': 65, 'VERS2D': 'v5_4_45'})['instrument_names'] == ()
+
+
+@pytest.mark.parametrize('key', ['XSHOOTER_VIS', 'UVES_RED', 'MagE', 'BOSS', 'DESI', 'APOGEE'])
+def test_new_rows_load(key):
+    assert slit.instrument(None, key).key == key
+
+
+def test_sourced_values():
+    for key in ('MagE', 'BOSS', 'DESI', 'APOGEE'):
+        row = slit.instrument(None, key)
+        assert row.wave_rms_kms > 0 and row.wave_rms_source
+    for key in ('XSHOOTER_VIS', 'UVES_RED', 'MagE'):
+        row = slit.instrument(None, key)
+        assert row.pixscale_spat > 0 and row.pixscale_source
+    assert slit.instrument(None, 'XSHOOTER_VIS').wave_rms_kms is None  # the file's LAMRMS is used

@@ -6,8 +6,12 @@
 #   default_binning: binning when the header has none (the NIR arrays are read out unbinned).
 #   wave_rms_kms: typical wavelength-calibration accuracy [km/s], used only when the file records no arc RMS and
 #     calibration.wave_rms_kms is unset (WARNING, zp flag wave_rms_assumed). Km/s, not pixels, because merged
-#     cross-dispersed orders have no single dispersion. No documented value exists for any instrument below (the
-#     published numbers are arc-fit RMS values of one reduction, not a typical accuracy of the instrument), so empty.
+#     cross-dispersed orders have no single dispersion. Where the file records the RMS (ESO LAMRMS of X-shooter, PypeIt arcs) it wins.
+#     Filled only where a paper quotes a typical or maximum accuracy (MagE, BOSS, DESI, APOGEE, see wave_rms_source); the
+#     slit spectrographs without one (GTC OSIRIS, SpeX, ARCoIRIS, UVES, X-shooter VIS) stay empty, never guessed. Keys
+#     XSHOOTER_VIS, UVES_RED (INSTRUME_arm of ESO Phase 3 files) and BOSS, APOGEE, DESI (fibre spectrographs without an
+#     INSTRUME card; identified in rvfitter.io._fibre_instrument) are derived names. IGRINS has no row: McDonald and Gemini
+#     differ in slit and scale, and no source for its wavelength accuracy was found.
 # Sources:
 #   gtc_osiris: GTC OSIRIS user manual (0.127 arcsec/pix unbinned, 0.254 arcsec/pix in the standard 2x2 mode);
 #     PypeIt 2.0.1 pypeit/spectrographs/gtc_osiris.py, GTCOSIRISSpectrograph detectors 1 and 2 (platescale 0.127).
@@ -45,3 +49,9 @@ JWST_NIRSPEC_G395M,,,,,,,500,1340,"Jakobsen et al. 2022, A&A 661, A80 (abstract)
 JWST_NIRSPEC_G140H,,,,,,,1320,3600,"Jakobsen et al. 2022, A&A 661, A80 (abstract)"
 JWST_NIRSPEC_G235H,,,,,,,1320,3600,"Jakobsen et al. 2022, A&A 661, A80 (abstract)"
 JWST_NIRSPEC_G395H,,,,,,,1320,3600,"Jakobsen et al. 2022, A&A 661, A80 (abstract)"
+XSHOOTER_VIS,0.158,,,,"ESO X-shooter instrument page https://www.eso.org/sci/facilities/paranal/instruments/xshooter/inst.html (VIS 0.158 arcsec/pix); key = INSTRUME_DISPELEM of ESO Phase 3 products",,,,
+UVES_RED,0.16,,,,"ESO UVES instrument page https://www.eso.org/sci/facilities/paranal/instruments/uves/inst/ (red arm 15 micron pixels, 0.16 arcsec/pix); key = INSTRUME_'ESO INS PATH'",,,,
+MagE,0.30,,,3.14,"Marshall et al. 2008, SPIE 7014 (arXiv:0807.3774): plate scale 0.3 arcsec per pixel","Marshall et al. 2008: 'Typical wavelength solutions give an RMS of 0.06 A for 500 arc lines'; as a velocity at 5725 A, the median wavelength of the validation spectra (0.06/5725 c)",,,
+BOSS,,,,5,,"SDSS DR17 spectro basics https://www.sdss4.org/dr17/spectro/spectro_basics/: wavelength calibration '< 5 km/s' (one value for the SDSS and BOSS spectrographs; an upper bound)",,,
+DESI,,,,3,,"Guy et al. 2023, AJ 165, 144 (arXiv:2209.14482): wavelength-calibration systematic error 'at maximum 3 km/s' (an upper bound)",,,
+APOGEE,,,,0.52,,"Nidever et al. 2015, AJ 150, 173 (arXiv:1501.03742): global rms of the line residuals 0.028 A; as a velocity at 16150 A, the median wavelength of an apVisit (0.028/16150 c)",,,
