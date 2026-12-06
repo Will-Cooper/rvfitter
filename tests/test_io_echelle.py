@@ -102,8 +102,29 @@ def test_votable_unit_mismatch_raises(tmp_path):
     vot = parse(path)
     vot.resources[0].tables[1].fields[0].unit = 'nm'
     vot.to_xml(str(tmp_path / 'm.vot'))
-    with pytest.raises(ValueError, match='differs'):
+    with pytest.raises(ValueError, match='differ'):
         io.read_spectrum(tmp_path / 'm.vot', medium='vacuum')
+
+
+def test_votable_unit_none_then_declared_raises(tmp_path):
+    from astropy.io.votable import parse
+    vot = parse(_votable(tmp_path / 'c.vot'))
+    vot.resources[0].tables[0].fields[0].unit = None
+    vot.to_xml(str(tmp_path / 'm.vot'))
+    with pytest.raises(ValueError, match='differ'):
+        io.read_spectrum(tmp_path / 'm.vot', medium='vacuum')
+
+
+def test_echelle_flux_unit_and_wave_header(tmp_path):
+    wave, flux, var = _orders()
+    wh = fits.ImageHDU(wave * 1e4, name='WAVELENGTH')
+    wh.header.update({'AIRORVAC': 'vac', 'BUNIT': 'Angstrom'})
+    fh = fits.ImageHDU(flux, name='FLUX')
+    fh.header['BUNIT'] = 'Jy'
+    fits.HDUList([fits.PrimaryHDU(), fh, fits.ImageHDU(var, name='FLUX_VARIANCE'), wh]).writeto(tmp_path / 'j.fits')
+    spec = io.read_spectrum(tmp_path / 'j.fits')  # medium from the WAVELENGTH header, no medium=
+    assert spec.meta['medium_in'] == 'vacuum' and 'flux_conversion' in spec.meta
+    assert spec.flux[0] == pytest.approx(10. * 1e-23 * 2.99792458e18 / spec.wave[0] ** 2)
 
 
 # ----------------------------------------------------------------------------------------------------------------------

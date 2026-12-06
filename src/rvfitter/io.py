@@ -1165,12 +1165,15 @@ def _sniff_echelle_fits(path: Path, hdu: int | str | None = None, columns: Any =
         return _echelle_hdus(hdul, columns) is not None
 
 
-def _echelle_raw(wave: np.ndarray, flux: np.ndarray, sigma: np.ndarray, unit: Any, header: dict[str, Any],
+def _echelle_raw(wave: np.ndarray, flux: np.ndarray, sigma: np.ndarray, units: tuple[Any, Any], header: dict[str, Any],
                  source: str, reader: str) -> RawSpectrum:
+    """One spectrum from orders × pixels arrays; ``units`` are the wavelength and flux units"""
     wave, flux, sigma = _stack_orders(wave, flux, sigma)
+    wave = _wave_to_angstrom(wave, units[0], source)
+    flux, sigma, note = _to_flambda(wave, flux, _clean_sigma(sigma), units[1], header, source)
     medium, msource = _medium_from_header(header)
-    return RawSpectrum(_wave_to_angstrom(wave, unit, source), flux, _clean_sigma(sigma), header, medium, msource, None,
-                       _header_resolution(header), reader)
+    return RawSpectrum(wave, flux, sigma, header, medium, msource, None, _header_resolution(header), reader,
+                       meta=note)
 
 
 def _read_echelle_fits(path: Path, hdu: int | str | None = None, columns: Any = None) -> RawSpectrum:
@@ -1184,10 +1187,10 @@ def _read_echelle_fits(path: Path, hdu: int | str | None = None, columns: Any = 
             return np.asarray(hdul[i].data, dtype=float)
 
         sigma = _sigma_from_roles(get, roles, 0)
-        header = _header_dict(hdul[0].header, hdul[roles['flux']].header)
+        header = _header_dict(hdul[0].header, hdul[roles['wave']].header, hdul[roles['flux']].header)
         header.update(RVF_HDU=roles['flux'], RVF_EXTNAME=str(hdul[roles['flux']].name))
-        return _echelle_raw(get(roles['wave']), get(roles['flux']), sigma, _image_unit(hdul[roles['wave']].header),
-                            header, path.name, 'echelle')
+        units = (_image_unit(hdul[roles['wave']].header), hdul[roles['flux']].header.get('BUNIT'))
+        return _echelle_raw(get(roles['wave']), get(roles['flux']), sigma, units, header, path.name, 'echelle')
 
 
 def _sniff_votable(path: Path, hdu: int | str | None = None, columns: Any = None) -> bool:
@@ -1207,7 +1210,7 @@ def _read_votable(path: Path, hdu: int | str | None = None, columns: Any = None)
         warnings.simplefilter('ignore', (VOWarning, UnitsWarning))
         votable = parse(path)
     orders: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
-    unit = None
+    units: list[tuple[str | None, str | None]] = []
     for tab in votable.iter_tables():
         names = [f.name or f.ID for f in tab.fields]
         source = f'{path.name}[{tab.name or tab.ID}]'
@@ -1218,10 +1221,11 @@ def _read_votable(path: Path, hdu: int | str | None = None, columns: Any = None)
         roles = _table_roles(names, columns, get, source)
         wave, flux = get(roles['wave']), get(roles['flux'])
         sigma = _sigma_from_roles(get, roles, len(wave))
-        tab_unit = tab.fields[roles['wave']].unit
-        if unit is not None and str(tab_unit) != str(unit):
-            raise ValueError(f'{source}: wavelength unit {tab_unit} differs from {unit} in the first table')
-        unit = tab_unit
+        unit = tuple(None if tab.fields[roles[r]].unit is None else str(tab.fields[roles[r]].unit)
+                     for r in ('wave', 'flux'))
+        if units and unit != units[0]:
+            raise ValueError(f'{source}: wavelength, flux units {unit} differ from {units[0]} in the first table')
+        units.append(unit)
         lower = [n.lower() for n in names]
         if 'order' not in lower:
             orders.append((wave, flux, sigma))
@@ -1234,7 +1238,8 @@ def _read_votable(path: Path, hdu: int | str | None = None, columns: Any = None)
         wave, flux, sigma = (a[None] for a in orders[0])
     else:
         wave, flux, sigma = (_pad_rows([o[k] for o in orders]) for k in range(3))
-    return _echelle_raw(wave, flux, sigma, unit, {}, path.name, 'votable')  # no keywords: medium comes from the user
+    return _echelle_raw(wave, flux, sigma, units[0], {}, path.name,
+                        'votable')  # no keywords: medium comes from the user
 
 
 def _pad_rows(rows: list[np.ndarray]) -> np.ndarray:
