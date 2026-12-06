@@ -432,8 +432,9 @@ def _instrument_slit_width(header: Mapping[str, Any]) -> tuple[float | None, str
 
 def _fibre_instrument(header: Mapping[str, Any]) -> str | None:
     """
-    The fibre spectrograph of a header with no INSTRUME, for the ``data/instruments.csv`` key: 'DESI' (``INSTRUME`` 'DESI', or
-    ``TARGETID`` together with DESI's ``SURVEY`` and ``PROGRAM``; ``TARGETID`` alone is not enough), 'APOGEE' (``V_APRED``, the apogeereduce version), 'BOSS' (idlspec2d
+    The fibre spectrograph for the ``data/instruments.csv`` key: 'DESI' (``INSTRUME`` 'DESI', or ``TARGETID`` together
+    with DESI's ``SURVEY`` and ``PROGRAM``; ``TARGETID`` alone is not enough), 'APOGEE' (``V_APRED``, the
+    apogeereduce version), 'BOSS' (idlspec2d
     ``VERS2D`` with ``PLATETYP`` 'BOSS' or 'eBOSS'; the original SDSS spectrographs have no ``PLATETYP``)
     """
     if str(header.get('INSTRUME', '')).strip().upper() == 'DESI' or all(
@@ -466,8 +467,8 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
     - ``binning_spec``/``binning_spat`` also from ``ESO DET WIN1 BINX``/``BINY`` when equal.
     - ``trace_fwhm_pix``: PypeIt's object FWHM along the slit [binned pixels].
     - ``no_slit`` (only when it applies): a fibre-fed spectrum (``FIBERID``, e.g. SDSS/BOSS and APOGEE, or a DESI
-      header (`_fibre_instrument`), and no slit width) has no slit to centre the star in, so no slit-centring term, DAR across a slit
-      or star - sky offset.
+      header (`_fibre_instrument`), and no slit width) has no slit to centre the star in, so no slit-centring term,
+      DAR across a slit or star - sky offset.
     """
     out: dict[str, Any] = {}
     inst, _ = _first(header, ('INSTRUME', 'INSTRUMENT', 'INSTR'))
