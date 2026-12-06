@@ -1816,6 +1816,9 @@ def read_spectrum(path: str | Path, *, medium: str = 'auto', medium_method: str 
             log.warning('%s: no resolving power in the header; estimated R ≈ %.0f from the pixel spacing (assuming '
                         '%g pixels per resolution element). Set input.resolution if you know R.', path.name, r,
                         SAMPLING_PX)
+    if raw.reader == 'pypeit_spec1d':
+        # PypeIt writes spec1d files before any telluric step (pypeit_tellfit is separate and later)
+        meta['telluric_corrected'] = False
     if raw.reader in ('pypeit_spec1d', 'pypeit_coadd'):
         _attach_arc_range(meta, path, raw.header.get('RVF_EXTNAME'))
     log.debug('%s: %d pixels, %.1f-%.1f Å (vacuum), medium_in=%s (%s)', path.name, len(wave), wave[0], wave[-1],

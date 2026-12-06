@@ -47,6 +47,7 @@ def test_pypeit_spec1d(tmp_path):
     assert m['vel_corr_kms'] == pytest.approx(299792.458 * (f2 - 1) / (f2 + 1))
     assert m['medium_in'] == 'vacuum' and m['medium_source'] == 'default:pypeit_spec1d'
     assert m['resolution_source'] == 'estimated' and spec.resolution == pytest.approx(io.estimate_resolution(WAVE))
+    assert m['telluric_corrected'] is False  # a spec1d is written before any telluric step
 
 
 def test_pypeit_hdu_selection_and_box(tmp_path):
