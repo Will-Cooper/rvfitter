@@ -39,7 +39,7 @@ class VelocityFrameCfg:
 
 @dataclass
 class CalibrationCfg:
-    wavelength_correction: Literal['sky-if-needed', 'sky', 'auto', 'telluric', 'none'] = 'none'
+    star_sky_applied: bool = False
 
 
 @dataclass
@@ -203,7 +203,7 @@ class FakeBackend:
         return FrameStatus(state, -20.9 * (state == 'computed'), 'test inputs', 25., vf.frame)
 
     def wavelength_status(self, spectrum, cfg):
-        return f'test wavelength status ({cfg.calibration.wavelength_correction})'
+        return 'test wavelength status'
 
     def regime(self, spectrum):
         return 'low-resolution optical'

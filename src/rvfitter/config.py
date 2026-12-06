@@ -33,27 +33,19 @@ __all__ = ['Config', 'ConfigError', 'InputConfig', 'CubeConfig', 'OBJECT_MODES',
            'VelocityFrameConfig', 'TemplatesConfig', 'MethodsConfig',
            'GroupingConfig', 'RegionsConfig', 'CombineConfig', 'ParallelConfig', 'OutputConfig', 'METHOD_NAMES',
            'load', 'loads', 'dump', 'dumps', 'default_for', 'regime_for', 'method_advice', 'MethodAdvice',
-           'setting_advice', 'SettingAdvice', 'wavelength_status', 'WAVELENGTH_CORRECTION_DEFAULT', 'grid_advice',
+           'setting_advice', 'SettingAdvice', 'grid_advice',
            'LOCATION_FIELDS',
            'SCHEMA_VERSION']
 
 log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
-WAVELENGTH_CORRECTIONS = ('sky-if-needed', 'sky', 'auto', 'telluric', 'none')
-# the default of calibration.wavelength_correction: every text (GUI, CLI, advice) reads it from here
-WAVELENGTH_CORRECTION_DEFAULT = 'none'  # why: docs/methods.md, "Sky correction on the GTC sample"
 HEADER_PREFIX = 'header:'  # a calibration setting given as 'header:KEY' is read per spectrum from its header
-WAVELENGTH_MODE_TEXT = {  # what each mode applies
-    'sky-if-needed': 'the OH sky zero-point curve, only where it is well measured at the regions and significant',
-    'sky': 'the OH sky zero-point curve, whenever it is measured',
-    'auto': 'the star − sky constant whenever it is measured, with the sky-if-needed curve when that applies',
-    'telluric': "the star's own telluric zero-point curve, if it covers the regions",
-    'none': 'nothing (the zero point is only measured and reported)',
-}
-# how big the wavelength zero point can be, honestly
-WAVELENGTH_SIZE_TEXT = ('Typically tens of km/s where the arc solution is distorted: on the GTC benchmark J1745 the '
-                        'sky correction moved the RV by −21 km/s.')
+# settings that were removed: (section, key) -> what to do instead; a leftover key raises this, not "did you mean"
+REMOVED_KEYS = {('calibration', 'wavelength_correction'): (
+    'rvfitter no longer changes wavelengths. Apply any zero-point correction in the reduction and declare it with '
+    "calibration.star_sky_applied (true or 'header:KEY'); the measured offsets are still reported as diagnostics "
+    'and in sys_wavezp.')}
 METHOD_NAMES = ('ccf', 'template_fit', 'telluric_ref', 'linecentre', 'forward_mcmc', 'lsd')  # methods.REGISTRY keys
 METHOD_LABELS = {'ccf': 'CCF', 'template_fit': 'Template fit', 'linecentre': 'Line centring',  # display names
                  'forward_mcmc': 'Forward model', 'lsd': 'LSD', 'telluric_ref': 'Telluric reference'}
@@ -219,13 +211,7 @@ class OutputConfig:
 
 @dataclass
 class CalibrationConfig:
-    """Wavelength-solution corrections applied to the spectra before any method runs"""
-    # 'sky-if-needed': apply the OH sky zero point only when it is safe and significant; 'auto': the star - sky
-    # constant whenever measured, with that sky curve when it applies; 'sky': sky curve alone; 'telluric': the
-    # star's telluric curve; 'none': report only. See docs/methods.md. What was applied is logged and recorded
-    # (wavelength_correction_applied, zp_flags).
-    wavelength_correction: str = field(default=WAVELENGTH_CORRECTION_DEFAULT,
-                                       metadata={'choices': WAVELENGTH_CORRECTIONS})
+    """Wavelength zero-point measurements and what the reduction already applied (rvfitter changes no wavelengths)"""
     # slit-centring term when the star - sky constant is not applied: 'auto' = (W - F)/√12 from the slit width W and
     # trace FWHM F; a number [km/s]; 'header:KEY' (per spectrum, km/s); or 'none' (unconstrained, warned)
     slit_prior: str | float = 'auto'
@@ -386,6 +372,9 @@ def _from_dict(cls: type, data: Any, where: str) -> Any:
     hints = get_type_hints(cls, localns=vars(typing))
     known = {f.name: f for f in fields(cls)}
     unknown = [k for k in data if k not in known]
+    for key in unknown:
+        if (where, key) in REMOVED_KEYS:
+            raise ConfigError(f'[{where}] {key} was removed: {REMOVED_KEYS[(where, key)]}')
     if unknown:
         msgs = []
         for key in unknown:
@@ -533,8 +522,6 @@ def _validate(cfg: Config) -> list[str]:
     if not r.continuum_fwhm > 0:
         p.append(f'regions.continuum_fwhm = {r.continuum_fwhm} must be > 0')
     _choice(p, 'regions.template_windows', r.template_windows, TEMPLATE_WINDOWS)
-    _choice(p, 'calibration.wavelength_correction', cfg.calibration.wavelength_correction,
-            WAVELENGTH_CORRECTIONS)
     _range(p, 'calibration.wave_valid_range', cfg.calibration.wave_valid_range, positive=True)
     cal = cfg.calibration
     if not (cal.slit_prior in ('auto', 'none') or _header_or_kms(cal.slit_prior)):
@@ -543,9 +530,6 @@ def _validate(cfg: Config) -> list[str]:
     if not (cal.zero_point_tied is None or _header_or_kms(cal.zero_point_tied)):
         p.append(f'calibration.zero_point_tied = {cal.zero_point_tied!r} must be empty, "{HEADER_PREFIX}KEY" or a '
                  'velocity >= 0 [km/s]')
-    elif cal.zero_point_tied is not None and cal.wavelength_correction in ('sky', 'telluric'):
-        p.append(f'calibration.zero_point_tied is set but wavelength_correction = "{cal.wavelength_correction}" '
-                 'replaces the tie with its own curve')
     if not (isinstance(cal.star_sky_applied, bool) or _header_key(cal.star_sky_applied)):
         p.append(f'calibration.star_sky_applied = {cal.star_sky_applied!r} must be true, false or '
                  f'"{HEADER_PREFIX}KEY"')
@@ -856,19 +840,6 @@ def _template_advice(cfg: Config, regime: str, teff: float | None, source: str) 
         if teff < 4000. else SettingAdvice(None, f'At {teff:.0f} K giants are possible: search the whole grid.'),
     }
 
-def wavelength_status(spectrum: Spectrum, cfg: Config) -> str:
-    """One plain line for the Setup tab: is there a sky spectrum, and what the mode applies"""
-    cal = cfg.calibration
-    mode = cal.wavelength_correction
-    has_sky = spectrum.sky is not None or bool(cal.sky_source)
-    if not has_sky and mode != 'telluric':
-        return 'No sky spectrum: nothing to apply.'
-    sky = 'Sky spectrum in the file' if spectrum.sky is not None else \
-        f'Sky from {Path(cal.sky_source).name}' if cal.sky_source else 'No sky spectrum'
-    applies = 'zero point measured, not applied (none)' if mode == 'none' else \
-        f'{mode} applies {WAVELENGTH_MODE_TEXT[mode]}'
-    return f'{sky}: {applies}.'
-
 def setting_advice(spectrum: Spectrum, cfg: Config, fit_teff: float | None = None) -> dict[str, SettingAdvice]:
     """
     Advice on the data-dependent settings for ``spectrum`` (its R, band, medium, site, sky and velocity frame) under
@@ -904,16 +875,6 @@ def setting_advice(spectrum: Spectrum, cfg: Config, fit_teff: float | None = Non
         {'corrected': 'skip', 'unknown': None}.get(st.state, 'auto'), f'{st.text}.')
     out['velocity_frame.frame'] = SettingAdvice(st.frame, f'The wavelengths\' frame ({st.detail}).') \
         if st.state == 'corrected' else SettingAdvice(None, '')
-    if spectrum.sky is not None or cfg.calibration.sky_source:
-        where = 'the file' if spectrum.sky is not None else 'Sky source'
-        out['calibration.wavelength_correction'] = SettingAdvice(
-            WAVELENGTH_CORRECTION_DEFAULT, f'Sky lines in {where}: try sky-if-needed as a check (it can move RVs by '
-                                           'tens of km/s), or auto to apply the star − sky offset measured from '
-                                           'the telluric lines (needs a non-telluric-corrected spectrum).')
-    else:
-        out['calibration.wavelength_correction'] = SettingAdvice(
-            'none', '' if space or tellcorr or cfg.input.telluric_corrected else
-            'No sky spectrum: only telluric can measure the zero point.')
     out['calibration.zero_point_known'] = SettingAdvice(True, f'{meta["no_slit"]}: no slit-centring term.') \
         if meta.get('no_slit') else SettingAdvice(None, '')
     teff, source = (cfg.templates.teff_prior, 'Teff prior') if cfg.templates.teff_prior is not None else \
