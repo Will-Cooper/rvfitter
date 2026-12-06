@@ -176,7 +176,7 @@ def test_cleaning(tmp_path):
     flux = np.array([1., 2., 3., 9., 4., np.nan, 6.])
     sig = np.array([.1, .2, .3, .9, .4, .5, .6])
     path = tmp_path / 'm.txt'
-    np.savetxt(path, np.c_[wave, flux, sig], header='AIRORVAC = vac')
+    np.savetxt(path, np.c_[wave, flux, sig], header='AIRORVAC = vac\nwave flux err')
     spec = io.read_spectrum(path)
     np.testing.assert_array_equal(spec.wave, [3000., 4000., 5000., 7000.])
     np.testing.assert_array_equal(spec.flux, [2., 3., 1., 6.])  # first duplicate kept

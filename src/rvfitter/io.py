@@ -54,10 +54,13 @@ PYPEIT_DEFAULT_MEDIUM = 'vacuum'
 PYPEIT_FRAME_NOTE = ("PypeIt's default (refframe 'heliocentric') makes its wavelengths probably heliocentric; if so, "
                      "set velocity_frame.correction = 'skip' and frame = 'heliocentric'")
 
-_WAVE_NAMES = ('wave', 'wavelength', 'lambda', 'lam', 'wl', 'wavel', 'wavelengths')
-_FLUX_NAMES = ('flux', 'flam', 'flux_density', 'fluxdensity', 'fluxes')
+_WAVE_NAMES = ('wave', 'wavelength', 'lambda', 'lam', 'wl', 'wavel', 'wavelengths', 'spectral')  # 'spectral': GAVO
+# ESO Phase 3 (IDP) tables hold FLUX/ERR (flux-calibrated, only when the pipeline calibrated it) and FLUX_REDUCED/
+# ERR_REDUCED (extracted, in ADU, always). The first alias present wins, so the calibrated pair is used when it exists
+# (a real fλ with its error, not counts); ESO writes the two pairs together, so they never mix
+_FLUX_NAMES = ('flux', 'flam', 'flux_density', 'fluxdensity', 'fluxes', 'flux_reduced')
 _ERR_NAMES = ('err', 'error', 'sigma', 'flux_err', 'fluxerr', 'flux_error', 'e_flux', 'uncertainty', 'unc', 'noise',
-              'errors', 'sig')
+              'errors', 'sig', 'err_reduced', 'err_flux')
 _IVAR_NAMES = ('ivar', 'invvar', 'inverse_variance', 'flux_ivar')
 _VAR_NAMES = ('var', 'variance')
 _SKY_NAMES = ('sky', 'sky_flux', 'skyflux', 'counts_sky', 'sky_counts')
@@ -516,6 +519,67 @@ def _role_lookup(names: list[str], columns: Mapping[str, str | int] | None) -> d
                 out[role] = lower.index(alias)
                 break
     return out
+
+
+def _stack_orders(wave: np.ndarray, flux: np.ndarray, sigma: np.ndarray) -> np.ndarray:
+    """
+    Concatenate orders (the rows of three equal 2-D arrays), bluest first, into one (3, N) array (wave, flux, sigma);
+    where orders overlap, the bluer order's pixels are kept, so differently calibrated orders never interleave
+    """
+    keep, top = [], -np.inf
+    for k in sorted(range(len(wave)), key=lambda k: np.nanmin(wave[k])):
+        ok = wave[k] > top
+        keep.append(np.stack([wave[k][ok], flux[k][ok], sigma[k][ok]]))
+        top = max(top, np.nanmax(wave[k]))
+    return np.concatenate(keep, axis=1)
+
+
+def _positional_roles(cols: list[np.ndarray], roles: dict[str, int], source: str) -> dict[str, int]:
+    """
+    Roles of columns whose names are absent or unrecognised: wave, flux, err by position.
+
+    Exactly three columns, or four when ``columns={'sky': 3}`` names the fourth; anything else raises. The first column
+    must be ≥95 per cent monotonic (a wavelength) and the third must hold no negative values (an error). Two columns
+    are wave and flux without an error: plain two-column text predates this rule, and carries no error to check.
+    """
+    n = len(cols)
+    if n not in (2, 3, 4):
+        raise ValueError(f'{source}: no wave/flux column names recognised and {n} columns; reading by position needs '
+                         'two (wave, flux), three (wave, flux, err), or four with columns={"sky": 3}')
+    if n == 4 and roles.get('sky') != 3:
+        raise ValueError(f'{source}: four columns with no recognised names; the fourth is only read as sky if '
+                         'columns={"sky": 3} says so')
+    step = np.diff(cols[0][np.isfinite(cols[0])])
+    if not step.size or max((step > 0).mean(), (step < 0).mean()) < 0.95:
+        raise ValueError(f'{source}: the first column is not ≥95 per cent monotonic, so it is not a wavelength')
+    err = cols[2][np.isfinite(cols[2])] if n > 2 else np.empty(0)
+    if (err < 0).any():
+        raise ValueError(f'{source}: the third column has {int((err < 0).sum())} negative values, so it is not an '
+                         'error')
+    log.info('%s: column names absent or unrecognised; took the columns by position as %s', source,
+             ('wave, flux', 'wave, flux, err', 'wave, flux, err, sky')[n - 2])
+    return {'wave': 0, 'flux': 1, **({'err': 2} if n > 2 else {}), **({'sky': 3} if n == 4 else {})}
+
+
+_GENERIC_NAME = re.compile(r'(col|column|c|field|f|x)?[_\- ]?\d*', re.IGNORECASE)  # col1, c0, field_1, 3, ''
+
+
+def _generic_names(names: list[str]) -> bool:
+    """True if every column name is empty, numeric or an automatic one (col1, c0, field_1): the file has no header"""
+    return all(_GENERIC_NAME.fullmatch(str(n).strip()) for n in names)
+
+
+def _table_roles(names: list[str], columns: Any, get: Callable[[int], np.ndarray], source: str) -> dict[str, int]:
+    """
+    Roles of a table's columns by name; by position (`_positional_roles`) only if the names are absent or generic.
+    Names that exist but are not recognised raise: a column such as an inverse variance must not be misread as an error.
+    """
+    roles = _role_lookup(names, columns)
+    if 'wave' in roles and 'flux' in roles:
+        return roles
+    if not _generic_names(names):
+        raise ValueError(f'{source}: column names {names} not recognised as wave and flux; name them with columns=')
+    return _positional_roles([get(i) for i in range(len(names))], roles, source)
 
 
 def _sigma_from_roles(get: Callable[[int], np.ndarray], roles: dict[str, int], n: int) -> np.ndarray:
@@ -1031,19 +1095,15 @@ def _sniff_spextool(path: Path, hdu: int | str | None = None, columns: Any = Non
 def _read_spextool(path: Path, hdu: int | str | None = None, columns: Any = None) -> RawSpectrum:
     """
     A Spextool image: rows wavelength, flux, error (and a quality flag, not used), one block per order (orders × rows
-    × N, concatenated; where orders overlap, the bluer order's pixels are kept, so differently calibrated orders never
-    interleave)
+    × N, concatenated by `_stack_orders`)
 
     Spextool writes the time averaged over the combined frames (``AVE_MJD``; ``MJD_OBS`` from the 'Average'
     ``TIME_OBS`` of SpeX; ARCoIRIS ``DATE`` + 'Average' ``UT``), so it is taken as the mid-exposure time as it stands.
     ``RP`` is the resolving power. The site comes from ``INSTR`` when TELESCOP/OBSERVAT are absent (ARCoIRIS).
     """
     header, arr = _primary_image(path)
-    blocks, top = [], -np.inf
-    for b in sorted(arr.reshape(-1, *arr.shape[-2:]), key=lambda b: np.nanmin(b[0])):
-        blocks.append(b[:3, b[0] > top])
-        top = max(top, np.nanmax(b[0]))
-    wave, flux, sigma = np.concatenate(blocks, axis=1)
+    blocks = arr.reshape(-1, *arr.shape[-2:])
+    wave, flux, sigma = _stack_orders(blocks[:, 0], blocks[:, 1], blocks[:, 2])
     mid, key = _as_float(header.get('AVE_MJD')), 'AVE_MJD'
     if mid is None:
         mid, key = _as_float(header.get('MJD_OBS')), 'MJD_OBS (average)'
@@ -1062,6 +1122,135 @@ def _read_spextool(path: Path, hdu: int | str | None = None, columns: Any = None
 
 
 # ----------------------------------------------------------------------------------------------------------------------
+# echelle: several orders as 2-D arrays (FITS images) or as tables (VOTable)
+# ----------------------------------------------------------------------------------------------------------------------
+
+# an error plane is named after its flux plane plus one of these (IGRINS: SPEC_DIVIDE_A0V_VARIANCE)
+_ERR_SUFFIXES = {'_VARIANCE': 'var', '_ERR': 'err', '_ERROR': 'err', '_SIGMA': 'err'}
+
+
+def _echelle_hdus(hdul: fits.HDUList, columns: Any) -> dict[str, int] | None:
+    """
+    HDU indices (role → index) of 2-D images (orders × pixels) of one shape that hold wavelength, flux and an error
+    (or variance), else None. The wavelength is the image named like a wavelength (``columns`` can name any role by
+    EXTNAME). Without a flux name, the flux is the first image that has an error plane named after it; this picks
+    IGRINS RRISA's SPEC_DIVIDE_A0V (the telluric-corrected target, with SPEC_DIVIDE_A0V_VARIANCE) over TGT_SPEC (the
+    raw extraction, with telluric lines): for radial velocities the divided spectrum is the usable one.
+    """
+    hdr = {i: h.header for i, h in enumerate(hdul) if i and isinstance(h, fits.ImageHDU)}
+    imgs = [i for i, h in hdr.items() if h['NAXIS'] == 2 and 3 < h['NAXIS2'] < h['NAXIS1']]  # orders < pixels
+    roles = {r: imgs[k] for r, k in _role_lookup([hdul[i].name for i in imgs], columns).items()}
+    if 'wave' not in roles:
+        return None
+    same = [i for i in imgs if i != roles['wave'] and (hdr[i]['NAXIS1'], hdr[i]['NAXIS2']) ==
+            (hdr[roles['wave']]['NAXIS1'], hdr[roles['wave']]['NAXIS2'])]
+    names = {hdul[i].name.upper(): i for i in same}
+    if 'flux' not in roles:
+        roles['flux'] = next((names[n] for n in names if any(n + s in names for s in _ERR_SUFFIXES)), None)
+    if roles['flux'] is None:
+        return None
+    if not {'err', 'ivar', 'var'} & roles.keys():
+        flux_name = hdul[roles['flux']].name.upper()
+        part = next(((r, names[flux_name + s]) for s, r in _ERR_SUFFIXES.items() if flux_name + s in names), None)
+        if part is None:
+            return None
+        roles[part[0]] = part[1]
+    return {r: i for r, i in roles.items() if r in ('wave', 'flux', 'err', 'ivar', 'var')}
+
+
+def _sniff_echelle_fits(path: Path, hdu: int | str | None = None, columns: Any = None) -> bool:
+    if hdu is not None or not _is_fits(path):
+        return False
+    with fits.open(path, memmap=False) as hdul:
+        return _echelle_hdus(hdul, columns) is not None
+
+
+def _echelle_raw(wave: np.ndarray, flux: np.ndarray, sigma: np.ndarray, units: tuple[Any, Any], header: dict[str, Any],
+                 source: str, reader: str) -> RawSpectrum:
+    """One spectrum from orders × pixels arrays; ``units`` are the wavelength and flux units"""
+    wave, flux, sigma = _stack_orders(wave, flux, sigma)
+    wave = _wave_to_angstrom(wave, units[0], source)
+    flux, sigma, note = _to_flambda(wave, flux, _clean_sigma(sigma), units[1], header, source)
+    medium, msource = _medium_from_header(header)
+    return RawSpectrum(wave, flux, sigma, header, medium, msource, None, _header_resolution(header), reader,
+                       meta=note)
+
+
+def _read_echelle_fits(path: Path, hdu: int | str | None = None, columns: Any = None) -> RawSpectrum:
+    """Orders × pixels images (IGRINS RRISA etc.): one spectrum, orders joined as in `_stack_orders`"""
+    with fits.open(path, memmap=False) as hdul:
+        roles = _echelle_hdus(hdul, columns)
+        if roles is None:
+            raise ValueError('no 2-D wavelength, flux and error (or variance) images of one shape found')
+
+        def get(i: int) -> np.ndarray:
+            return np.asarray(hdul[i].data, dtype=float)
+
+        sigma = _sigma_from_roles(get, roles, 0)
+        header = _header_dict(hdul[0].header, hdul[roles['wave']].header, hdul[roles['flux']].header)
+        header.update(RVF_HDU=roles['flux'], RVF_EXTNAME=str(hdul[roles['flux']].name))
+        units = (_image_unit(hdul[roles['wave']].header), hdul[roles['flux']].header.get('BUNIT'))
+        return _echelle_raw(get(roles['wave']), get(roles['flux']), sigma, units, header, path.name, 'echelle')
+
+
+def _sniff_votable(path: Path, hdu: int | str | None = None, columns: Any = None) -> bool:
+    with open(path, 'rb') as fh:
+        return b'<VOTABLE' in fh.read(4096)
+
+
+def _read_votable(path: Path, hdu: int | str | None = None, columns: Any = None) -> RawSpectrum:
+    """
+    A VOTable of spectra: every table is one order (CARMENES DR1 at GAVO), or one table with an ``order`` column; the
+    orders are joined as in `_stack_orders`. A single table without orders is one spectrum.
+    """
+    from astropy.io.votable import parse
+    from astropy.io.votable.exceptions import VOWarning
+    from astropy.units import UnitsWarning
+    with warnings.catch_warnings():  # the deprecated unit 'Angstrom' etc.
+        warnings.simplefilter('ignore', (VOWarning, UnitsWarning))
+        votable = parse(path)
+    orders: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+    units: list[tuple[str | None, str | None]] = []
+    for tab in votable.iter_tables():
+        names = [f.name or f.ID for f in tab.fields]
+        source = f'{path.name}[{tab.name or tab.ID}]'
+
+        def get(i: int, tab=tab, names=names) -> np.ndarray:
+            return np.ma.filled(np.ma.asarray(tab.array[names[i]]).astype(float), np.nan)
+
+        roles = _table_roles(names, columns, get, source)
+        wave, flux = get(roles['wave']), get(roles['flux'])
+        sigma = _sigma_from_roles(get, roles, len(wave))
+        unit = tuple(None if tab.fields[roles[r]].unit is None else str(tab.fields[roles[r]].unit)
+                     for r in ('wave', 'flux'))
+        if units and unit != units[0]:
+            raise ValueError(f'{source}: wavelength, flux units {unit} differ from {units[0]} in the first table')
+        units.append(unit)
+        lower = [n.lower() for n in names]
+        if 'order' not in lower:
+            orders.append((wave, flux, sigma))
+        else:
+            ids = get(lower.index('order'))
+            orders += [(wave[ids == o], flux[ids == o], sigma[ids == o]) for o in np.unique(ids[np.isfinite(ids)])]
+    if not orders:
+        raise ValueError('no table in the VOTable')
+    if len(orders) == 1:  # one spectrum: no order structure to join
+        wave, flux, sigma = (a[None] for a in orders[0])
+    else:
+        wave, flux, sigma = (_pad_rows([o[k] for o in orders]) for k in range(3))
+    return _echelle_raw(wave, flux, sigma, units[0], {}, path.name,
+                        'votable')  # no keywords: medium comes from the user
+
+
+def _pad_rows(rows: list[np.ndarray]) -> np.ndarray:
+    """Rows of different lengths as one 2-D array, padded with NaN"""
+    out = np.full((len(rows), max(len(r) for r in rows)), np.nan)
+    for k, r in enumerate(rows):
+        out[k, :len(r)] = r
+    return out
+
+
+# ----------------------------------------------------------------------------------------------------------------------
 # reader 4: generic 1D FITS
 # ----------------------------------------------------------------------------------------------------------------------
 
@@ -1070,7 +1259,12 @@ def _generic_kind(hdu_obj: Any, columns: Any) -> str | None:
     names = _table_columns(hdu_obj)
     if names:
         roles = _role_lookup(names, columns)
-        return 'table' if 'wave' in roles and 'flux' in roles else None
+        if 'wave' in roles and 'flux' in roles:
+            return 'table'
+        # headerless (generic names): three or four scalar numeric columns, read by position (checked when read)
+        data = hdu_obj.data
+        scalar = data is not None and all(data[n].ndim == 1 and data[n].dtype.kind in 'fiu' for n in names)
+        return 'table' if _generic_names(names) and scalar and len(names) in (3, 4) and len(data) > 1 else None
     data = getattr(hdu_obj, 'data', None)
     if data is None or getattr(data, 'dtype', None) is None or data.dtype.names:
         return None
@@ -1146,11 +1340,12 @@ def _read_fits_generic(path: Path, hdu: int | str | None = None, columns: Any = 
         sky, flux_unit = None, None
         if kind == 'table':
             names = _table_columns(ext)
-            roles = _role_lookup(names, columns)
             data = ext.data
 
             def get(i: int) -> np.ndarray:
                 return np.asarray(data[names[i]], dtype=float).ravel()
+
+            roles = _table_roles(names, columns, get, path.name)
 
             wave, flux = get(roles['wave']), get(roles['flux'])
             sigma = _sigma_from_roles(get, roles, len(wave))
@@ -1399,19 +1594,10 @@ def _read_ascii(path: Path, hdu: int | str | None = None, columns: Any = None) -
     data, comments, header_rows, pseudo, names = _parse_ascii(path)
     ncol = data.shape[1]
     text = '\n'.join(comments + header_rows)
-    roles: dict[str, int] = {}
     if names is not None:  # strip units from the names: 'wave[nm]', 'flux (Jy)', 'wave_um'
         names = [re.sub(r'(_(um|nm|a|aa|ang|angstrom|micron|microns))$', '', re.sub(r'[\[(].*?[\])]', '', n).strip(),
                         flags=re.IGNORECASE) for n in names]
-    if names is not None or columns:
-        roles = _role_lookup(names or [f'col{i}' for i in range(ncol)], columns)
-    if 'wave' not in roles or 'flux' not in roles:
-        roles = {'wave': 0, 'flux': 1, **({'err': 2} if ncol > 2 else {})}
-        if ncol > 3:
-            log.warning('%s: %d columns and no usable names; using the first three as wave, flux, err',
-                        path.name, ncol)
-    elif names is not None:
-        log.debug('%s: columns recognised from header: %s', path.name, names)
+    roles = _table_roles(names or [f'col{i}' for i in range(ncol)], columns, lambda i: data[:, i], path.name)
     wave, flux = data[:, roles['wave']], data[:, roles['flux']]
     sigma = _sigma_from_roles(lambda i: data[:, i], roles, len(wave))
     sky = data[:, roles['sky']] if 'sky' in roles else None
@@ -1847,6 +2033,8 @@ _READERS = (
     ('pypeit_spec1d', _sniff_pypeit_spec1d, _read_pypeit_spec1d),
     ('pypeit_coadd', _sniff_pypeit_coadd, _read_pypeit_coadd),
     ('spextool', _sniff_spextool, _read_spextool),
+    ('echelle', _sniff_echelle_fits, _read_echelle_fits),
+    ('votable', _sniff_votable, _read_votable),
     ('fits_generic', _sniff_fits_generic, _read_fits_generic),
     ('ascii', None, _read_ascii),
 )
