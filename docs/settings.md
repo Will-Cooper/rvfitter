@@ -201,7 +201,7 @@ The model-atmosphere grid used by `template_fit`, `ccf`, `lsd`, `forward_mcmc` a
 
 The grid name, or a list of names; default `bt-settl-cifist`.
 Templates are downloaded and cached on first use.
-With several grids, all are searched together; the spread of their RVs is reported as a diagnostic (`sd_grids`), not added to the error, because the grids differ in their physics and the choice between them is a choice of model.
+With several grids, all are searched together; the spread of their RVs is reported as a diagnostic (column `template_grid_sd_kms`), not added to the error, because the grids differ in their physics and the choice between them is a choice of model.
 We recommend BT-Settl-CIFIST for late-M and L dwarfs in the optical, because it covers 1200–7000 K at solar metallicity, its medium has been verified against the NIST alkali lines, and it is the grid of the validation on 56 GTC/OSIRIS spectra ([methods.md](methods.md#validation-on-published-spectra)).
 For cooler, metal-poor or near-infrared targets, see [Choosing a model grid](#choosing-a-model-grid).
 Listing two physically different grids is the most direct way to see how much the RV depends on the model physics.

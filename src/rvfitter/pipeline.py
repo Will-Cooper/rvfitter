@@ -363,6 +363,7 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
                                                      rng=rng.spawn(1)[0], method=spread_method)
         sysd['template_spread'] = float(spread['total'])
         sysd['template_window_delta'] = float(spread['delta_modes'])  # a diagnostic, not in sys_template
+        sysd['template_grid_sd'] = float(spread['sd_grids'])  # a diagnostic (model choice), not in sys_template
     sysd['floor'] = float(cfg.combine.systematic_floor)
     delta, total = sysd.get('template_window_delta', np.nan), total_err(adopted.get('err'), sysd)
     if abs(delta) > 3. * total:  # False when either is NaN
