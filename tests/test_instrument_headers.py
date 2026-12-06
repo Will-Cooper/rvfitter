@@ -68,7 +68,7 @@ def test_new_rows_load(key):
 
 
 def test_sourced_values():
-    for key in ('MagE', 'BOSS', 'DESI', 'APOGEE'):
+    for key in ('UVES_RED', 'MagE', 'BOSS', 'DESI', 'APOGEE'):
         row = slit.instrument(None, key)
         assert row.wave_rms_kms > 0 and row.wave_rms_source
     for key in ('XSHOOTER_VIS', 'UVES_RED', 'MagE'):
