@@ -505,7 +505,7 @@ We do not guess a value, because the published numbers are the arc-fit RMS of on
 
 Whether the absolute zero point is known, as for fibre data or an absolute calibration: then there is no slit-centring term.
 True or false; default false.
-A spectrum extracted from an IFU cube is recognised as slitless automatically, so this need not be set for cubes.
+A spectrum extracted from an IFU cube, or a fibre spectrum (a `FIBERID` header keyword and no slit width, as in SDSS/BOSS files), is recognised as slitless automatically, so this need not be set for them.
 Set it only when the instrument really has no slit-position dependence; otherwise the total error is understated.
 
 <a id="calibration-sky_source"></a>
@@ -722,7 +722,7 @@ Above R 4500 vsini is resolved, so `template_fit` fits it (`fit_vsini = true`, s
 Above R 20 000 we recommend `telluric_ref` for spectra that are not telluric-corrected, since the telluric lines tie the RV to the atmosphere rather than to the arc solution and the slit position; build the telluric model first (`rvfitter templates telluric --build`).
 At high R, `forward_mcmc` (several epochs fitted together) and `lsd` (RV and vsini from the mean line profile) become worthwhile.
 Echelle orders must be merged into one 1D spectrum first (see above).
-For a fibre feed, set [`calibration.zero_point_known`](#calibration-zero_point_known) to true, because there is no slit; for a slit echelle, leave it false, so that the slit-centring prior enters the error.
+For a fibre feed, set [`calibration.zero_point_known`](#calibration-zero_point_known) to true, because there is no slit (automatic when the header has `FIBERID`); for a slit echelle, leave it false, so that the slit-centring prior enters the error.
 The telluric model covers 6000–25 000 Å (vacuum), and the catalogue's telluric bands start at O2 B (6862 Å), so `telluric_ref` and the telluric zero point have no reference in bluer orders.
 `telluric_ref` uses the catalogue's telluric bands that the spectrum covers and whose R limit it reaches (O2 from R 5000, H2O and CO2 from R 10 000, CH4 2.3 µm from R 20 000), whatever the star's Teff, so it serves FGK stars as well; it needs a spectrum that is not telluric-corrected.
 We have not validated rvfitter above R 4500: the benchmark and both validation sets are at R ≈ 2000–3500.

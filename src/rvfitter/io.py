@@ -408,6 +408,8 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
     - ``instrument``: ``INSTRUME``, else ``INSTR`` (Spextool); ``instrument_names``: every INSTRUME/INSTR value, then
       '<TELESCOP>_<INSTRUME>_<GRATING>' when all three exist (the per-mode rows of ``data/instruments.csv``).
     - ``trace_fwhm_pix``: PypeIt's object FWHM along the slit [binned pixels].
+    - ``no_slit`` (only when it applies): a fibre-fed spectrum (``FIBERID``, e.g. SDSS/BOSS, and no slit width) has
+      no slit to centre the star in, so no slit-centring term, DAR across a slit or star - sky offset.
     """
     out: dict[str, Any] = {}
     inst, _ = _first(header, ('INSTRUME', 'INSTRUMENT', 'INSTR'))
@@ -432,6 +434,9 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
                 width, key = float(m.group(1)), k
                 break
     out['slit_width_arcsec'], out['slit_width_key'] = width, key
+    fibre = header.get('FIBERID')
+    if fibre is not None and width is None:
+        out['no_slit'] = f'fibre spectrum (FIBERID {fibre})'
     spec_bin = spat_bin = None
     b = header.get('BINNING')
     if b is not None:
