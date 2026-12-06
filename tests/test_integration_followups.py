@@ -52,7 +52,7 @@ def test_flags_parse():
 
 def test_config_field_roundtrip(tmp_path):
     cfg = config.Config()
-    assert cfg.input.telluric_corrected is False
+    assert cfg.input.telluric_corrected is None  # not declared
     cfg.input.telluric_corrected = True
     config.dump(cfg, tmp_path / 'c.toml')
     assert config.load(tmp_path / 'c.toml').input.telluric_corrected is True

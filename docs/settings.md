@@ -102,7 +102,9 @@ When R is unknown, the low-resolution defaults are used, with a WARNING.
 ### `input.telluric_corrected`
 
 Whether the spectra are already telluric-corrected.
-True or false; default false.
+True or false; default unset, which acts as false for the masking but declares nothing.
+Setting it explicitly also tells rvfitter whether the tellurics are still in the input: with no sky spectrum and no `calibration.telluric_source`, `false` makes it measure the star's telluric zero point from the input itself, whereas `true` (or unset, with no reader evidence) does not, and `sys_wavezp` is then the arc RMS, a lower bound (`zp_flags` bit `wavezp_arc_only`).
+A setting that contradicts the reader (e.g. a PypeIt spec1d, which is uncorrected) wins, with a WARNING.
 When true, the telluric masking of the regions is relaxed, since the bands no longer absorb.
 Set it for telluric-corrected coadds and for all space data (JWST), which has no telluric absorption.
 We note that the star's own zero point from its telluric lines then needs the uncorrected file, through [`calibration.telluric_source`](#calibration-telluric_source), and that `telluric_ref` cannot run on corrected spectra.
@@ -441,7 +443,8 @@ The full analysis is in [methods.md](methods.md#wavelength-zero-point-of-the-gtc
 ### The wavelength zero point (no correction)
 
 rvfitter does not correct the wavelengths (the option `calibration.wavelength_correction` was removed; a config that still has it raises an error saying so).
-It measures the OH sky curve Δv(λ) when a sky spectrum exists, and, when `calibration.telluric_source` is given, the star's telluric zero point and the star − sky constant; these are reported (`zp_sky_*`, `zp_tell_*`, `zp_star_sky*`, `zp_flags`) and their uncertainties, not their values, enter the errors.
+It measures the OH sky curve Δv(λ) when a sky spectrum exists, and, when `calibration.telluric_source` is given (or, with no sky spectrum, when the input is known to be uncorrected, e.g. a PypeIt spec1d), the star's telluric zero point and the star − sky constant; these are reported (`zp_sky_*`, `zp_tell_*`, `zp_star_sky*`, `zp_flags`) and their uncertainties, not their values, enter the errors.
+Without a sky spectrum, a `telluric_source` or evidence that the input is uncorrected, `sys_wavezp` is the arc RMS only, a lower bound (WARNING, `zp_flags` bit `wavezp_arc_only`, 524288).
 We removed the correction because on the GTC sample of 20 objects with literature RVs the sky correction gave no significant improvement ([methods.md](methods.md#sky-correction-on-the-gtc-sample)), and because arc-lamp solutions can be distorted by tens of km/s with a small arc RMS (on the GTC/OSIRIS spectrum of J1745−1640 the sky shows +5 to +38 km/s over 7700–8950 Å), which is for the reduction to correct.
 On 75 GTC/OSIRIS R2500I exposures whose wavelengths were already tied to the OH sky lines in the reduction, applying the star − sky constant brought the RVs of the 18 objects with literature values from a median offset of −15.9 to about −2.5 km/s ([methods.md](methods.md#the-star--sky-constant-on-sky-tied-spectra)); we therefore recommend applying it in the reduction and declaring it with [`calibration.star_sky_applied`](#calibration-star_sky_applied).
 The O2 A band is not a telluric node below 2800 K (the `teff_min` of O2 A in the feature catalogue), because the pressure-broadened K I 7667/7701 wings fill it; for L dwarfs the star − sky constant therefore rests on the H2O nodes alone.

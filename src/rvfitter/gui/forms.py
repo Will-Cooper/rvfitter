@@ -217,14 +217,20 @@ class Editor:
 
 
 class BoolEditor(Editor):
-    def __init__(self):
+    """Check box; if optional, a third (partly checked) state is ``None``, not declared"""
+
+    def __init__(self, optional: bool = False):
         self.widget = QCheckBox()
+        self.optional = optional
+        self.widget.setTristate(optional)
 
     def get(self):
-        return self.widget.isChecked()
+        state = self.widget.checkState()
+        return None if state == Qt.CheckState.PartiallyChecked else state == Qt.CheckState.Checked
 
     def set(self, value):
-        self.widget.setChecked(bool(value))
+        self.widget.setCheckState(Qt.CheckState.PartiallyChecked if value is None and self.optional else
+                                  Qt.CheckState.Checked if value else Qt.CheckState.Unchecked)
 
 
 class IntEditor(Editor):
@@ -596,7 +602,7 @@ def make_editor(tp: Any, f: dataclasses.Field, path: str, tooltips: dict[str, st
     if isinstance(tp, type) and issubclass(tp, enum.Enum):
         return ChoiceEditor(list(tp), optional)
     if tp is bool:
-        return BoolEditor()
+        return BoolEditor(optional)
     if name == 'grid':
         return CheckListEditor(_CHOICE_LISTS['grid'], list, scalar_ok=True)
     if tp is int:

@@ -49,6 +49,7 @@ ZP_FLAGS: dict[str, int] = {
     'seeing_assumed': 32768,  # no trace FWHM: the slit prior uses calibration.seeing_fwhm
     'wave_rms_assumed': 131072,  # no arc RMS in the file: calibration.wave_rms_kms or the instrument-typical value
     'frame_unknown': 262144,  # velocity_frame.correction auto could not tell the input frame: nothing applied
+    'wavezp_arc_only': 524288,  # no sky, telluric_source or uncorrected-input evidence: sys_wavezp is only the arc RMS
     'total_err_undefined': 65536,  # a term of rv_total_err is NaN (unknown), so the total is NaN (results.to_table)
 }
 
@@ -234,15 +235,33 @@ def _check_sky_source(raw: Spectrum, other: Spectrum, name: str, path: str) -> N
                     100 * overlap, len(other.wave), len(raw.wave))
 
 
+def _telluric_corrected(raw: Spectrum, cfg: Any, name: str) -> bool | None:
+    """
+    Whether the input is telluric-corrected: ``input.telluric_corrected`` when set (it wins, with a WARNING if the
+    reader says otherwise), else the reader's or header's ``meta['telluric_corrected']``, else None (unknown)
+    """
+    reader, explicit = raw.meta.get('telluric_corrected'), cfg.input.telluric_corrected
+    if explicit is not None:
+        if reader is not None and reader != explicit:
+            log.warning('%s: input.telluric_corrected = %s contradicts the reader (%s): using the setting', name,
+                        explicit, reader)
+        log.info('%s: telluric-corrected = %s, from input.telluric_corrected', name, explicit)
+        return explicit
+    if reader is not None:
+        log.info('%s: telluric-corrected = %s, from the reader or header', name, reader)
+    return reader
+
 def measure(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '') -> tuple[Spectrum, dict]:
     """
     Measure the wavelength zero point of one spectrum; the wavelengths are never changed
 
     ``raw`` is the spectrum as read, ``spec`` as it will be measured (e.g. barycentric-corrected). The sky is
-    measured when a sky spectrum exists (in the file, else ``calibration.sky_source``), the star's telluric zero point
-    and the star − sky constant when ``calibration.telluric_source`` is given. Returns the spectrum (the same
-    wavelengths and fluxes, with meta['sky_zeropoint'], ['telluric_zeropoint'] and ['star_minus_sky'] when measured)
-    and {'zp_flags', 'star_sky', 'slit', 'dar', *ZP_KEYS}.
+    measured when a sky spectrum exists (in the file, else ``calibration.sky_source``), the star's telluric zero
+    point when ``calibration.telluric_source`` is given or, with no sky, when the input is known to be uncorrected
+    (``input.telluric_corrected`` or the reader's ``meta['telluric_corrected']`` False), and the star − sky constant
+    when both curves exist. Returns the spectrum
+    (the same wavelengths and fluxes, with meta['sky_zeropoint'], ['telluric_zeropoint'] and ['star_minus_sky'] when
+    measured) and {'zp_flags', 'star_sky', 'slit', 'dar', *ZP_KEYS}.
     """
     cal = cfg.calibration
     nan = float('nan')
@@ -267,15 +286,28 @@ def measure(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '') -> tuple[Sp
         info.update(zp_sky_kms=zp.zp_kms, zp_sky_err=zp.zp_err, zp_sky_slope=zp.slope,
                     zp_sky_model_spread=zp.model_spread)
         spec = replace(spec, meta={**spec.meta, 'sky_zeropoint': {**zp.as_dict(), 'source_hdu': zp.source_hdu}})
-    # telluric (the star's own zero point): measured when a telluric_source is given
+    # telluric (the star's own zero point): from telluric_source; else, with no sky spectrum, from the input itself when
+    # its reader or header says it is not telluric-corrected (a corrected input has the bands divided out)
     tzp, tsrc = None, None
-    if cal.telluric_source:
+    source = cal.telluric_source
+    if not source and src is None:
+        corrected = _telluric_corrected(raw, cfg, name)
+        if corrected is False:
+            tsrc = raw
+        else:
+            info['zp_flags'] |= ZP_FLAGS['wavezp_arc_only']
+            log.warning('%s: no sky spectrum, no calibration.telluric_source, and the input is %s: the tellurics '
+                        'cannot be checked, so sys_wavezp is the arc RMS, a lower bound', name,
+                        'telluric-corrected' if corrected else 'not known to be uncorrected')
+    if source or tsrc is not None:
         if not telluric.available():
+            tsrc = None
             info['zp_flags'] |= ZP_FLAGS['telluric_unavailable']
             log.warning('%s: telluric zero point skipped: %s', name, telluric.unavailable_message())
         else:
-            tsrc = matching_object(cal.telluric_source, raw, cfg, name)
-            _check_sky_source(raw, tsrc, name, cal.telluric_source)
+            if source:
+                tsrc = matching_object(source, raw, cfg, name)
+                _check_sky_source(raw, tsrc, name, source)
             tzp = _telluric_zeropoint(tsrc, cfg, name)
     # inputs of the slit-centring prior and of the DAR (always reported when available): the target's own spec1d
     # table first (the telluric match, else the sky_source object matching the input), then the input

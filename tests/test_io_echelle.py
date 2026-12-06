@@ -42,6 +42,13 @@ def test_echelle_2d_images(tmp_path, caplog):
     assert 'no wavelength unit' in caplog.text  # µm guessed from the magnitude, loudly
 
 
+def test_echelle_a0v_divided_product_is_telluric_corrected(tmp_path):
+    assert io.read_spectrum(_igrins(tmp_path / 'a.fits'), medium='vacuum').meta['telluric_corrected'] is True
+    spec = io.read_spectrum(_igrins(tmp_path / 'b.fits'), medium='vacuum',
+                            columns={'flux': 'TGT_SPEC', 'var': 'TGT_SPEC_VARIANCE'})
+    assert 'telluric_corrected' not in spec.meta  # the raw extraction: no evidence either way
+
+
 def test_echelle_overlap_keeps_bluer_order(tmp_path):
     wave, flux, var = _orders(overlap=0.1)  # each order runs 0.1 µm into the next, bluer one
     fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(flux, name='FLUX'), fits.ImageHDU(var, name='FLUX_VARIANCE'),

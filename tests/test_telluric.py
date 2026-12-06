@@ -289,6 +289,90 @@ def test_measured_offset_value_never_enters_the_error(monkeypatch):
     assert w0 == pytest.approx(w60, rel=1e-6)
 
 
+def _no_sky_input(corrected=None) -> Spectrum:
+    """A synthetic input with telluric bands and no sky spectrum; `telluric_corrected` only when given"""
+    raw = _observed()
+    meta = {**raw.meta} if corrected is None else {**raw.meta, 'telluric_corrected': corrected}
+    return Spectrum(raw.wave, raw.flux, raw.sigma, None, meta, 'synthetic', None)
+
+
+def _arc_cfg(declared=None) -> config.Config:
+    cfg = _budget_cfg()
+    cfg.calibration.wave_rms_kms = 1.
+    cfg.input.telluric_corrected = declared
+    return cfg
+
+
+def test_telluric_curve_measured_from_an_uncorrected_input_without_sky():
+    raw = _no_sky_input(corrected=False)
+    spec, info = wcorr.measure(raw, raw, _arc_cfg(), 'X')
+    assert np.isfinite(info['zp_tell_kms']) and 'telluric_zeropoint' in spec.meta
+    assert not info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
+    np.testing.assert_array_equal(spec.wave, raw.wave)
+    assert systematics.wavelength_zero_point(spec) > wcorr.arc_kms(spec)
+
+
+@pytest.mark.parametrize('corrected', [True, None])
+def test_telluric_not_measured_when_corrected_or_unknown(corrected, caplog):
+    raw = _no_sky_input(corrected)
+    spec, info = wcorr.measure(raw, raw, _arc_cfg(), 'X')
+    assert np.isnan(info['zp_tell_kms']) and 'telluric_zeropoint' not in spec.meta
+    assert info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
+    assert systematics.wavelength_zero_point(spec) == pytest.approx(wcorr.arc_kms(spec))
+    assert any(r.levelname == 'WARNING' and 'cannot be checked' in r.message and 'lower bound' in r.message
+               for r in caplog.records)
+
+
+def test_default_is_unset_and_behaves_as_before():
+    assert config.Config().input.telluric_corrected is None
+    raw = _no_sky_input()
+    _, info = wcorr.measure(raw, raw, _arc_cfg(None), 'X')
+    assert np.isnan(info['zp_tell_kms']) and info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
+
+
+def test_explicit_false_without_reader_evidence_is_measured(caplog):
+    raw = _no_sky_input()  # the reader says nothing
+    caplog.set_level('INFO')
+    spec, info = wcorr.measure(raw, raw, _arc_cfg(False), 'X')
+    assert np.isfinite(info['zp_tell_kms']) and not info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
+    assert 'from input.telluric_corrected' in caplog.text
+
+
+def test_explicit_true_is_not_measured():
+    raw = _no_sky_input()
+    _, info = wcorr.measure(raw, raw, _arc_cfg(True), 'X')
+    assert np.isnan(info['zp_tell_kms']) and info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
+
+
+def test_config_contradicting_the_reader_wins_with_a_warning(caplog):
+    raw = _no_sky_input(corrected=False)
+    _, info = wcorr.measure(raw, raw, _arc_cfg(True), 'X')  # reader: uncorrected; config: corrected
+    assert np.isnan(info['zp_tell_kms']) and info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
+    assert any(r.levelname == 'WARNING' and 'contradicts the reader' in r.message for r in caplog.records)
+    raw = _no_sky_input(corrected=True)
+    _, info = wcorr.measure(raw, raw, _arc_cfg(False), 'X')  # reader: corrected; config: uncorrected
+    assert np.isfinite(info['zp_tell_kms'])
+
+
+def test_input_with_sky_is_unchanged_by_the_header_flag(caplog):
+    raw = _star_and_sky(0.)
+    raw = Spectrum(raw.wave, raw.flux, raw.sigma, None, {**raw.meta, 'telluric_corrected': False}, 'synthetic', raw.sky)
+    _, info = wcorr.measure(raw, raw, _arc_cfg(), 'X')
+    assert np.isnan(info['zp_tell_kms']) and np.isfinite(info['zp_sky_kms'])
+    assert not info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only'] and 'cannot be checked' not in caplog.text
+
+
+def test_telluric_source_takes_precedence(monkeypatch, caplog):
+    raw = _no_sky_input(corrected=True)  # the header would forbid measuring the input; the named file decides
+    other = _no_sky_input()
+    monkeypatch.setattr(wcorr, 'matching_object', lambda *a, **k: other)
+    cfg = _arc_cfg()
+    cfg.calibration.telluric_source = 'telluric.fits'
+    _, info = wcorr.measure(raw, raw, cfg, 'X')
+    assert np.isfinite(info['zp_tell_kms']) and not info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
+    assert 'cannot be checked' not in caplog.text
+
+
 def test_star_minus_sky_direct_needs_two_consistent_nodes(caplog):
     tell = TZ.measure(_observed(dv_func=lambda w: _dv_true(w) + 10.), resolution=R)
     n = len(tell.node_wave)
