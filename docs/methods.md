@@ -33,6 +33,8 @@ They differ by 6.5 ± 6.9 km/s (0.9σ; χ² = 0.88 for one degree of freedom), s
 
 We adopt **26.2 ± 2.3 km/s** (Burgasser et al. 2015).
 This is because it is the only precise measurement with a standard-calibrated error, and the combined value barely differs from it.
+The science check is the re-reduced spectrum (`examples/gtc_osiris_rereduced/`): adopted 25.9 ± 2.8 km/s (total error 5.8 km/s), in agreement with the benchmark 26.2 ± 2.3 km/s (Burgasser et al. 2015).
+The results table below, from the original reduction (`examples/gtc_osiris/`), is a regression fingerprint of the code only: its arc solution is distorted, so it is not a measure of accuracy.
 We compare each method with the benchmark through the difference divided by the two errors added in quadrature:
 z = |RV − 26.2| / √(2.3² + σ_RV²).
 Agreement is good for z ≤ 1 and acceptable for z ≤ 2; anything above 2 is investigated and explained individually.
@@ -258,7 +260,7 @@ For 19 objects, the weighted slope is 1.52 ± 0.34, but with χ²/dof = 5.3 and 
 On the nine literature objects where `sky-if-needed` applied the sky, the robust scatter fell from 19.4 to 16.6 km/s, whilst the rms rose from 29.3 to 29.7 km/s.
 The sky distortion shapes agree within a night (correlation r ≥ 0.9 on 10 of 14 nights) but vary between nights, so a correction from one night's sky cannot be carried to another.
 We could not test `auto`, because the sample has only H₂O telluric nodes and no O₂ A band.
-On J1745−1640 the adopted RV (template fit, CCF and line centring) was 36.6 km/s with `none`, 15.2 km/s with `sky-if-needed` and 40.5 km/s with `auto`, against the sample's literature value of 26.0 ± 2.0 km/s, so even the benchmark does not favour one mode.
+On J1745−1640 the adopted RV (template fit, CCF and line centring) was 36.6 km/s with `none`, 15.2 km/s with `sky-if-needed` and 40.5 km/s with `auto`, against the benchmark 26.2 ± 2.3 km/s (Burgasser et al. 2015), so even the benchmark does not favour one mode.
 As a result, rvfitter applies no wavelength correction (the modes were later removed); the sky zero point is still measured and reported (`zp_sky_kms`), and a reduction whose wavelength scale is tied to the sky can declare its own star − sky correction ([The star − sky constant on sky-tied spectra](#the-star--sky-constant-on-sky-tied-spectra)).
 
 ## References

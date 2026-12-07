@@ -1,0 +1,77 @@
+schema_version = 1
+seed = 0
+refits = []
+
+[input]
+paths = [
+    "/home/wcooper/Documents/rvfitter/.claude/worktrees/agent-a706c48c8e0269643/examples/gtc_osiris_rereduced/DENISJ174534.6-164053_tellcorr.fits",
+]
+medium = "auto"
+medium_method = "ciddor"
+resolution = 2602.0
+telluric_corrected = true
+objects = "auto"
+
+[input.cube]
+
+[grouping]
+
+[velocity_frame]
+correction = "skip"
+frame = "heliocentric"
+
+[velocity_frame.overrides]
+
+[templates]
+grid = [
+    "bt-settl-cifist",
+    "sonora-diamondback",
+    "sonora-elfowl",
+]
+teff_prior = 1700.0
+
+[templates.ranges]
+
+[methods]
+enabled = [
+    "template_fit",
+    "ccf",
+    "linecentre",
+]
+binary = false
+
+[methods.options]
+
+[regions]
+min_snr = 5.0
+telluric_strictness = 1.0
+continuum_fwhm = 3.0
+template_windows = "features"
+
+[regions.overrides]
+
+[combine]
+systematic_floor = 0.0
+
+[calibration]
+slit_prior = "header:WSTARERR"
+zero_point_tied = "header:WSKYERR"
+star_sky_applied = "header:WSTARCOR"
+seeing_fwhm = 0.8
+zero_point_known = false
+sky_source = "/home/wcooper/Documents/rvfitter/.claude/worktrees/agent-a706c48c8e0269643/examples/gtc_osiris_rereduced/spec1d_0000809229-20150803-OSIRIS-OsirisLongSlitSpectroscopy-DENISJ174534.6-164053_OSIRIS_20150804T003233.951.fits"
+sky_segment_width = 250.0
+telluric_source = "/home/wcooper/Documents/rvfitter/.claude/worktrees/agent-a706c48c8e0269643/examples/gtc_osiris_rereduced/spec1d_0000809229-20150803-OSIRIS-OsirisLongSlitSpectroscopy-DENISJ174534.6-164053_OSIRIS_20150804T003233.951.fits"
+telluric_segment_width = 250.0
+telluric_template = true
+
+[parallel]
+
+[output]
+path = "/home/wcooper/Documents/rvfitter/.claude/worktrees/agent-a706c48c8e0269643/examples/gtc_osiris_rereduced/output/results.csv"
+formats = [
+    "csv",
+]
+plots = true
+plot_style = "quick"
+medium = "vacuum"

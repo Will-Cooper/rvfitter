@@ -1,0 +1,32 @@
+# DENIS J174534.6-164053 (L1.5): the same GTC/OSIRIS R2500I data as ../gtc_osiris, RE-REDUCED (PypeIt with the
+# re-reduction of Cooper et al., in prep.): one OB, two exposures coadded and telluric-corrected; the first exposure's
+# spec1d holds the sky and the star-sky and sky-tie headers.
+# This is the SCIENCE check: the adopted RV (25.8 +/- 2.8 km/s) agrees with the literature 26.2 +/- 2.3 km/s (Burgasser et al. 2015).
+# Needs the three template grids (rvfitter templates download --grid bt-settl-cifist sonora-diamondback sonora-elfowl
+# --teff 1500 2100); run from this folder:  rvfitter run rvfitter.toml
+
+[input]
+paths = ["DENISJ174534.6-164053_tellcorr.fits"]
+telluric_corrected = true
+resolution = 2602.0
+
+[velocity_frame]
+correction = "skip"  # the coadd is already heliocentric (PypeIt)
+frame = "heliocentric"
+
+[templates]
+teff_prior = 1700.0  # Teff fitted to this spectrum with the BT-Settl CIFIST grid
+grid = ["bt-settl-cifist", "sonora-diamondback", "sonora-elfowl"]
+
+[methods]
+enabled = ["template_fit", "ccf", "linecentre"]
+
+[calibration]
+sky_source = "spec1d_0000809229-20150803-OSIRIS-OsirisLongSlitSpectroscopy-DENISJ174534.6-164053_OSIRIS_20150804T003233.951.fits"
+telluric_source = "spec1d_0000809229-20150803-OSIRIS-OsirisLongSlitSpectroscopy-DENISJ174534.6-164053_OSIRIS_20150804T003233.951.fits"
+zero_point_tied = "header:WSKYERR"    # the reduction tied the wavelengths to the sky lines
+star_sky_applied = "header:WSTARCOR"  # and applied the star-sky offset in the reduction
+slit_prior = "header:WSTARERR"        # with its error
+
+[output]
+path = "output/results.csv"  # results, details, config used, log and figures
