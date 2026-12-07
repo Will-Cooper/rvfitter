@@ -58,17 +58,49 @@ def test_targetid_alone_is_not_desi():
     assert 'no_slit' not in io._slit_meta({'TARGETID': 1056931997286400})
 
 
-def test_original_sdss_is_not_boss():
-    assert io._slit_meta({'FIBERID': 65, 'VERS2D': 'v5_4_45'})['instrument_names'] == ()
+LEGACY = {'TELESCOP': 'SDSS 2.5-M', 'FIBERID': 312, 'VERS2D': 'v5_3_12', 'SPEC_ID': 349114760140187648}
 
 
-@pytest.mark.parametrize('key', ['XSHOOTER_VIS', 'UVES_RED', 'MagE', 'BOSS', 'DESI', 'APOGEE'])
+def test_legacy_sdss():
+    assert 'SDSS' in io._slit_meta(LEGACY)['instrument_names']
+    assert slit.instrument(None, 'SDSS').wave_rms_kms == 2
+
+
+def test_boss_is_not_sdss():
+    boss = {'FIBERID': 876, 'VERS2D': 'v5_13_2', 'PLATETYP': 'eBOSS', 'RUN2D': 'v5_13_2', 'TELESCOP': 'SDSS 2.5-M'}
+    names = io._slit_meta(boss)['instrument_names']
+    assert 'BOSS' in names and 'SDSS' not in names
+
+
+SDSS3 = {'TELESCOP': 'SDSS 2.5-M', 'FIBERID': 680, 'VERS2D': 'v5_13_2', 'RUN2D': 'v5_13_2', 'BOSSVER': 'v1'}
+
+
+def test_boss_without_platetyp():
+    assert 'BOSS' in io._slit_meta(SDSS3)['instrument_names']
+    assert 'SDSS' not in io._slit_meta(SDSS3)['instrument_names']
+
+
+@pytest.mark.parametrize('drop', ['TELESCOP', 'FIBERID', 'BOSSVER', 'RUN2D'])
+def test_weak_boss_evidence_is_unknown(drop):
+    assert io._slit_meta({k: v for k, v in SDSS3.items() if k != drop})['instrument_names'] == ()
+
+
+def test_conflicting_boss_and_legacy_keys_are_unknown():
+    assert io._slit_meta({**SDSS3, 'SPEC_ID': 1})['instrument_names'] == ()
+
+
+@pytest.mark.parametrize('drop', ['TELESCOP', 'FIBERID', 'VERS2D', 'SPEC_ID'])
+def test_weak_sdss_evidence_is_unknown(drop):
+    assert io._slit_meta({k: v for k, v in LEGACY.items() if k != drop})['instrument_names'] == ()
+
+
+@pytest.mark.parametrize('key', ['XSHOOTER_VIS', 'UVES_RED', 'MagE', 'BOSS', 'SDSS', 'DESI', 'APOGEE'])
 def test_new_rows_load(key):
     assert slit.instrument(None, key).key == key
 
 
 def test_sourced_values():
-    for key in ('UVES_RED', 'MagE', 'BOSS', 'DESI', 'APOGEE'):
+    for key in ('UVES_RED', 'MagE', 'BOSS', 'SDSS', 'DESI', 'APOGEE'):
         row = slit.instrument(None, key)
         assert row.wave_rms_kms > 0 and row.wave_rms_source
     for key in ('XSHOOTER_VIS', 'UVES_RED', 'MagE'):

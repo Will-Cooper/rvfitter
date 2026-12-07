@@ -434,8 +434,14 @@ def _fibre_instrument(header: Mapping[str, Any]) -> str | None:
     """
     The fibre spectrograph for the ``data/instruments.csv`` key: 'DESI' (``INSTRUME`` 'DESI', or ``TARGETID`` together
     with DESI's ``SURVEY`` and ``PROGRAM``; ``TARGETID`` alone is not enough), 'APOGEE' (``V_APRED``, the
-    apogeereduce version), 'BOSS' (idlspec2d
-    ``VERS2D`` with ``PLATETYP`` 'BOSS' or 'eBOSS'; the original SDSS spectrographs have no ``PLATETYP``)
+    apogeereduce version), 'BOSS' (idlspec2d ``VERS2D`` with ``PLATETYP`` 'BOSS' or 'eBOSS'; or, without ``PLATETYP``
+    (SDSS-III files), ``TELESCOP`` 'SDSS 2.5-M' with ``FIBERID``, ``BOSSVER`` and ``RUN2D`` and no ``SPEC_ID``)
+    or 'SDSS'
+    (the original SDSS-I/II spectrographs, DR7-style files: ``TELESCOP`` 'SDSS 2.5-M' with ``FIBERID``, ``VERS2D`` and
+    ``SPEC_ID``, and neither ``RUN2D`` nor ``PLATETYP``).
+    Checked on the 70 local files: 46 legacy files (plates 266-2787) are all v5_3_12 with ``SPEC_ID`` and have no
+    ``RUN2D`` or ``BOSSVER``; 24 BOSS-pipeline files (plates 3606-12531, 8 of them in the sdss/ set) are all v5_13_2
+    with ``RUN2D`` and ``BOSSVER`` and no ``SPEC_ID``, 2 of them with ``PLATETYP`` 'eBOSS'.
     """
     if str(header.get('INSTRUME', '')).strip().upper() == 'DESI' or all(
             header.get(k) is not None for k in ('TARGETID', 'SURVEY', 'PROGRAM')):
@@ -445,6 +451,14 @@ def _fibre_instrument(header: Mapping[str, Any]) -> str | None:
     if header.get('FIBERID') is not None and header.get('VERS2D') is not None \
             and str(header.get('PLATETYP', '')).strip().upper() in ('BOSS', 'EBOSS'):
         return 'BOSS'
+    if str(header.get('TELESCOP', '')).strip().upper() == 'SDSS 2.5-M' \
+            and all(header.get(k) is not None for k in ('FIBERID', 'BOSSVER', 'RUN2D')) \
+            and header.get('SPEC_ID') is None and header.get('PLATETYP') is None:
+        return 'BOSS'
+    if str(header.get('TELESCOP', '')).strip().upper() == 'SDSS 2.5-M' \
+            and all(header.get(k) is not None for k in ('FIBERID', 'VERS2D', 'SPEC_ID')) \
+            and header.get('RUN2D') is None and header.get('PLATETYP') is None:
+        return 'SDSS'
     return None
 
 
@@ -462,7 +476,7 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
       '<TELESCOP>_<INSTRUME>_<GRATING>' when all three exist (the per-mode rows of ``data/instruments.csv``);
       '<INSTRUME>_<arm>' for ESO products (UVES: ``ESO INS PATH``; X-shooter: ``DISPELEM``:
       'UVES_RED', 'XSHOOTER_VIS'); and
-      `_fibre_instrument`'s 'BOSS', 'APOGEE' or 'DESI'.
+      `_fibre_instrument`'s 'BOSS', 'SDSS', 'APOGEE' or 'DESI'.
     - ``slit_width_arcsec`` also comes from `_instrument_slit_width` (X-shooter, UVES, MagE).
     - ``binning_spec``/``binning_spat`` also from ``ESO DET WIN1 BINX``/``BINY`` when equal.
     - ``trace_fwhm_pix``: PypeIt's object FWHM along the slit [binned pixels].
