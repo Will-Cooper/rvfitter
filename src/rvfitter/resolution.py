@@ -57,16 +57,21 @@ def settle(spec: Spectrum, cfg: Any, name: str) -> Spectrum:
     if found is None:
         return spec
     r, err_ln = found
-    header = float(spec.resolution)
+    header = spec.resolution  # None: no R was preset, so the measured one is used
     if (why := _implausible(r, spec.meta)):
-        log.warning('%s: the R = %.0f measured from the telluric lines is %s: keeping R = %.0f (%s)', name, r, why,
-                    header, spec.meta['resolution_source'])
+        log.warning('%s: the R = %.0f measured from the telluric lines is %s: keeping R = %s (%s)', name, r, why,
+                    header, spec.meta.get('resolution_source'))
         return spec
     meta = {**spec.meta, 'resolution_telluric': r, 'resolution_telluric_err': r * err_ln}
-    if abs(np.log(r / header)) <= max(err_ln, R_TOLERANCE):
+    if header is not None and abs(np.log(r / header)) <= max(err_ln, R_TOLERANCE):
         log.info('%s: R = %.0f (%s) agrees with the telluric-line value %.0f ± %.0f', name, header,
                  spec.meta['resolution_source'], r, r * err_ln)
         return replace(spec, meta=meta)
+    if header is None:
+        log.warning('%s: no R preset; using %.0f ± %.0f measured from the telluric absorption lines', name, r,
+                    r * err_ln)
+        meta.update(resolution_source='telluric', resolution_measured=True)
+        return replace(spec, resolution=r, meta=meta)
     log.warning('%s: R = %.0f (%s) disagrees with %.0f ± %.0f measured from the telluric absorption lines, which '
                 'trace the star\'s own line-spread function (%s): using the measured R (%s)', name, header,
                 spec.meta['resolution_source'], r, r * err_ln, _seeing_note(spec.meta),

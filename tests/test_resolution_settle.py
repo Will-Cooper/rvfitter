@@ -85,3 +85,8 @@ def test_implausible_measured_r_is_ignored(monkeypatch, caplog):
     monkeypatch.setattr(slit, 'instrument', lambda *a: type('Row', (), {'resolution_min': 1.})())
     out = settle(spec, _cfg(), 'X')
     assert out is spec and _warned(caplog, 'keeping R = 1500')
+
+
+def test_no_preset_r_uses_the_measured_one(monkeypatch):
+    out = settle(replace(_spec(monkeypatch, 5000., 1500.), resolution=None), _cfg(), 'X')
+    assert abs(out.resolution / 5000. - 1) < 0.15 and out.meta['resolution_source'] == 'telluric'
