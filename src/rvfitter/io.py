@@ -466,7 +466,8 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
     - ``slit_width_arcsec`` also comes from `_instrument_slit_width` (X-shooter, UVES, MagE).
     - ``binning_spec``/``binning_spat`` also from ``ESO DET WIN1 BINX``/``BINY`` when equal.
     - ``trace_fwhm_pix``: PypeIt's object FWHM along the slit [binned pixels].
-    - ``seeing_arcsec``: the header seeing (`_header_seeing`); used only to judge whether R is seeing-limited.
+    - ``seeing_arcsec``, ``seeing_key``: the header seeing (`_header_seeing`) and its keyword; the slit prior's seeing
+      when there is no trace FWHM, and the resolution check's.
     - ``no_slit`` (only when it applies): a fibre-fed spectrum (``FIBERID``, e.g. SDSS/BOSS and APOGEE, or a DESI
       header (`_fibre_instrument`), and no slit width) has no slit to centre the star in, so no slit-centring term,
       DAR across a slit or star - sky offset.
@@ -524,18 +525,21 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
     out['binning_spec'], out['binning_spat'] = spec_bin, spat_bin
     out['pixscale_arcsec'] = _as_float(_first(header, ('PIXSCALE', 'PLATESCL', 'SECPIX'))[0])
     out['trace_fwhm_pix'] = _as_float(header.get('RVF_TRACE_FWHM'))
-    out['seeing_arcsec'] = _header_seeing(header)
+    out['seeing_arcsec'], out['seeing_key'] = _header_seeing(header)
     return out
 
 
-def _header_seeing(header: Mapping[str, Any]) -> float | None:
-    """Seeing FWHM [arcsec]: mean of the positive ESO TEL AMBI FWHM START/END (DIMM; -1 is invalid), else TEL IA FWHM"""
+def _header_seeing(header: Mapping[str, Any]) -> tuple[float | None, str]:
+    """
+    (seeing FWHM [arcsec], keyword) from an ESO header: TEL IA FWHM (the image quality measured at the focal plane),
+    else the mean of the positive TEL AMBI FWHM START/END (the DIMM's, at zenith and 500 nm; -1 is invalid)
+    """
+    ia = _as_float(header.get('ESO TEL IA FWHM'))
+    if ia is not None and ia > 0:
+        return ia, 'TEL IA FWHM'
     dimm = [v for k in ('ESO TEL AMBI FWHM START', 'ESO TEL AMBI FWHM END')
             if (v := _as_float(header.get(k))) is not None and v > 0]
-    if dimm:
-        return float(np.mean(dimm))
-    ia = _as_float(header.get('ESO TEL IA FWHM'))
-    return ia if ia is not None and ia > 0 else None
+    return (float(np.mean(dimm)), 'TEL AMBI FWHM') if dimm else (None, '')
 
 
 def _header_resolution(header: Mapping[str, Any]) -> float | None:

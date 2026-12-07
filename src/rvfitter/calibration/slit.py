@@ -181,6 +181,18 @@ def inputs(spectra: Sequence[Any], headers: Sequence[dict] = ()) -> SlitInputs:
             if sp is not None:
                 out.fwhm_arcsec = float(meta['trace_fwhm_pix']) * sp
                 out.fwhm_source = f"trace FWHM {float(meta['trace_fwhm_pix']):.2f} pix × {sp:.3f} arcsec/pix of {src}"
+    if out.fwhm_arcsec is None:  # no trace FWHM: the header's seeing, if any
+        for s, meta in items:
+            if meta.get('seeing_arcsec'):
+                out.fwhm_arcsec = float(meta['seeing_arcsec'])
+                out.fwhm_source = f"header ({meta['seeing_key']}) of {getattr(s, 'source', '')}"
+                break
+        else:
+            for meta in headers:
+                if meta.get('seeing_arcsec'):
+                    out.fwhm_arcsec = float(meta['seeing_arcsec'])
+                    out.fwhm_source = f"header ({meta['seeing_key']}) of {meta.get('source', '')}"
+                    break
     disp_spec = first_with_width or next((s for s, _ in items), None)
     if disp_spec is not None and len(disp_spec.wave) > 2:
         w = np.asarray(disp_spec.wave, dtype=float)

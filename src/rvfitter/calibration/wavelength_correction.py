@@ -49,6 +49,7 @@ ZP_FLAGS: dict[str, int] = {
     'seeing_assumed': 32768,  # no trace FWHM: the slit prior uses calibration.seeing_fwhm
     'wave_rms_assumed': 131072,  # no arc RMS in the file: calibration.wave_rms_kms or the instrument-typical value
     'frame_unknown': 262144,  # velocity_frame.correction auto could not tell the input frame: nothing applied
+    'seeing_header': 4194304,  # no trace FWHM: the slit prior uses the header's seeing (TEL IA FWHM or TEL AMBI FWHM)
     'wavezp_arc_only': 524288,  # no sky, telluric_source or uncorrected-input evidence: sys_wavezp is only the arc RMS
     'template_windows_none': 1048576,  # no window usable at all three templates: sys_template is NaN
     'template_neighbour_failed': 2097152,  # a Teff neighbour of the best template could not be fitted: sys_template NaN
@@ -396,9 +397,11 @@ def _slit_inputs(cands: Sequence[Spectrum | None], heads: Sequence[dict], cfg: A
                  info: dict) -> slit.SlitInputs:
     """
     `slit.inputs` from the candidate spectra, then the raw headers; with a slit width but no trace FWHM the seeing
-    is ``calibration.seeing_fwhm`` (WARNING, zp flag seeing_assumed)
+    is the header's seeing (zp flag seeing_header), else ``calibration.seeing_fwhm`` (WARNING, zp flag seeing_assumed)
     """
     inp = slit.inputs(cands, [{**io._slit_meta(h), 'source': h['RVF_FILE']} for h in heads])
+    if inp.fwhm_source.startswith('header'):
+        info['zp_flags'] |= ZP_FLAGS['seeing_header']
     if inp.fwhm_arcsec is None and inp.width_arcsec is not None:
         inp.fwhm_arcsec, inp.fwhm_source = float(cfg.calibration.seeing_fwhm), 'assumed (calibration.seeing_fwhm)'
         info['zp_flags'] |= ZP_FLAGS['seeing_assumed']

@@ -218,6 +218,8 @@ A header R (e.g. an ESO Phase 3 `SPEC_RES`) is usually the slit's. When the star
 
 Before any template is broadened or any region selected, `resolution.settle` fits R by minimising the χ² of the telluric-band segments (`telluric_zeropoint._estimate_resolution`; the star a smooth continuum with its catalogue lines masked) unless `input.resolution` is set or the input is telluric-corrected. The error is the χ² curvature in ln R. The measured R replaces the header's only if the two differ by more than that error and by more than 30 per cent (the formal error ignores the Gaussian-LSF assumption and residual stellar lines, each worth about 10 per cent); a WARNING gives both values and the slit and header seeing, `meta['resolution_source']` becomes `telluric` and every measurement carries the flag `resolution_measured`. Otherwise the header R is kept and the measurement is recorded as `resolution_telluric`. Without a telluric R, a slit wider than the seeing FWHM (the trace's, else the header's) gives a WARNING and the flag `resolution_seeing_limited`; R is not changed.
 
+The slit-centring prior takes its seeing FWHM from the trace FWHM, else from the header (`TEL IA FWHM`, the image quality measured at the focal plane, else the mean of `TEL AMBI FWHM START/END`, the DIMM at zenith and 500 nm; no scaling is applied; `zp_flags` bit `seeing_header`), else from `calibration.seeing_fwhm` (`seeing_assumed`).
+
 ## Validation on published spectra
 
 We compared rvfitter with independent literature values and with the previous, script-based release (kept in the git history and the Zenodo archive of earlier versions) for two sets of published spectra.

@@ -88,8 +88,7 @@ def check_seeing(spec: Spectrum, slit: Any, name: str) -> Spectrum:
     """
     if spec.meta.get('resolution_source') != 'header' or 'resolution_telluric' in spec.meta or slit is None:
         return spec
-    assumed = slit.fwhm_source.startswith('assumed')
-    fwhm = spec.meta.get('seeing_arcsec') if slit.fwhm_arcsec is None or assumed else slit.fwhm_arcsec
+    fwhm = None if slit.fwhm_source.startswith('assumed') else slit.fwhm_arcsec  # trace or header, never assumed
     if slit.width_arcsec is None or not fwhm or slit.width_arcsec <= fwhm:
         return spec
     log.warning('%s: the slit (%.2f arcsec) is wider than the seeing (FWHM %.2f arcsec) and no telluric lines '
