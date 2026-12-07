@@ -212,6 +212,12 @@ The sky is +5 to +38 km/s too red over 7700–8950 Å and −17 to −46 km/s to
 Both stars follow the sky's shape plus a constant that depends on where the star sits in the slit, and the constant varies by over 100 km/s between traces in the same slit (the other J1745−1640 trace gives +59 km/s and Ross 640 +140 km/s).
 Consequently, an offset is either applied, with its error carried as a systematic, or unknown, with a prior width; a measured offset's value is never added to the error budget.
 
+## Resolving power: slit-limited or seeing-limited
+
+A header R (e.g. an ESO Phase 3 `SPEC_RES`) is usually the slit's. When the star's image is narrower than the slit the line-spread function is seeing-limited and R is higher (the X-shooter VIS file observed through a 5.0x11 slit has `SPEC_RES` 1512, but its telluric absorption lines give R of about 5000). Telluric absorption is imprinted on the star's light and so traces the star's own line-spread function; sky emission lines fill the slit and give the slit-limited R, so they are never used here.
+
+Before any template is broadened or any region selected, `resolution.settle` fits R by minimising the χ² of the telluric-band segments (`telluric_zeropoint._estimate_resolution`; the star a smooth continuum with its catalogue lines masked) unless `input.resolution` is set or the input is telluric-corrected. The error is the χ² curvature in ln R. The measured R replaces the header's only if the two differ by more than that error and by more than 30 per cent (the formal error ignores the Gaussian-LSF assumption and residual stellar lines, each worth about 10 per cent); a WARNING gives both values and the slit and header seeing, `meta['resolution_source']` becomes `telluric` and every measurement carries the flag `resolution_measured`. Otherwise the header R is kept and the measurement is recorded as `resolution_telluric`. Without a telluric R, a slit wider than the seeing FWHM (the trace's, else the header's) gives a WARNING and the flag `resolution_seeing_limited`; R is not changed.
+
 ## Validation on published spectra
 
 We compared rvfitter with independent literature values and with the previous, script-based release (kept in the git history and the Zenodo archive of earlier versions) for two sets of published spectra.
