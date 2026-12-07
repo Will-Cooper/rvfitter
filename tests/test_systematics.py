@@ -131,6 +131,44 @@ def test_template_spread_one_teff_step_about_the_best_fit(tmp_path, monkeypatch)
     assert out['sd_grids'] == pytest.approx(np.std([10., 18.], ddof=1)) and out['total'] == 1.
 
 
+def test_template_spread_is_nan_when_an_expected_neighbour_cannot_be_measured(tmp_path, monkeypatch, caplog):
+    """Interior best fit (2000 K), both Teff neighbours expected: one (2100 K) raises ValueError, so the all-three
+    rule fails: sys_template NaN, a WARNING naming it, and the failed template reported (a grid edge is different)"""
+    spec, cfg = _toy(tmp_path)
+    sel = regions.select(spec, teff=1900., methods=['template_fit'])
+    pts = np.array([(t, g, 0., 0.) for t in np.arange(1500., 4501., 100.) for g in (4.5, 5.)])
+
+    class Grid:
+        name, axes, points = 'fake', TEMPLATE_AXES, pts
+
+        def params(self, **p):
+            return dict(dict(logg=5., met=0., alpha=0.), **p)
+
+        def wave_range(self, **p):
+            return 3000., 30000.
+
+    def cands(cfg, opts):
+        t0 = cfg.templates.teff_prior
+        return [C.Candidate(f'fake {t:g}/{g:g}/0/0', grid=Grid(), params=(t, g)) for t, g, _, _ in pts
+                if t0 is None or abs(t - t0) <= opts['teff_window']]
+
+    def fake(spectrum, regs, c, *, executor=None, rng):
+        t = c.templates.teff_range[0] if c.templates.teff_range else 2000.
+        if t == 2100.:
+            raise ValueError('no usable window')
+        return MethodResult('template_fit', 10. + (t - 2000.) / 100., 1., 2, [
+            Measurement('template_fit', w, 10. + (t - 2000.) / 100., 1., 0,
+                        dict(chi2=1000. + 50. * ((t - 2000.) / 100.) ** 2, dof=1000)) for w in 'wv'])
+
+    monkeypatch.setattr(C, 'candidates', cands)
+    monkeypatch.setitem(REGISTRY, 'template_fit', fake)
+    cfg.templates.teff_prior = 2000.
+    with caplog.at_level(logging.WARNING, logger='rvfitter'):
+        out = systematics.template_spread_details(spec, sel, cfg, rng=np.random.default_rng(1))
+    assert np.isnan(out['total']) and out['failed_templates'] == ['fake 2100/4.5/0/0']
+    assert 'fake 2100/4.5/0/0' in caplog.text and 'no usable window' in caplog.text
+
+
 def test_spread_follows_a_methods_override(tmp_path):
     """A methods= override that runs template_fit on a linecentre-only config still measures the template spread"""
     from rvfitter import pipeline, results

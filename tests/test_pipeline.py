@@ -69,6 +69,7 @@ def fakes(monkeypatch):
     monkeypatch.setattr(systematics, 'template_spread_details',
                         lambda s, r, c, *, executor=None, rng, method: dict(
                             total=0.4, delta_modes=0.3, sd_grids=np.nan, n_windows_dropped=1, n_windows_common=5,
+            failed_templates=[],
             window_modes=dict(full=1.3, features=1.)))
     monkeypatch.setattr(pipeline, 'REGISTRY', {'ccf': FakeMethod('ccf'), 'template_fit': FakeMethod('template_fit'),
                                                'telluric_ref': FakeMethod('telluric_ref', fail=True)})
@@ -226,6 +227,7 @@ def test_template_window_delta_is_a_column_and_warns_only_beyond_3_total_errors(
     for delta, warns in ((0.3, False), (-317., True)):
         monkeypatch.setattr(systematics, 'template_spread_details', lambda *a, d=delta, **k: dict(
             total=0.4, delta_modes=d, sd_grids=2.5, n_windows_dropped=1, n_windows_common=5,
+            failed_templates=[],
             window_modes=dict(full=1. + d, features=1.)))
         caplog.clear()
         res = pipeline.run(config.loads(config.dumps(CFG)), INPUTS[:1], n_procs=1, failures=[])
@@ -243,7 +245,7 @@ def test_failed_template_method_leaves_no_template_term(fakes, monkeypatch):
                                                'template_fit': FakeMethod('template_fit', fail=True)})
     monkeypatch.setattr(systematics, 'template_spread_details',
                         lambda *a, **k: dict(total=np.nan, delta_modes=np.nan, sd_grids=np.nan, n_windows_dropped=0,
-                                             n_windows_common=0))
+                                             n_windows_common=0, failed_templates=[]))
     cfg = config.loads(config.dumps(CFG))
     cfg.methods.enabled = ['linecentre', 'template_fit']
     res = pipeline.run(cfg, INPUTS, n_procs=1, failures=[])
@@ -262,6 +264,7 @@ def test_template_spread_uses_an_enabled_template_method(fakes, monkeypatch, ena
         assert method in sel  # its own selected regions
         seen.append(method)
         return dict(total=0.4, delta_modes=0.3, sd_grids=np.nan, n_windows_dropped=1, n_windows_common=5,
+            failed_templates=[],
             window_modes=dict(full=1.3, features=1.))
 
     monkeypatch.setattr(systematics, 'template_spread_details', details)
@@ -370,7 +373,18 @@ def test_too_few_common_template_windows_flags_and_makes_the_total_nan(fakes, mo
     from rvfitter.calibration import wavelength_correction as wcorr
     monkeypatch.setattr(systematics, 'template_spread_details',
                         lambda *a, **k: dict(total=np.nan, delta_modes=0., sd_grids=np.nan, n_windows_dropped=2,
-                                             n_windows_common=0, window_modes=dict(full=1., features=1.)))
+                                             n_windows_common=0,
+                                             failed_templates=[], window_modes=dict(full=1., features=1.)))
     res = pipeline.run(config.loads(config.dumps(CFG)), INPUTS[:1], n_procs=1, failures=[])
     assert res[0].barycentric['zp_flags'] & wcorr.ZP_FLAGS['template_windows_none']
     assert res[0].systematics['template_windows_dropped'] == 2
+
+
+def test_failed_template_neighbour_flags(fakes, monkeypatch):
+    from rvfitter.calibration import wavelength_correction as wcorr
+    monkeypatch.setattr(systematics, 'template_spread_details',
+                        lambda *a, **k: dict(total=np.nan, delta_modes=0., sd_grids=np.nan, n_windows_dropped=0,
+                                             n_windows_common=0, failed_templates=['g 2100/5/0/0'],
+                                             window_modes=dict(full=1., features=1.)))
+    res = pipeline.run(config.loads(config.dumps(CFG)), INPUTS[:1], n_procs=1, failures=[])
+    assert res[0].barycentric['zp_flags'] & wcorr.ZP_FLAGS['template_neighbour_failed']

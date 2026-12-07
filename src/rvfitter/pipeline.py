@@ -321,6 +321,8 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
         sysd['template_windows_dropped'] = int(spread['n_windows_dropped'])  # failed fits left out of sys_template
         if spread['n_windows_common'] < 1:
             bary_info['zp_flags'] |= wcorr.ZP_FLAGS['template_windows_none']
+        if spread['failed_templates']:
+            bary_info['zp_flags'] |= wcorr.ZP_FLAGS['template_neighbour_failed']
     sysd['floor'] = float(cfg.combine.systematic_floor)
     delta, total = sysd.get('template_window_delta', np.nan), total_err(adopted.get('err'), sysd)
     if abs(delta) > 3. * total:  # False when either is NaN
