@@ -33,6 +33,8 @@ They differ by 6.5 ± 6.9 km/s (0.9σ; χ² = 0.88 for one degree of freedom), s
 
 We adopt **26.2 ± 2.3 km/s** (Burgasser et al. 2015).
 This is because it is the only precise measurement with a standard-calibrated error, and the combined value barely differs from it.
+The science check is the re-reduced spectrum (`examples/gtc_osiris_rereduced/`): adopted 25.9 ± 2.8 km/s (total error 5.8 km/s), in agreement with the literature 26.0 ± 2.0 km/s.
+The results table below, from the original reduction (`examples/gtc_osiris/`), is a regression fingerprint of the code only: its arc solution is distorted, so it is not a measure of accuracy.
 We compare each method with the benchmark through the difference divided by the two errors added in quadrature:
 z = |RV − 26.2| / √(2.3² + σ_RV²).
 Agreement is good for z ≤ 1 and acceptable for z ≤ 2; anything above 2 is investigated and explained individually.
