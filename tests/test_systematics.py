@@ -110,8 +110,8 @@ def test_template_spread_one_teff_step_about_the_best_fit(tmp_path, monkeypatch)
         rv = 437. if t == 4400. or (t, g) == (2100., 4.5) or len(regs) != len(sel['template_fit']) \
             else 10. + (t - 2000.) / 100.
         chi2 = 1000. + 50. * ((t - 2000.) / 100.) ** 2 + (0. if g == 5. else 10.)
-        return MethodResult('template_fit', rv, 1., 1, [Measurement('template_fit', 'w', rv, 1., 0,
-                                                                    dict(chi2=chi2, dof=1000))])
+        return MethodResult('template_fit', rv, 1., 2, [Measurement('template_fit', w, rv, 1., 0,
+                                                                    dict(chi2=chi2, dof=1000)) for w in 'wv'])
 
     monkeypatch.setattr(C, 'candidates', cands)
     monkeypatch.setitem(REGISTRY, 'template_fit', fake)
@@ -123,11 +123,50 @@ def test_template_spread_one_teff_step_about_the_best_fit(tmp_path, monkeypatch)
     # two grids: their offset is a model choice, reported as sd_grids but not in sys_template (in-grid Teff step only)
     monkeypatch.setattr(systematics, 'grid_names', lambda t: ['fake', 'other'])
     monkeypatch.setitem(REGISTRY, 'template_fit', lambda s, r, c, **k: fake(s, r, c, **k) if c.templates.grid != 'other'
-                        else MethodResult('template_fit', 18., 1., 1, [Measurement('template_fit', 'w', 18., 1., 0,
-                                                                                   dict(chi2=1e6, dof=1000))]))
+                        else MethodResult('template_fit', 18., 1., 2, [Measurement('template_fit', w, 18., 1., 0,
+                                                                                   dict(chi2=1e6, dof=1000))
+                                                                              for w in 'wv']))
     out = systematics.template_spread_details(spec, sel, cfg, rng=np.random.default_rng(1))
     assert out['grids'] == {'fake': 10., 'other': 18.}
     assert out['sd_grids'] == pytest.approx(np.std([10., 18.], ddof=1)) and out['total'] == 1.
+
+
+def test_template_spread_is_nan_when_an_expected_neighbour_cannot_be_measured(tmp_path, monkeypatch, caplog):
+    """Interior best fit (2000 K), both Teff neighbours expected: one (2100 K) raises ValueError, so the all-three
+    rule fails: sys_template NaN, a WARNING naming it, and the failed template reported (a grid edge is different)"""
+    spec, cfg = _toy(tmp_path)
+    sel = regions.select(spec, teff=1900., methods=['template_fit'])
+    pts = np.array([(t, g, 0., 0.) for t in np.arange(1500., 4501., 100.) for g in (4.5, 5.)])
+
+    class Grid:
+        name, axes, points = 'fake', TEMPLATE_AXES, pts
+
+        def params(self, **p):
+            return dict(dict(logg=5., met=0., alpha=0.), **p)
+
+        def wave_range(self, **p):
+            return 3000., 30000.
+
+    def cands(cfg, opts):
+        t0 = cfg.templates.teff_prior
+        return [C.Candidate(f'fake {t:g}/{g:g}/0/0', grid=Grid(), params=(t, g)) for t, g, _, _ in pts
+                if t0 is None or abs(t - t0) <= opts['teff_window']]
+
+    def fake(spectrum, regs, c, *, executor=None, rng):
+        t = c.templates.teff_range[0] if c.templates.teff_range else 2000.
+        if t == 2100.:
+            raise ValueError('no usable window')
+        return MethodResult('template_fit', 10. + (t - 2000.) / 100., 1., 2, [
+            Measurement('template_fit', w, 10. + (t - 2000.) / 100., 1., 0,
+                        dict(chi2=1000. + 50. * ((t - 2000.) / 100.) ** 2, dof=1000)) for w in 'wv'])
+
+    monkeypatch.setattr(C, 'candidates', cands)
+    monkeypatch.setitem(REGISTRY, 'template_fit', fake)
+    cfg.templates.teff_prior = 2000.
+    with caplog.at_level(logging.WARNING, logger='rvfitter'):
+        out = systematics.template_spread_details(spec, sel, cfg, rng=np.random.default_rng(1))
+    assert np.isnan(out['total']) and out['failed_templates'] == ['fake 2100/4.5/0/0']
+    assert 'fake 2100/4.5/0/0' in caplog.text and 'no usable window' in caplog.text
 
 
 def test_spread_follows_a_methods_override(tmp_path):
@@ -155,3 +194,55 @@ def test_wavelength_zero_point():
     spec = Spectrum(np.linspace(8000., 9000., 10), np.ones(10), np.ones(10), 2000., {'wave_rms': 0.085}, '')
     assert abs(systematics.wavelength_zero_point(spec) - 299792.458 * 0.085 / 8500.) < 1e-6
     assert np.isnan(systematics.wavelength_zero_point(Spectrum(spec.wave, spec.flux, spec.sigma)))
+
+
+def _res(rvs, flags=None):
+    """A template_fit result with one window 'w<i>' per RV (err 1 km/s), flags per window"""
+    flags = flags or [0] * len(rvs)
+    ms = [Measurement('template_fit', f'w{i}', v, 1., f, {}) for i, (v, f) in enumerate(zip(rvs, flags, strict=True))]
+    return MethodResult('template_fit', np.nan, np.nan, len(ms), ms)
+
+
+def _sd3(*results):
+    return np.std([C.finish('template_fit', list(r.measurements), 0).rv for r in results], ddof=1)
+
+
+def test_common_windows_drops_a_jump_beyond_one_resolution_element(caplog):
+    """R 3000 (c/R = 100 km/s): window w3 at 186 km/s in one neighbour is a failed fit, dropped from all three"""
+    best, lo, hi = _res([10., 11., 9., 12.]), _res([11., 12., 10., 186.]), _res([9., 10., 8., 13.])
+    with caplog.at_level(logging.INFO, logger='rvfitter'):
+        out = systematics.common_window_rvs([best, lo, hi], 3000., 'template_fit')
+    assert out['n_dropped'] == 1 and list(out['dropped']) == ['w3'] and out['n_common'] == 3
+    assert 'w3' in caplog.text
+    ref = lambda r: _res([m.rv for m in r.measurements[:3]])  # noqa: E731
+    assert np.std(out['rvs'], ddof=1) == pytest.approx(_sd3(ref(best), ref(lo), ref(hi)))
+
+
+def test_common_windows_leaves_out_windows_excluded_in_any_template():
+    ex = C.FLAG_FIT_FAILED
+    best, lo, hi = _res([10., 11., 9.]), _res([11., 12., 30.], [0, 0, ex]), _res([9., 10., 8.])
+    out = systematics.common_window_rvs([best, lo, hi], 3000., 'template_fit')
+    assert out['n_common'] == 2 and out['n_dropped'] == 0
+    assert out['rvs'] == pytest.approx([10.5, 11.5, 9.5])
+
+
+def test_common_windows_none_is_nan_with_a_warning(caplog):
+    ex = C.FLAG_FIT_FAILED
+    best, lo, hi = _res([10., 11.]), _res([11., 12.], [ex, 0]), _res([9., 10.], [0, ex])
+    with caplog.at_level(logging.WARNING, logger='rvfitter'):
+        out = systematics.common_window_rvs([best, lo, hi], 3000., 'template_fit')
+    assert out['n_common'] == 0 and np.isnan(systematics._sd(out['rvs']))
+    assert 'no window is usable' in caplog.text
+
+
+def test_common_windows_one_window_gives_the_sd_of_its_three_rvs():
+    best, lo, hi = _res([10., 11.]), _res([11., 12.], [0, C.FLAG_FIT_FAILED]), _res([9., 10.], [0, C.FLAG_FIT_FAILED])
+    out = systematics.common_window_rvs([best, lo, hi], 3000., 'template_fit')
+    assert out['n_common'] == 1 and systematics._sd(out['rvs']) == pytest.approx(1.)
+
+
+def test_common_windows_keeps_a_smooth_sub_resolution_slope():
+    best = _res([10., 20., 30.])
+    out = systematics.common_window_rvs([best, _res([15., 25., 35.]), _res([5., 15., 25.])], 3000., 'template_fit')
+    assert out['n_dropped'] == 0 and out['rvs'] == pytest.approx([20., 25., 15.]) and \
+        systematics._sd(out['rvs']) == pytest.approx(5.)

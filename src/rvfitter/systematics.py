@@ -20,15 +20,16 @@ from . import regions as _regions
 from .calibration.sky_zeropoint import curve_at
 from .calibration.telluric_zeropoint import frame_factor
 from .calibration.wavelength_correction import arc_kms
+from .constants import C_KMS
 from .logging_setup import demoted
 from .methods import REGISTRY
 from .methods import _common as C
 from .methods.guidance import TEMPLATE_COLUMNS, grid_names
 from .numerics import rms
-from .types import Region, Spectrum
+from .types import MethodResult, Region, Spectrum
 
 __all__ = ['shape_template_spread', 'telluric_ref_template_spread', 'template_spread_details',
-           'wavelength_zero_point']
+           'common_window_rvs', 'wavelength_zero_point']
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +58,44 @@ def _chi2(res) -> float:
     return float(sum(m.diagnostics['chi2'] for m in res.measurements))
 
 
+def common_window_rvs(results: Sequence[MethodResult | None], resolution: float, method: str) -> dict:
+    """
+    The RVs of one method's results (the best template's first, then its Teff neighbours') on the windows they share,
+    so that the spread measures the change of template alone: only windows usable (`methods._common.usable`) in
+    every result; a window whose RV at a neighbour differs from the best template's by more than one resolution
+    element (c/R) has jumped to another minimum, which a one-step Teff change cannot do, so it is a failed fit and is
+    dropped from all (logged at INFO). The rest are combined as the method does (`methods._common.finish`, without a
+    new outlier rejection, which would let the window sets differ again).
+
+    Returns 'rvs' (one per result, NaN for a None result; all NaN when no window remains, with a
+    WARNING), 'dropped' {window: reason},
+    'n_dropped' and 'n_common'.
+    """
+    have = [i for i, r in enumerate(results) if r is not None]  # a variant that could not be measured is NaN
+    ok = [{m.region: m for m in results[i].measurements if C.usable(m)} for i in have]
+    names = [n for n in ok[0] if all(n in u for u in ok[1:])] if ok else []
+    limit = C_KMS / resolution
+    dropped = {}
+    for n in names:
+        jumps = [u[n].rv - ok[0][n].rv for u in ok[1:]]
+        if any(abs(j) > limit for j in jumps):
+            dropped[n] = (f'RV {ok[0][n].rv:.1f} km/s at the best template, '
+                          f'{", ".join(f"{u[n].rv:.1f}" for u in ok[1:])} km/s at its neighbours '
+                          f'(more than c/R = {limit:.1f} km/s)')
+    keep = [n for n in names if n not in dropped]
+    for n, why in dropped.items():
+        log.info('template spread: window %s dropped from all templates (failed fit, not template sensitivity): %s',
+                 n, why)
+    if not keep:
+        log.warning('template spread: no window is usable at every template and not a failed fit; '
+                    'sys_template is NaN')
+        return dict(rvs=[np.nan] * len(results), dropped=dropped, n_dropped=len(dropped), n_common=len(keep))
+    rvs = [np.nan] * len(results)
+    for i, u in zip(have, ok, strict=True):  # copies: finish() records the combination on the measurements
+        rvs[i] = C.finish(method, [dataclasses.replace(u[n], diagnostics=dict(u[n].diagnostics)) for n in keep],
+                          0).rv
+    return dict(rvs=rvs, dropped=dropped, n_dropped=len(dropped), n_common=len(keep))
+
 def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]], cfg: Any, *,
                             executor: Executor | None = None, rng: np.random.Generator,
                             method: str = 'template_fit') -> dict:
@@ -80,17 +119,21 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
     measure = REGISTRY[method]
     regs = regions.get(method, [])
     out: dict[str, Any] = dict(templates={}, teff_steps={}, grids={}, window_modes={}, sd_templates=np.nan,
-                               sd_grids=np.nan, delta_modes=np.nan, total=np.nan)
+                               sd_grids=np.nan, delta_modes=np.nan, total=np.nan,
+                               windows_dropped={}, n_windows_dropped=0, n_windows_common=0, failed_templates=[])
     if not regs:
         return out
     seeds = rng.spawn(3)
 
-    def run(c, rgs, seed):  # the variants' logs repeat the main run's: DEBUG
+    errors = {}  # a failed variant's key: the reason
+
+    def run(c, rgs, seed, k=None):  # the variants' logs repeat the main run's: DEBUG
         try:
             with demoted():
                 return measure(spectrum, rgs, c, executor=executor, rng=np.random.default_rng(seed))
         except ValueError as exc:
             log.warning('template spread: a variant could not be measured (%s); it is left out', exc)
+            errors[k] = str(exc)
             return None
 
     def rv(res) -> float:
@@ -108,13 +151,14 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
     def key(grid, p: dict) -> tuple:
         return grid.name, tuple(float(p[a]) for a in grid.axes)
 
-    measured = {}  # key: (label, rv)
+    measured, fits = {}, {}  # key: rv, key: the template method's result
     best, best_chi2 = None, np.inf
     for cand, seed in zip(cands, seeds[0].spawn(len(cands)), strict=True):
         if cand.params is None:
             continue
-        res = run(_pin(cfg, cand.grid, cand.param_dict), regs, seed)
+        res = run(_pin(cfg, cand.grid, cand.param_dict), regs, seed, key(cand.grid, cand.param_dict))
         out['templates'][cand.label] = measured[key(cand.grid, cand.param_dict)] = rv(res)
+        fits[key(cand.grid, cand.param_dict)] = res
         if np.isfinite(rv(res)) and (c := _chi2(res)) < best_chi2:
             best, best_chi2 = cand, c
     if best is not None:
@@ -128,9 +172,23 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
         for t, seed in zip(steps, seeds[0].spawn(len(steps)), strict=True):
             q = dict(p, teff=float(t))
             k = key(grid, q)
+            label = f'{grid.name} ' + '/'.join(f'{v:g}' for v in k[1])
             if k not in measured:
-                measured[k] = rv(run(_pin(cfg, grid, q), regs, seed))
-            out['teff_steps'][f'{grid.name} ' + '/'.join(f'{v:g}' for v in k[1])] = measured[k]
+                fits[k] = run(_pin(cfg, grid, q), regs, seed, k)
+                measured[k] = rv(fits[k])
+            if fits[k] is None:  # an expected neighbour: without it the three templates are not all compared
+                out['failed_templates'].append(label)
+                log.warning('template spread: the Teff neighbour %s could not be measured (%s), so sys_template is '
+                            'NaN (it needs all three templates)', label, errors[k])
+            out['teff_steps'][label] = measured[k]
+        # the spread term: the template's change alone, on the windows every template fits and none has failed
+        common = common_window_rvs([fits[key(grid, p)], *(fits[key(grid, dict(p, teff=float(t)))] for t in steps)],
+                                   C.resolution_of(spectrum, cfg, cfg.methods.options.get(method, {})), method)
+        if out['failed_templates']:
+            common['rvs'] = [np.nan] * len(common['rvs'])
+        out.update(windows_dropped=common['dropped'], n_windows_dropped=common['n_dropped'],
+                   n_windows_common=common['n_common'],
+                   teff_steps_common=dict(zip(out['teff_steps'], common['rvs'], strict=True)))
         dv = np.array(list(out['teff_steps'].values())[1:]) - out['teff_steps'][best.label]
         dv = dv[np.isfinite(dv)]
         out['sd_templates'] = float(np.sqrt(np.mean(dv ** 2))) if len(dv) else np.nan
@@ -153,7 +211,7 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
     out['delta_modes'] = float(out['window_modes']['full'] - out['window_modes']['features'])
     # in-grid only: the grids differ in their physics, so their offsets are a model choice, not a measurement error
     # of this spectrum; their SD is reported as a diagnostic
-    out['total'] = _sd(out['teff_steps'].values())
+    out['total'] = _sd(out.get('teff_steps_common', {}).values())
     log.info('template spread (%s): %.2f km/s; one Teff step %.2f km/s about %s (of %d candidates); grids SD '
              '%.2f km/s and full − features windows %.2f km/s (diagnostics, not in the spread)', method, out['total'],
              out['sd_templates'], best.label if best is not None else '-', len(out['templates']), out['sd_grids'],

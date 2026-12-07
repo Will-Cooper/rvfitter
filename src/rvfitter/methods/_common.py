@@ -571,12 +571,16 @@ def reject_outliers(measurements: list[Measurement], k: float = 5.) -> list[Meas
     return measurements
 
 
+def usable(m: Measurement) -> bool:
+    """Whether a measurement enters its method's combination: finite, and not seriously flagged or an outlier"""
+    return not (m.flag & (SERIOUS | FLAG_OUTLIER)) and bool(np.isfinite(m.rv) and np.isfinite(m.rv_err))
+
+
 def finish(method: str, measurements: list[Measurement], outlier_k: float | None = 5.) -> MethodResult:
     """Combine a method's per-region measurements (random effects), ignoring seriously flagged ones and outliers"""
     if outlier_k:
         reject_outliers(measurements, outlier_k)
-    bad = SERIOUS | FLAG_OUTLIER
-    good = [m for m in measurements if not (m.flag & bad) and np.isfinite(m.rv) and np.isfinite(m.rv_err)]
+    good = [m for m in measurements if usable(m)]
     details: dict = {}
     rv, err = combine_regions(good, details=details)
     for m in measurements:  # the combination is method-level; recorded on every row for the details table

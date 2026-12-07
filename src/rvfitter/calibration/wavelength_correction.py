@@ -50,6 +50,8 @@ ZP_FLAGS: dict[str, int] = {
     'wave_rms_assumed': 131072,  # no arc RMS in the file: calibration.wave_rms_kms or the instrument-typical value
     'frame_unknown': 262144,  # velocity_frame.correction auto could not tell the input frame: nothing applied
     'wavezp_arc_only': 524288,  # no sky, telluric_source or uncorrected-input evidence: sys_wavezp is only the arc RMS
+    'template_windows_none': 1048576,  # no window usable at all three templates: sys_template is NaN
+    'template_neighbour_failed': 2097152,  # a Teff neighbour of the best template could not be fitted: sys_template NaN
     'total_err_undefined': 65536,  # a term of rv_total_err is NaN (unknown), so the total is NaN (results.to_table)
 }
 
