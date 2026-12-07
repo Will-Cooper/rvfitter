@@ -129,6 +129,8 @@ _SPEC: tuple[str | tuple, ...] = (
     ('template_window_delta_kms', 'systematics', 'template_window_delta', _num, None),
     # the SD of the configured grids' RVs (NaN with one grid): a model-choice diagnostic, not in sys_template
     ('template_grid_sd_kms', 'systematics', 'template_grid_sd', _num, None),
+    # the windows dropped from sys_template as failed fits (a jump of more than c/R at a Teff neighbour)
+    ('template_windows_dropped', 'systematics', 'template_windows_dropped', _count, None),
     *TEMPLATE_COLUMNS,
     ('zp_sky_kms', 'systematics', 'zp_sky_kms', _num, None), ('zp_sky_err', 'systematics', 'zp_sky_err', _num, None),
     ('zp_sky_slope', 'systematics', 'zp_sky_slope', _num, None),
