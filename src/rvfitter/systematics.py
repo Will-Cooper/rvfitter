@@ -67,7 +67,7 @@ def common_window_rvs(results: Sequence[MethodResult | None], resolution: float,
     dropped from all (logged at INFO). The rest are combined as the method does (`methods._common.finish`, without a
     new outlier rejection, which would let the window sets differ again).
 
-    Returns 'rvs' (one per result, NaN for a None result; all NaN when fewer than 2 windows remain, with a
+    Returns 'rvs' (one per result, NaN for a None result; all NaN when no window remains, with a
     WARNING), 'dropped' {window: reason},
     'n_dropped' and 'n_common'.
     """
@@ -86,9 +86,9 @@ def common_window_rvs(results: Sequence[MethodResult | None], resolution: float,
     for n, why in dropped.items():
         log.info('template spread: window %s dropped from all templates (failed fit, not template sensitivity): %s',
                  n, why)
-    if len(keep) < 2:
-        log.warning('template spread: fewer than 2 windows (%d) are usable at every template and not failed fits; '
-                    'sys_template is NaN', len(keep))
+    if not keep:
+        log.warning('template spread: no window is usable at every template and not a failed fit; '
+                    'sys_template is NaN')
         return dict(rvs=[np.nan] * len(results), dropped=dropped, n_dropped=len(dropped), n_common=len(keep))
     rvs = [np.nan] * len(results)
     for i, u in zip(have, ok, strict=True):  # copies: finish() records the combination on the measurements

@@ -188,12 +188,19 @@ def test_common_windows_leaves_out_windows_excluded_in_any_template():
     assert out['rvs'] == pytest.approx([10.5, 11.5, 9.5])
 
 
-def test_common_windows_fewer_than_two_is_nan_with_a_warning(caplog):
-    best, lo, hi = _res([10., 11.]), _res([11., 12.], [C.FLAG_FIT_FAILED, 0]), _res([9., 10.])
+def test_common_windows_none_is_nan_with_a_warning(caplog):
+    ex = C.FLAG_FIT_FAILED
+    best, lo, hi = _res([10., 11.]), _res([11., 12.], [ex, 0]), _res([9., 10.], [0, ex])
     with caplog.at_level(logging.WARNING, logger='rvfitter'):
         out = systematics.common_window_rvs([best, lo, hi], 3000., 'template_fit')
-    assert out['n_common'] == 1 and np.isnan(systematics._sd(out['rvs']))
-    assert 'fewer than 2' in caplog.text
+    assert out['n_common'] == 0 and np.isnan(systematics._sd(out['rvs']))
+    assert 'no window is usable' in caplog.text
+
+
+def test_common_windows_one_window_gives_the_sd_of_its_three_rvs():
+    best, lo, hi = _res([10., 11.]), _res([11., 12.], [0, C.FLAG_FIT_FAILED]), _res([9., 10.], [0, C.FLAG_FIT_FAILED])
+    out = systematics.common_window_rvs([best, lo, hi], 3000., 'template_fit')
+    assert out['n_common'] == 1 and systematics._sd(out['rvs']) == pytest.approx(1.)
 
 
 def test_common_windows_keeps_a_smooth_sub_resolution_slope():

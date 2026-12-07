@@ -243,7 +243,7 @@ def test_failed_template_method_leaves_no_template_term(fakes, monkeypatch):
                                                'template_fit': FakeMethod('template_fit', fail=True)})
     monkeypatch.setattr(systematics, 'template_spread_details',
                         lambda *a, **k: dict(total=np.nan, delta_modes=np.nan, sd_grids=np.nan, n_windows_dropped=0,
-                                             n_windows_common=1))
+                                             n_windows_common=0))
     cfg = config.loads(config.dumps(CFG))
     cfg.methods.enabled = ['linecentre', 'template_fit']
     res = pipeline.run(cfg, INPUTS, n_procs=1, failures=[])
@@ -366,11 +366,11 @@ def test_unknown_frame_is_warned_and_flagged(fakes, monkeypatch, caplog):
 
 
 def test_too_few_common_template_windows_flags_and_makes_the_total_nan(fakes, monkeypatch):
-    """sys_template NaN because fewer than 2 windows are common to the three templates: zp flag, NaN total error"""
+    """sys_template NaN because no window is common to the three templates: zp flag, NaN total error"""
     from rvfitter.calibration import wavelength_correction as wcorr
     monkeypatch.setattr(systematics, 'template_spread_details',
                         lambda *a, **k: dict(total=np.nan, delta_modes=0., sd_grids=np.nan, n_windows_dropped=2,
-                                             n_windows_common=1, window_modes=dict(full=1., features=1.)))
+                                             n_windows_common=0, window_modes=dict(full=1., features=1.)))
     res = pipeline.run(config.loads(config.dumps(CFG)), INPUTS[:1], n_procs=1, failures=[])
-    assert res[0].barycentric['zp_flags'] & wcorr.ZP_FLAGS['template_windows_few']
+    assert res[0].barycentric['zp_flags'] & wcorr.ZP_FLAGS['template_windows_none']
     assert res[0].systematics['template_windows_dropped'] == 2

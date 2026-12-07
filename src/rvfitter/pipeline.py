@@ -319,8 +319,8 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
         sysd['template_window_delta'] = float(spread['delta_modes'])  # a diagnostic, not in sys_template
         sysd['template_grid_sd'] = float(spread['sd_grids'])  # a diagnostic (model choice), not in sys_template
         sysd['template_windows_dropped'] = int(spread['n_windows_dropped'])  # failed fits left out of sys_template
-        if spread['n_windows_common'] < 2:
-            bary_info['zp_flags'] |= wcorr.ZP_FLAGS['template_windows_few']
+        if spread['n_windows_common'] < 1:
+            bary_info['zp_flags'] |= wcorr.ZP_FLAGS['template_windows_none']
     sysd['floor'] = float(cfg.combine.systematic_floor)
     delta, total = sysd.get('template_window_delta', np.nan), total_err(adopted.get('err'), sysd)
     if abs(delta) > 3. * total:  # False when either is NaN
