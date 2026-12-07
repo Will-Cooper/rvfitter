@@ -356,8 +356,11 @@ def _total_chi2(segs: list[_Segment], resolution: float, airmass: float, pwv: fl
     return total
 
 
-def _estimate_resolution(segs, airmass, pwv, min_depth, max_lag, star_range) -> float:
-    """R minimising the total χ² of the segments: a coarse geometric grid, refined, then a parabola in ln R"""
+def _estimate_resolution(segs, airmass, pwv, min_depth, max_lag, star_range) -> tuple[float, float]:
+    """
+    (R, σ_ln R): R minimising the total χ² of the segments (a coarse geometric grid, refined, then a parabola in
+    ln R) and the formal error √(2/χ²'') from the parabola's curvature; σ_ln R is NaN without a parabolic minimum
+    """
     args = (airmass, pwv, min_depth, max_lag, star_range)
     grid = np.geomspace(500., 100_000., 14)
     c2 = np.array([_total_chi2(segs, r, *args) for r in grid])
@@ -368,38 +371,43 @@ def _estimate_resolution(segs, airmass, pwv, min_depth, max_lag, star_range) -> 
     if 0 < j < len(fine) - 1:
         x0, _, curv = parabola_vertex(np.log(fine[j - 1:j + 2]), c2f[j - 1:j + 2])
         if curv > 0:
-            return float(np.exp(x0))
-    return float(fine[j])
+            return float(np.exp(x0)), float(np.sqrt(2. / curv))
+    return float(fine[j]), float('nan')
 
 
-# ------------------------------------------------------------------------------------------------ public
-def measure(spectrum: Spectrum, regions: Sequence[Region] | None = None, *, resolution: float | None = None,
-            seg_width: float = 250., degree: int = 2, min_depth: float = 0.05, max_lag_kms: float = 150.,
-            template: Any = None, star_rv_range: tuple[float, float] = (-400., 400.), teff: float | None = None,
-            spread_templates: Sequence[Any] = ()) -> TelluricZeroPoint | None:
+def measure_resolution(spectrum: Spectrum, *, teff: float | None = None, seg_width: float = 250., degree: int = 2,
+                       min_depth: float = 0.05, max_lag_kms: float = 150., star_rv_range: tuple[float, float] = (
+                           -400., 400.)) -> tuple[float, float] | None:
     """
-    Measure the star's zero point Δv(λ) from the telluric bands of a spectrum NOT telluric-corrected.
-
-    `regions` of kind 'telluric' replace the catalogue's bands. `resolution` defaults to `spectrum.resolution`,
-    else is estimated from the telluric lines (a `template` needs it known). `seg_width` [Å] caps the segments,
-    `degree` is the Legendre continuum degree, a species is fitted only where its model depth exceeds `min_depth`,
-    and `max_lag_kms` / `star_rv_range` [km/s] bound the telluric and stellar velocity searches. `template` is a
-    rest-frame stellar template at the data's resolution with ``at(wave, v)``. Catalogue bands that are not a safe
-    reference at `teff` [K] are skipped. Each used segment is refitted with every template in `spread_templates`,
-    and the standard deviation of Δv over the templates is added in quadrature to its error (`err_template`).
-    Returns None (logged) if no segment is usable or the telluric model is not built.
+    (R, σ_ln R) of the star's line-spread function from the telluric ABSORPTION bands of a spectrum NOT
+    telluric-corrected (`_estimate_resolution` over the usable segments, the star a smooth continuum with its
+    catalogue lines masked); None (logged) if the model is not built, no segment is usable or χ² has no parabolic
+    minimum in ln R. The absorption is imprinted on the star's light, so R is the star's (slit- or seeing-limited);
+    sky emission lines fill the slit and would give the slit-limited R, so they are never used here.
     """
     if not telluric.available():
-        log.warning('Telluric zero point not measured: %s', telluric.unavailable_message())
+        log.warning('Telluric resolution not measured: %s', telluric.unavailable_message())
         return None
+    _, airmass, pwv, _, _, usable = _segments(spectrum, None, _R_GUESS, seg_width, degree, max_lag_kms,
+                                                   None, teff)  # not sized by the header R
+    if not usable:
+        return None
+    r, err = _estimate_resolution(usable, airmass, pwv, min_depth, max_lag_kms, star_rv_range)
+    if not np.isfinite(err):
+        log.info('Telluric resolution: no parabolic χ² minimum in ln R (R = %.0f at the grid edge or χ² flat); not '
+                 'measured', r)
+        return None
+    return r, err
+
+
+def _segments(spectrum, regions, resolution, seg_width, degree, max_lag_kms, template, teff):
+    """(frame factor, airmass, PWV, segments with None for unusable, their meta, the usable ones) of a spectrum"""
     from ..regions import meta_airmass
     ff = frame_factor(spectrum.meta)
     wave = spectrum.wave / ff
     flux, sigma = np.asarray(spectrum.flux, float), np.asarray(spectrum.sigma, float)
     airmass = meta_airmass(spectrum.meta, _AIRMASS_DEFAULT, 'the starting telluric scalings (then fitted)')
     pwv = telluric.DEFAULT_PWV
-    if template is not None and resolution is None and not spectrum.resolution:
-        raise ValueError('a stellar template needs a known resolution')
     tm = telluric.model()
     lo_cov, hi_cov = max(float(wave[0]), tm.wmin), min(float(wave[-1]), tm.wmax)
     r_guess = resolution or spectrum.resolution or _R_GUESS
@@ -436,11 +444,39 @@ def measure(spectrum: Spectrum, regions: Sequence[Region] | None = None, *, reso
     if not usable:
         log.warning('Telluric zero point: no telluric band with enough pixels in %.0f-%.0f Å; not measured',
                     lo_cov, hi_cov)
+        return ff, airmass, pwv, segs, meta_segs, []
+    return ff, airmass, pwv, segs, meta_segs, usable
+
+# ------------------------------------------------------------------------------------------------ public
+def measure(spectrum: Spectrum, regions: Sequence[Region] | None = None, *, resolution: float | None = None,
+            seg_width: float = 250., degree: int = 2, min_depth: float = 0.05, max_lag_kms: float = 150.,
+            template: Any = None, star_rv_range: tuple[float, float] = (-400., 400.), teff: float | None = None,
+            spread_templates: Sequence[Any] = ()) -> TelluricZeroPoint | None:
+    """
+    Measure the star's zero point Δv(λ) from the telluric bands of a spectrum NOT telluric-corrected.
+
+    `regions` of kind 'telluric' replace the catalogue's bands. `resolution` defaults to `spectrum.resolution`,
+    else is estimated from the telluric lines (a `template` needs it known). `seg_width` [Å] caps the segments,
+    `degree` is the Legendre continuum degree, a species is fitted only where its model depth exceeds `min_depth`,
+    and `max_lag_kms` / `star_rv_range` [km/s] bound the telluric and stellar velocity searches. `template` is a
+    rest-frame stellar template at the data's resolution with ``at(wave, v)``. Catalogue bands that are not a safe
+    reference at `teff` [K] are skipped. Each used segment is refitted with every template in `spread_templates`,
+    and the standard deviation of Δv over the templates is added in quadrature to its error (`err_template`).
+    Returns None (logged) if no segment is usable or the telluric model is not built.
+    """
+    if not telluric.available():
+        log.warning('Telluric zero point not measured: %s', telluric.unavailable_message())
+        return None
+    if template is not None and resolution is None and not spectrum.resolution:
+        raise ValueError('a stellar template needs a known resolution')
+    ff, airmass, pwv, segs, meta_segs, usable = _segments(spectrum, regions, resolution, seg_width, degree,
+                                                          max_lag_kms, template, teff)
+    if not usable:
         return None
     if resolution is None and spectrum.resolution:
         resolution, r_src = float(spectrum.resolution), 'spectrum'
     elif resolution is None:
-        resolution = _estimate_resolution(usable, airmass, pwv, min_depth, max_lag_kms, star_rv_range)
+        resolution, _ = _estimate_resolution(usable, airmass, pwv, min_depth, max_lag_kms, star_rv_range)
         r_src = 'telluric lines'
         log.info('Telluric zero point: R = %.0f estimated from the telluric lines', resolution)
     else:
