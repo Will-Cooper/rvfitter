@@ -72,6 +72,23 @@ def test_boss_is_not_sdss():
     assert 'BOSS' in names and 'SDSS' not in names
 
 
+SDSS3 = {'TELESCOP': 'SDSS 2.5-M', 'FIBERID': 680, 'VERS2D': 'v5_13_2', 'RUN2D': 'v5_13_2', 'BOSSVER': 'v1'}
+
+
+def test_boss_without_platetyp():
+    assert 'BOSS' in io._slit_meta(SDSS3)['instrument_names']
+    assert 'SDSS' not in io._slit_meta(SDSS3)['instrument_names']
+
+
+@pytest.mark.parametrize('drop', ['TELESCOP', 'FIBERID', 'BOSSVER', 'RUN2D'])
+def test_weak_boss_evidence_is_unknown(drop):
+    assert io._slit_meta({k: v for k, v in SDSS3.items() if k != drop})['instrument_names'] == ()
+
+
+def test_conflicting_boss_and_legacy_keys_are_unknown():
+    assert io._slit_meta({**SDSS3, 'SPEC_ID': 1})['instrument_names'] == ()
+
+
 @pytest.mark.parametrize('drop', ['TELESCOP', 'FIBERID', 'VERS2D', 'SPEC_ID'])
 def test_weak_sdss_evidence_is_unknown(drop):
     assert io._slit_meta({k: v for k, v in LEGACY.items() if k != drop})['instrument_names'] == ()
