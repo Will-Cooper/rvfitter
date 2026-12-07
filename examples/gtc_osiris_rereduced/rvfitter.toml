@@ -1,7 +1,7 @@
 # DENIS J174534.6-164053 (L1.5): the same GTC/OSIRIS R2500I data as ../gtc_osiris, RE-REDUCED (PypeIt with the
 # re-reduction of Cooper et al., in prep.): one OB, two exposures coadded and telluric-corrected; the first exposure's
 # spec1d holds the sky and the star-sky and sky-tie headers.
-# This is the SCIENCE check: the adopted RV (25.8 +/- 2.8 km/s) agrees with the literature 26.0 +/- 2.0 km/s.
+# This is the SCIENCE check: the adopted RV (25.8 +/- 2.8 km/s) agrees with the literature 26.2 +/- 2.3 km/s (Burgasser et al. 2015).
 # Needs the three template grids (rvfitter templates download --grid bt-settl-cifist sonora-diamondback sonora-elfowl
 # --teff 1500 2100); run from this folder:  rvfitter run rvfitter.toml
 

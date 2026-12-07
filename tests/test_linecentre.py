@@ -217,7 +217,7 @@ def test_line_outside_its_window_is_a_bound_hit():
 @pytest.mark.slow
 def test_j1745_rereduced():
     """J1745−1640 on the re-reduced spectra (examples/gtc_osiris_rereduced): the science value, 25.9 ± 2.8 km/s
-    (literature 26.0 ± 2.0), all three methods, star-sky and sky-tie errors from the reduction headers. Pinned to
+    (literature 26.2 ± 2.3), all three methods, star-sky and sky-tie errors from the reduction headers. Pinned to
     catch change, not tuned: the CLI gave 25.92 ± 2.78 (total 5.81) km/s on main 13faee4."""
     from rvfitter import pipeline, results, templates
     ex = Path(__file__).parent.parent / 'examples' / 'gtc_osiris_rereduced'
