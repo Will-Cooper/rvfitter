@@ -246,15 +246,15 @@ def _bound(meta: Mapping[str, Any]) -> float:
 def settle_airmass(spectrum: Spectrum, overrides: Mapping[str, Any] | None, name: str) -> Spectrum:
     """
     The spectrum with meta ``airmass`` computed (sec z at mid-exposure from RA/Dec, time and site, ``overrides`` as
-    in `status`; meta ``airmass_source`` 'computed', WARNING) when the header's is missing or below 1 (a placeholder
-    such as -1); unchanged when the header value is valid or the inputs are incomplete (then
-    `regions.meta_airmass` assumes or raises as before). A star below the horizon raises.
+    in `status`; meta ``airmass_source`` 'computed', WARNING) when the header's is missing or a number below 1 (a
+    placeholder such as -1); unchanged when the header value is valid, malformed or NaN, or the inputs are
+    incomplete (then `regions.meta_airmass` assumes or raises as before). A star below the horizon raises.
     """
     from astropy.coordinates import AltAz
     from astropy.time import Time
-    am = _finite(spectrum.meta.get('airmass'))
-    if am is not None and am >= 1.:
-        return spectrum
+    am = spectrum.meta.get('airmass')
+    if am is not None and not (_finite(am) is not None and _finite(am) < 1.):
+        return spectrum  # valid, or malformed/NaN (`regions.meta_airmass` raises on those)
     meta = {str(k).lower(): v for k, v in {**spectrum.meta, **(overrides or {})}.items()}
     coord, loc, mjd = _coord(meta), _location(meta), _meta_get(meta, 'mjd', 'mjd_mid')
     if coord is None or loc is None or mjd is None:

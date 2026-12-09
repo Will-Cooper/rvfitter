@@ -24,6 +24,8 @@ log = logging.getLogger(__name__)
 #: The formal error is only the χ² curvature of a smooth-star model, whereas the Gaussian-LSF assumption, residual
 #: stellar lines and the continuum degree each move R by roughly 10 per cent; 30 per cent is about three of those.
 R_TOLERANCE = float(np.log(1.3))
+#: Wavelength [Å] of the header seeing (DIMM and image-analysis values are optical), scaled as λ^-0.2 from here
+SEEING_WAVE = 5000.
 
 
 def _implausible(r: float, meta: dict) -> str | None:
@@ -32,11 +34,12 @@ def _implausible(r: float, meta: dict) -> str | None:
     return io.implausible_resolution(r, meta) if row is not None and row.resolution_min is not None else None
 
 
-def _unphysical(r: float, header: float | None, meta: dict) -> str | None:
+def _unphysical(r: float, header: float | None, meta: dict, wave: float) -> str | None:
     """
     Why a measured R cannot be the star's, given the header (slit-limited) R: the star's image can only narrow the
-    line-spread function, so R lies between the header R and header R x slit width / seeing FWHM (the header's
-    seeing; without it or the slit width there is no upper limit), each widened by `R_TOLERANCE`
+    line-spread function, so R lies between the header R and header R x slit width / seeing FWHM, each widened by
+    `R_TOLERANCE`. The seeing is the header's (optical, taken at 500 nm) scaled to the spectrum's central
+    wavelength `wave` [Å] as λ^-0.2 (Kolmogorov turbulence); without it or the slit width there is no upper limit.
     """
     if header is None:
         return None
@@ -45,9 +48,11 @@ def _unphysical(r: float, header: float | None, meta: dict) -> str | None:
         return f'below the slit-limited header R / {tol:.1f} = {header / tol:.0f}'
     slit, seeing = meta.get('slit_width_arcsec'), meta.get('seeing_arcsec')
     if slit and seeing:
+        seeing = seeing * (wave / SEEING_WAVE) ** -0.2
         hi = header * max(1., slit / seeing) * tol
         if r > hi:
-            return f'above header R x max(1, slit {slit:.2f} / seeing {seeing:.2f} arcsec) x {tol:.1f} = {hi:.0f}'
+            return (f'above header R x max(1, slit {slit:.2f} / seeing {seeing:.2f} arcsec at {wave:.0f} Å) x '
+                    f'{tol:.1f} = {hi:.0f}')
     return None
 
 
@@ -79,7 +84,7 @@ def settle(spec: Spectrum, cfg: Any, name: str) -> Spectrum:
     r, err_ln = found
     header = spec.resolution  # None: no R was preset, so the measured one is used
     meta = {**spec.meta, 'resolution_telluric': r, 'resolution_telluric_err': r * err_ln}
-    if (why := _implausible(r, spec.meta) or _unphysical(r, header, spec.meta)):
+    if (why := _implausible(r, spec.meta) or _unphysical(r, header, spec.meta, float(np.median(spec.wave)))):
         log.warning('%s: the R = %.0f measured from the telluric lines is %s: keeping R = %s (%s); flag '
                     'resolution_unphysical', name, r, why, header, spec.meta.get('resolution_source'))
         return replace(spec, meta={**meta, 'resolution_unphysical': True})

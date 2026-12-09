@@ -248,6 +248,9 @@ def test_valid_header_airmass_or_incomplete_inputs_unchanged():
     assert settle_airmass(spec, None, 'X') is spec
     bare = _spec(airmass=-1.)  # no RA/Dec, time or site
     assert settle_airmass(bare, None, 'X') is bare
+    for bad in ('n/a', float('nan')):  # malformed: left for regions.meta_airmass to raise
+        spec = _zenith_spec(bad)
+        assert settle_airmass(spec, None, 'X') is spec
 
 
 def test_airmass_from_overrides_and_below_horizon_raises():
