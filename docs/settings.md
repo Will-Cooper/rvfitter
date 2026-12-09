@@ -190,7 +190,7 @@ The two frames differ by at most about 0.013 km/s (0.007 km/s for J1745−1640),
 
 Values used instead of the header: `ra`, `dec` [deg], `mjd` (mid-exposure), `site` (an astropy site name) or `site_lat` and `site_lon` [deg] together; default empty.
 Use it when the header is wrong or incomplete.
-The overrides enter only a computed correction (`auto` or `apply`); with `correction = "skip"` they have no effect.
+The overrides enter a computed correction (`auto` or `apply`; with `correction = "skip"` the correction ignores them) and the airmass computed when the header's `AIRMASS` is missing or below 1 (a placeholder such as −1): sec z at mid-exposure from RA/Dec, time and site, with a WARNING.
 For example, GTC/OSIRIS headers record `LON-OBS` = +17.877°, whereas GTC lies at 17.89° west, which shifts the correction by 0.155 km/s ([methods.md](methods.md#barycentric-correction-of-the-gtc-spectra)); `{site = "lapalma"}` avoids it.
 
 <a id="templates"></a>

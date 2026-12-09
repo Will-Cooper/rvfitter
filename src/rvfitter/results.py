@@ -32,7 +32,9 @@ log = logging.getLogger(__name__)
 #: and resolution_too_low (R below `config.R_MIN_RV`: one resolution element is too wide to constrain an RV),
 #: resolution_measured (R measured from the telluric absorption lines replaced a header R that disagreed with it) and
 #: resolution_seeing_limited (the slit is wider than the seeing and no telluric R was measured: the header R is
-#: probably the slit-limited value, below the true one)
+#: probably the slit-limited value, below the true one) and resolution_unphysical (an R measured from the telluric
+#: lines was outside the instrument's documented range or below the slit-limited header R or above it by more than
+#: slit width / seeing, so it was rejected and the header R kept)
 FLAGS: dict[str, int] = {
     'fit_failed': 1,
     'few_regions': 2,
@@ -49,6 +51,7 @@ FLAGS: dict[str, int] = {
     'resolution_too_low': 4096,
     'resolution_measured': 8192,
     'resolution_seeing_limited': 16384,
+    'resolution_unphysical': 32768,
 }
 
 #: Flags that exclude a measurement from a method's combination and from the adopted RV

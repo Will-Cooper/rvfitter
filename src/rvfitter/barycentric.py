@@ -24,7 +24,7 @@ from .constants import C_KMS
 from .types import Spectrum
 
 __all__ = ['SITES', 'lookup_site', 'status', 'FrameStatus', 'correction', 'apply', 'vel_corr_to_kms',
-           'EARTH_ORBIT_KMS']
+           'EARTH_ORBIT_KMS', 'settle_airmass']
 
 log = logging.getLogger(__name__)
 
@@ -241,6 +241,32 @@ def _bound(meta: Mapping[str, Any]) -> float:
     if coord is None:
         return UNKNOWN_BOUND_KMS
     return EARTH_ORBIT_KMS * math.cos(math.radians(float(coord.barycentricmeanecliptic.lat.deg)))
+
+
+def settle_airmass(spectrum: Spectrum, overrides: Mapping[str, Any] | None, name: str) -> Spectrum:
+    """
+    The spectrum with meta ``airmass`` computed (sec z at mid-exposure from RA/Dec, time and site, ``overrides`` as
+    in `status`; meta ``airmass_source`` 'computed', WARNING) when the header's is missing or a number below 1 (a
+    placeholder such as -1); unchanged when the header value is valid, malformed or NaN, or the inputs are
+    incomplete (then `regions.meta_airmass` assumes or raises as before). A star below the horizon raises.
+    """
+    from astropy.coordinates import AltAz
+    from astropy.time import Time
+    am = spectrum.meta.get('airmass')
+    if am is not None and not (_finite(am) is not None and _finite(am) < 1.):
+        return spectrum  # valid, or malformed/NaN (`regions.meta_airmass` raises on those)
+    meta = {str(k).lower(): v for k, v in {**spectrum.meta, **(overrides or {})}.items()}
+    coord, loc, mjd = _coord(meta), _location(meta), _meta_get(meta, 'mjd', 'mjd_mid')
+    if coord is None or loc is None or mjd is None:
+        return spectrum
+    altaz = coord.transform_to(AltAz(obstime=Time(float(mjd), format='mjd', scale='utc'), location=loc))
+    if altaz.alt.deg <= 0.:
+        raise ValueError(f'{name}: the star is {altaz.alt.deg:.1f} deg below the horizon at MJD {float(mjd):.5f}: '
+                         'the RA/Dec, time or site is wrong')
+    x = float(altaz.secz)
+    log.warning('%s: header airmass %r; using %.3f computed from RA/Dec, mid-exposure time and site', name,
+                spectrum.meta.get('airmass'), x)
+    return dataclasses.replace(spectrum, meta={**spectrum.meta, 'airmass': x, 'airmass_source': 'computed'})
 
 
 def status(spectrum: Spectrum, mode: str = 'auto', frame: str = 'barycentric',

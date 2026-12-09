@@ -8,7 +8,7 @@ import pytest
 from astropy.coordinates import EarthLocation, SkyCoord
 from astropy.time import Time
 
-from rvfitter.barycentric import SITES, apply, correction, lookup_site, vel_corr_to_kms
+from rvfitter.barycentric import SITES, apply, correction, lookup_site, settle_airmass, vel_corr_to_kms
 from rvfitter.constants import C_KMS
 from rvfitter.types import Spectrum
 
@@ -225,3 +225,38 @@ def test_auto_unknown_logs_the_bound(caplog):
     with caplog.at_level(logging.WARNING):
         assert correction(_spec(ra=FULL['ra'], dec=FULL['dec']), 'auto') == (0., 'unknown')
     assert 'VELOCITY FRAME UNKNOWN for test' in caplog.text and 'frame_unknown' in caplog.text
+
+
+def _zenith_spec(airmass, dec_offset=0.):
+    """McDonald at MJD 57000.3, the star on the meridian at Dec = latitude + dec_offset (zenith when 0)"""
+    lat, lon, _ = SITES['mcdonald']
+    lst = Time(57000.3, format='mjd', scale='utc').sidereal_time('apparent', longitude=lon).deg
+    return _spec(ra=lst, dec=lat + dec_offset, mjd_mid=57000.3, site='mcdonald', airmass=airmass)
+
+
+@pytest.mark.parametrize('airmass', [-1., None])
+def test_airmass_computed_when_missing_or_placeholder(airmass, caplog):
+    out = settle_airmass(_zenith_spec(airmass), None, 'X')
+    assert out.meta['airmass_source'] == 'computed' and abs(out.meta['airmass'] - 1.) < 1e-3
+    assert any('computed from RA/Dec' in r.message for r in caplog.records)
+    tilted = settle_airmass(_zenith_spec(airmass, dec_offset=-30.), None, 'X')  # 30 deg from the zenith
+    assert abs(tilted.meta['airmass'] - 1. / np.cos(np.radians(30.))) < 2e-3
+
+
+def test_valid_header_airmass_or_incomplete_inputs_unchanged():
+    spec = _zenith_spec(1.4)
+    assert settle_airmass(spec, None, 'X') is spec
+    bare = _spec(airmass=-1.)  # no RA/Dec, time or site
+    assert settle_airmass(bare, None, 'X') is bare
+    for bad in ('n/a', float('nan')):  # malformed: left for regions.meta_airmass to raise
+        spec = _zenith_spec(bad)
+        assert settle_airmass(spec, None, 'X') is spec
+
+
+def test_airmass_from_overrides_and_below_horizon_raises():
+    spec = _zenith_spec(-1.)
+    no_coord = _spec(**{k: v for k, v in spec.meta.items() if k not in ('ra', 'dec')})
+    out = settle_airmass(no_coord, dict(ra=spec.meta['ra'], dec=spec.meta['dec']), 'X')
+    assert abs(out.meta['airmass'] - 1.) < 1e-3
+    with pytest.raises(ValueError, match='below the horizon'):
+        settle_airmass(_zenith_spec(-1., dec_offset=-100.), None, 'X')

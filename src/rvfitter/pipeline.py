@@ -216,6 +216,7 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
     names = enabled_methods(cfg, methods)
     failures = [] if failures is None else failures
     name = name or str(spectra[0].meta.get('object', Path(spectra[0].source).stem))
+    spectra = [barycentric.settle_airmass(s, cfg.velocity_frame.overrides, name) for s in spectra]  # R needs it
     spectra = [resolution.settle(s, cfg, name) for s in spectra]  # before any template is broadened to R
     corrected, bary_info = _barycentric(spectra, cfg, bary or cfg.velocity_frame.correction, name)
     bary_info.update(resolution=spectra[0].resolution, resolution_source=';'.join(
@@ -253,7 +254,8 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
                 | FLAGS['resolution_implausible'] * bool(spec.meta.get('resolution_implausible'))
                 | FLAGS['resolution_too_low'] * bool(too_low)
                 | FLAGS['resolution_measured'] * bool(spec.meta.get('resolution_measured'))
-                | FLAGS['resolution_seeing_limited'] * bool(spec.meta.get('resolution_seeing_limited')))
+                | FLAGS['resolution_seeing_limited'] * bool(spec.meta.get('resolution_seeing_limited'))
+                | FLAGS['resolution_unphysical'] * bool(spec.meta.get('resolution_unphysical')))
         for meas in (m for r in res_by_method.values() for m in r.measurements):
             meas.flag |= bits
     zp_epochs = _zero_point_terms(corrected, cal_infos, _measurement_waves(per_epoch), cfg, name)
