@@ -40,8 +40,9 @@ def _unphysical(r: float, header: float | None, meta: dict, wave: float) -> str 
     line-spread function, so R lies between the header R and header R x slit width / seeing FWHM, each widened by
     `R_TOLERANCE`. The seeing is the header's (optical, taken at 500 nm) scaled to the spectrum's central
     wavelength `wave` [Å] as λ^-0.2 (Kolmogorov turbulence); without it or the slit width there is no upper limit.
+    Only a header R is a slit value: an R estimated from the pixel spacing (or none) sets no bound.
     """
-    if header is None:
+    if header is None or meta.get('resolution_source') != 'header':
         return None
     tol = float(np.exp(R_TOLERANCE))
     if r < header / tol:

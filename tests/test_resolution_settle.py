@@ -55,6 +55,12 @@ def test_unphysical_measured_r_is_rejected(monkeypatch, caplog, true_r, header_r
     assert abs(out.meta['resolution_telluric'] / true_r - 1) < 0.15
     assert _warned(caplog, text)
 
+
+def test_estimated_r_sets_no_slit_bound(monkeypatch):
+    spec = _spec(monkeypatch, 5000., 15000.)  # a pixel-spacing estimate can exceed the true R (oversampling)
+    out = settle(replace(spec, meta={**spec.meta, 'resolution_source': 'estimated'}), _cfg(), 'X')
+    assert out.meta['resolution_measured'] and abs(out.resolution / 5000. - 1) < 0.15
+
 def test_config_resolution_wins(monkeypatch):
     spec = _spec(monkeypatch, 5000., 1500.)
     assert settle(spec, _cfg(2600.), 'X') is spec
