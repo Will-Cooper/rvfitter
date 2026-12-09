@@ -32,6 +32,25 @@ def _implausible(r: float, meta: dict) -> str | None:
     return io.implausible_resolution(r, meta) if row is not None and row.resolution_min is not None else None
 
 
+def _unphysical(r: float, header: float | None, meta: dict) -> str | None:
+    """
+    Why a measured R cannot be the star's, given the header (slit-limited) R: the star's image can only narrow the
+    line-spread function, so R lies between the header R and header R x slit width / seeing FWHM (the header's
+    seeing; without it or the slit width there is no upper limit), each widened by `R_TOLERANCE`
+    """
+    if header is None:
+        return None
+    tol = float(np.exp(R_TOLERANCE))
+    if r < header / tol:
+        return f'below the slit-limited header R / {tol:.1f} = {header / tol:.0f}'
+    slit, seeing = meta.get('slit_width_arcsec'), meta.get('seeing_arcsec')
+    if slit and seeing:
+        hi = header * max(1., slit / seeing) * tol
+        if r > hi:
+            return f'above header R x max(1, slit {slit:.2f} / seeing {seeing:.2f} arcsec) x {tol:.1f} = {hi:.0f}'
+    return None
+
+
 def _seeing_note(meta: dict) -> str:
     slit, seeing = meta.get('slit_width_arcsec'), meta.get('seeing_arcsec')
     return (f'slit {slit:.2f} arcsec' if slit else 'slit width unknown') + (
@@ -44,8 +63,9 @@ def settle(spec: Spectrum, cfg: Any, name: str) -> Spectrum:
     absorption lines measure one that disagrees by more than its error and `R_TOLERANCE` (then meta
     ``resolution_source`` 'telluric', ``resolution_measured`` True, WARNING). The measurement, when made, is in
     meta ``resolution_telluric`` and ``resolution_telluric_err`` either way. Not measured when ``input.resolution`` is
-    set, the input is declared telluric-corrected or it is fibre-fed; a measured R outside the instrument's documented
-    range (`io.implausible_resolution`, known instruments only) is ignored with a WARNING.
+    set, the input is declared telluric-corrected or it is fibre-fed. A measured R outside the instrument's documented
+    range (`io.implausible_resolution`, known instruments only) or the physical range (`_unphysical`) is ignored with
+    a WARNING and meta ``resolution_unphysical`` True (flag resolution_unphysical).
     """
     if cfg.input.resolution is not None:
         return spec
@@ -58,11 +78,11 @@ def settle(spec: Spectrum, cfg: Any, name: str) -> Spectrum:
         return spec
     r, err_ln = found
     header = spec.resolution  # None: no R was preset, so the measured one is used
-    if (why := _implausible(r, spec.meta)):
-        log.warning('%s: the R = %.0f measured from the telluric lines is %s: keeping R = %s (%s)', name, r, why,
-                    header, spec.meta.get('resolution_source'))
-        return spec
     meta = {**spec.meta, 'resolution_telluric': r, 'resolution_telluric_err': r * err_ln}
+    if (why := _implausible(r, spec.meta) or _unphysical(r, header, spec.meta)):
+        log.warning('%s: the R = %.0f measured from the telluric lines is %s: keeping R = %s (%s); flag '
+                    'resolution_unphysical', name, r, why, header, spec.meta.get('resolution_source'))
+        return replace(spec, meta={**meta, 'resolution_unphysical': True})
     if header is not None and abs(np.log(r / header)) <= max(err_ln, R_TOLERANCE):
         log.info('%s: R = %.0f (%s) agrees with the telluric-line value %.0f ± %.0f', name, header,
                  spec.meta['resolution_source'], r, r * err_ln)

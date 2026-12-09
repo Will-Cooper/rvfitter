@@ -43,6 +43,18 @@ def test_agreeing_header_is_kept(monkeypatch, caplog):
     assert not _warned(caplog, 'disagrees')
 
 
+
+@pytest.mark.parametrize('true_r, header_r, meta, text', [
+    (5000., 15000., {}, 'below the slit-limited header R'),  # the star cannot be worse than the slit
+    (5000., 1500., dict(slit_width_arcsec=1., seeing_arcsec=0.9), 'above header R x max(1, slit 1.00'),
+])
+def test_unphysical_measured_r_is_rejected(monkeypatch, caplog, true_r, header_r, meta, text):
+    out = settle(_spec(monkeypatch, true_r, header_r, **meta), _cfg(), 'X')
+    assert out.resolution == header_r and out.meta['resolution_source'] == 'header'
+    assert out.meta['resolution_unphysical'] and not out.meta.get('resolution_measured')
+    assert abs(out.meta['resolution_telluric'] / true_r - 1) < 0.15
+    assert _warned(caplog, text)
+
 def test_config_resolution_wins(monkeypatch):
     spec = _spec(monkeypatch, 5000., 1500.)
     assert settle(spec, _cfg(2600.), 'X') is spec
@@ -88,7 +100,8 @@ def test_implausible_measured_r_is_ignored(monkeypatch, caplog):
     monkeypatch.setattr(io, 'implausible_resolution', lambda r, meta: 'outside the documented range')
     monkeypatch.setattr(slit, 'instrument', lambda *a: type('Row', (), {'resolution_min': 1.})())
     out = settle(spec, _cfg(), 'X')
-    assert out is spec and _warned(caplog, 'keeping R = 1500')
+    assert out.resolution == 1500. and out.meta['resolution_unphysical'] and not out.meta.get('resolution_measured')
+    assert _warned(caplog, 'keeping R = 1500')
 
 
 def test_no_preset_r_uses_the_measured_one(monkeypatch):
