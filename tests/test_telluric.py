@@ -32,7 +32,7 @@ def _dv_true(w):
 
 
 def _observed(dv_func=_dv_true, rv_star=None, snr=80., rng=None, frame_kms=0., with_sky=False,
-              star=None, resolution=R, pixel=1.39) -> Spectrum:
+              star=None, resolution=None, pixel=1.39) -> Spectrum:
     """A synthetic observed spectrum (7300–10 150 Å, 1.39 Å pixels) with tellurics and optionally a star"""
     rng = rng or np.random.default_rng(1)
     wave = 7300. * np.exp(np.arange(int(2050 * 1.39 / pixel)) * pixel / 8600.)
@@ -43,7 +43,7 @@ def _observed(dv_func=_dv_true, rv_star=None, snr=80., rng=None, frame_kms=0., w
     if rv_star is not None:
         sw, sf = star
         flux_hr = flux_hr * np.interp(hr / f_dv / broadening.doppler_factor(rv_star), sw, sf)
-    flux_hr = broadening.broaden_loglam(flux_hr, step, resolution=resolution)
+    flux_hr = broadening.broaden_loglam(flux_hr, step, resolution=resolution or R)
     flux = broadening.rebin(hr, flux_hr, wave)
     sigma = flux / snr
     flux = flux + rng.normal(0., 1., len(wave)) * sigma
