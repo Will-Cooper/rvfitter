@@ -301,8 +301,11 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
         except ValueError as err:
             log.warning('ccf: skipping %s (%s)', win.name, err)
             continue
-        if p.n < 10:
-            log.warning('ccf: skipping %s (%d usable pixels)', win.name, p.n)
+        # counted after the normalisation: a window without flux has no positive continuum, hence no CCF, and its
+        # infinite χ² would tie every candidate template
+        n = int(_window(replace(p, mask=p.mask.copy()), opts['highpass_kms']).used.sum())
+        if n < 10:
+            log.warning('ccf: skipping %s (%d usable pixels)', win.name, n)
             continue
         preps.append(p)
         kept.append(win)
