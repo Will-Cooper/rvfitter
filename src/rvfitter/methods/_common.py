@@ -37,7 +37,7 @@ FLAG_PARAM_EDGE = _FLAGS['template_param_edge']  # best template at the edge of 
 SERIOUS = FLAG_EDGE | FLAG_FIT_FAILED | FLAG_FEW_PIXELS
 
 JOINT_RESEL = 3.  # segments are refined within ± this many resolution elements of their joint velocity
-JOINT_MIN_SIGMA = 5.  # a joint velocity must stand out from the rest of the search range by this much
+JOINT_MIN_SIGMA = 5.  # a joint velocity must beat the best one elsewhere by this much, √(2 Δln L)
 
 MASK_KINDS = ('telluric',)
 SKIP_KINDS = ('telluric', 'continuum')
@@ -566,8 +566,8 @@ def joint_velocity(method: str, rv: np.ndarray, chi2s: Sequence[np.ndarray], n_p
     chance match. Each segment's χ² over the grid `rv` (up to a constant factor) gives ln L = −(n/2) ln χ², its noise
     level profiled out (Zucker 2003, MNRAS 342, 1291), and the velocity maximises the sum; a segment without flux
     (χ² = 0) says nothing. The range is ±JOINT_RESEL resolution elements. With `check`, a maximum less than
-    JOINT_MIN_SIGMA robust standard deviations above the rest of the curve raises ValueError: segments confined to a
-    chance velocity would agree on it.
+    JOINT_MIN_SIGMA = √(2 Δln L) above the best velocity elsewhere raises ValueError: segments confined to a chance
+    velocity would agree on it.
     """
     half = JOINT_RESEL * C_KMS / resolution
     total = np.zeros(len(rv))
@@ -577,13 +577,11 @@ def joint_velocity(method: str, rv: np.ndarray, chi2s: Sequence[np.ndarray], n_p
             total -= 0.5 * n * np.log(np.where(ok, c, c[ok].max()))
     v = float(rv[int(np.argmax(total))])
     if check:
-        rest = total[np.abs(rv - v) > half]
-        med = np.median(rest)
-        sigma = float((total.max() - med) / (1.4826 * np.median(np.abs(rest - med))))
-        log.info('%s: %d segments together give %.1f km/s (%.1f σ)', method, len(chi2s), v, sigma)
+        sigma = float(np.sqrt(2. * (total.max() - total[np.abs(rv - v) > half].max())))
+        log.info('%s: %d segments together give %.1f km/s (%.1f σ above the runner-up)', method, len(chi2s), v, sigma)
         if not sigma >= JOINT_MIN_SIGMA:
             raise ValueError(f'no velocity stands out from the {len(chi2s)} segments together: the best, {v:.1f} km/s, '
-                             f'is at {sigma:.1f} σ (< {JOINT_MIN_SIGMA:g})')
+                             f'is {sigma:.1f} σ (< {JOINT_MIN_SIGMA:g}) above the runner-up')
     return max(v - half, float(rv[0])), min(v + half, float(rv[-1]))
 
 
