@@ -76,15 +76,22 @@ def test_injection_recovery_slow(resolution, snr, vsini, wave_range):
     injection.check(s)
 
 
-def test_template_choice_by_chi2():
+@pytest.mark.parametrize('dead', [False, True])
+def test_template_choice_by_chi2(dead, caplog):
     spec, truth = synth.make_spectrum(rv=10., snr=40., rng=np.random.default_rng(5))
     wrong = [synth.make_template((7500., 9000.), rng=np.random.default_rng(k)) for k in (7, 8)]
     from rvfitter.types import Spectrum
     templates = [Spectrum(w, f, np.full(len(w), np.nan), None, {'object': f'T{k}'})
                  for k, (w, f) in enumerate([wrong[0], truth['template'], wrong[1]])]
     cfg = injection.cfg_of({'methods': {'options': {'ccf': {'templates': templates, 'n_mc': 10}}}})
-    res = ccf.measure(spec, injection.full_region(spec), cfg, rng=np.random.default_rng(0))
+    regions = injection.full_region(spec)
+    if dead:  # a window without flux (UVES: the chip's red end) made every χ² infinite, so the first template was taken
+        regions = [C.Region('live', 'ccf', spec.wmin + 20., 8600.), C.Region('dead', 'ccf', 8700., 8800.)]
+        spec.flux[spec.wave > 8650.] = 0.
+    res = ccf.measure(spec, regions, cfg, rng=np.random.default_rng(0))
     assert res.measurements[0].diagnostics['template'] == 'T1'
+    assert not any(m.region.startswith('dead') for m in res.measurements)
+    assert ('skipping dead' in caplog.text) == dead
 
 
 def test_executor_independent_and_masks():

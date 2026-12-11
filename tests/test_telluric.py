@@ -32,10 +32,10 @@ def _dv_true(w):
 
 
 def _observed(dv_func=_dv_true, rv_star=None, snr=80., rng=None, frame_kms=0., with_sky=False,
-              star=None) -> Spectrum:
+              star=None, resolution=None, pixel=1.39) -> Spectrum:
     """A synthetic observed spectrum (7300–10 150 Å, 1.39 Å pixels) with tellurics and optionally a star"""
     rng = rng or np.random.default_rng(1)
-    wave = 7300. * np.exp(np.arange(2050) * 1.39 / 8600.)
+    wave = 7300. * np.exp(np.arange(int(2050 * 1.39 / pixel)) * pixel / 8600.)
     step = 299792.458 / 100_000.
     hr = broadening.log_wave_grid(wave[0] - 20., wave[-1] + 20., step)
     f_dv = broadening.doppler_factor(dv_func(hr))
@@ -43,7 +43,7 @@ def _observed(dv_func=_dv_true, rv_star=None, snr=80., rng=None, frame_kms=0., w
     if rv_star is not None:
         sw, sf = star
         flux_hr = flux_hr * np.interp(hr / f_dv / broadening.doppler_factor(rv_star), sw, sf)
-    flux_hr = broadening.broaden_loglam(flux_hr, step, resolution=R)
+    flux_hr = broadening.broaden_loglam(flux_hr, step, resolution=resolution or R)
     flux = broadening.rebin(hr, flux_hr, wave)
     sigma = flux / snr
     flux = flux + rng.normal(0., 1., len(wave)) * sigma
@@ -418,6 +418,22 @@ def test_telluric_ref_recovers_rv_despite_distortion(star, monkeypatch):
     # each segment's telluric zero point is the injected distortion (observatory frame)
     assert all(abs(x.diagnostics['dv'] - _dv_true(x.diagnostics['wave_centre'])) < 4. * x.diagnostics['err'] + 1.
                for x in m)
+
+
+def test_telluric_ref_segments_share_one_stellar_velocity(star):
+    # UVES: segments alone took chance matches of the star hundreds of km/s away
+    from rvfitter.methods import REGISTRY
+    spec = _observed(dv_func=np.zeros_like, rv_star=30., star=star, snr=0.5, resolution=20000., pixel=0.17)
+    tmpl = Spectrum(star[0], star[1], np.full(len(star[0]), np.nan), None, {'object': 'toy'}, 'toy')
+    cfg = cfg_of({'input': {'resolution': 20000.}, 'methods': {'options': {'telluric_ref': {'template': tmpl}}}})
+    res = REGISTRY['telluric_ref'](spec, [], cfg, rng=np.random.default_rng(0))
+    assert len(res.measurements) == 7 and res.n_regions >= 6  # 4 alone; one has its telluric lag wrong either way
+    assert abs(res.rv - 30.) < 3. * res.rv_err and res.rv_err < 4.
+
+
+def test_joint_star_range_is_the_given_one_at_low_resolution(monkeypatch):
+    monkeypatch.setattr(TZ, '_scalings', lambda *a: ({}, {}, ['h2o']))
+    assert TZ._joint_star_range([None] * 5, R, 1., 1., 0.05, (-400., 400.)) == (-400., 400.)
 
 
 # --------------------------------------------------------------------------------------------------- pull test

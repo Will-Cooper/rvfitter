@@ -36,6 +36,9 @@ FLAG_GRID_HOLE = _FLAGS['template_grid_hole']  # template in a hole of the grid 
 FLAG_PARAM_EDGE = _FLAGS['template_param_edge']  # best template at the edge of the searched parameters
 SERIOUS = FLAG_EDGE | FLAG_FIT_FAILED | FLAG_FEW_PIXELS
 
+JOINT_RESEL = 3.  # segments are refined within ± this many resolution elements of their joint velocity
+JOINT_MIN_SIGMA = 5.  # a joint velocity must beat the best one elsewhere by this much, √(2 Δln L)
+
 MASK_KINDS = ('telluric',)
 SKIP_KINDS = ('telluric', 'continuum')
 
@@ -543,6 +546,43 @@ def segment(windows: Sequence[Region], resolution: float, n_res: float | None) -
             out.append(Region(f'{w.name} [{a:.0f}-{b:.0f}]', w.kind, float(a), float(b), w.centre, w.continuum,
                               f'{w.reason}; segment {a:.0f}-{b:.0f} of {k}'.lstrip('; ')))
     return out
+
+
+def joint_applies(n_segments: int, rv_min: float, rv_max: float, resolution: float) -> bool:
+    """
+    Whether `joint_velocity` can work: several segments, and ±JOINT_RESEL resolution elements no more than a quarter
+    of the search range (R > 7200 for ±500 km/s); with fewer resolution elements left, chance matches are few and the
+    rest of the range cannot show whether the maximum stands out
+    """
+    return n_segments > 1 and 2. * JOINT_RESEL * C_KMS / resolution <= 0.25 * (rv_max - rv_min)
+
+
+def joint_velocity(method: str, rv: np.ndarray, chi2s: Sequence[np.ndarray], n_pix: Sequence[int], resolution: float,
+                   check: bool = True) -> tuple[float, float]:
+    """
+    The range (lo, hi) [km/s] around the one velocity that all the segments of a spectrum support together
+
+    A short segment of a high-R spectrum holds few lines, so its own optimum over the whole search range is often a
+    chance match. Each segment's χ² over the grid `rv` (up to a constant factor) gives ln L = −(n/2) ln χ², its noise
+    level profiled out (Zucker 2003, MNRAS 342, 1291), and the velocity maximises the sum; a segment without flux
+    (χ² = 0) says nothing. The range is ±JOINT_RESEL resolution elements. With `check`, a maximum less than
+    JOINT_MIN_SIGMA = √(2 Δln L) above the best velocity elsewhere raises ValueError: segments confined to a chance
+    velocity would agree on it.
+    """
+    half = JOINT_RESEL * C_KMS / resolution
+    total = np.zeros(len(rv))
+    for c, n in zip(chi2s, n_pix, strict=True):
+        ok = np.isfinite(c)
+        if ok.any() and c[ok].min() > 0:
+            total -= 0.5 * n * np.log(np.where(ok, c, c[ok].max()))
+    v = float(rv[int(np.argmax(total))])
+    if check:
+        sigma = float(np.sqrt(2. * (total.max() - total[np.abs(rv - v) > half].max())))
+        log.info('%s: %d segments together give %.1f km/s (%.1f σ above the runner-up)', method, len(chi2s), v, sigma)
+        if not sigma >= JOINT_MIN_SIGMA:
+            raise ValueError(f'no velocity stands out from the {len(chi2s)} segments together: the best, {v:.1f} km/s, '
+                             f'is {sigma:.1f} σ (< {JOINT_MIN_SIGMA:g}) above the runner-up')
+    return max(v - half, float(rv[0])), min(v + half, float(rv[-1]))
 
 
 def reject_outliers(measurements: list[Measurement], k: float = 5.) -> list[Measurement]:

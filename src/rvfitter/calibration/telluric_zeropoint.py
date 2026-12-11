@@ -345,6 +345,22 @@ def _segment_fit(seg: _Segment, resolution: float, airmass: float, pwv: float, m
     return res
 
 
+def _joint_star_range(segs: list[_Segment], resolution: float, airmass: float, pwv: float, min_depth: float,
+                      star_range: tuple[float, float]) -> tuple[float, float]:
+    """
+    The range around the stellar velocity that all segments support together, their tellurics at zero lag; star_range
+    itself where `joint_applies` says no
+    """
+    from ..methods._common import joint_applies, joint_velocity
+    scaled = [(seg, *_scalings(seg, resolution, airmass, pwv, min_depth)[::2]) for seg in segs]
+    scaled = [(seg, a0) for seg, a0, free in scaled if free]
+    if not joint_applies(len(scaled), *star_range, resolution):
+        return star_range
+    stars = np.arange(star_range[0], star_range[1] + 1e-9, max(1., 0.1 * C_KMS / resolution))
+    scans = [np.array([seg.chi2(0., v, a0['dry'], a0['h2o'], resolution) for v in stars]) for seg, a0 in scaled]
+    return joint_velocity('telluric_ref', stars, scans, [len(seg.w) for seg, _ in scaled], resolution)
+
+
 def _total_chi2(segs: list[_Segment], resolution: float, airmass: float, pwv: float, min_depth: float,
                 max_lag: float, star_range: tuple[float, float]) -> float:
     total = 0.
@@ -451,7 +467,7 @@ def _segments(spectrum, regions, resolution, seg_width, degree, max_lag_kms, tem
 def measure(spectrum: Spectrum, regions: Sequence[Region] | None = None, *, resolution: float | None = None,
             seg_width: float = 250., degree: int = 2, min_depth: float = 0.05, max_lag_kms: float = 150.,
             template: Any = None, star_rv_range: tuple[float, float] = (-400., 400.), teff: float | None = None,
-            spread_templates: Sequence[Any] = ()) -> TelluricZeroPoint | None:
+            spread_templates: Sequence[Any] = (), joint_star: bool = False) -> TelluricZeroPoint | None:
     """
     Measure the star's zero point Δv(λ) from the telluric bands of a spectrum NOT telluric-corrected.
 
@@ -462,6 +478,7 @@ def measure(spectrum: Spectrum, regions: Sequence[Region] | None = None, *, reso
     rest-frame stellar template at the data's resolution with ``at(wave, v)``. Catalogue bands that are not a safe
     reference at `teff` [K] are skipped. Each used segment is refitted with every template in `spread_templates`,
     and the standard deviation of Δv over the templates is added in quadrature to its error (`err_template`).
+    With `joint_star`, the star is first searched for in all segments together (`_joint_star_range`).
     Returns None (logged) if no segment is usable or the telluric model is not built.
     """
     if not telluric.available():
@@ -481,6 +498,8 @@ def measure(spectrum: Spectrum, regions: Sequence[Region] | None = None, *, reso
         log.info('Telluric zero point: R = %.0f estimated from the telluric lines', resolution)
     else:
         r_src = 'given'
+    if joint_star:
+        star_rv_range = _joint_star_range(usable, resolution, airmass, pwv, min_depth, star_rv_range)
     for seg, info in zip(segs, meta_segs, strict=True):
         if seg is None:
             continue

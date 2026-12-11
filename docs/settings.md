@@ -339,9 +339,16 @@ Unknown keys stop the run with the list of valid ones.
 The options most worth knowing are:
 - `template_fit`: `fit_vsini` (default false at low R, true above R 4500, as set by the regime defaults), `vsini_max` (150 km/s), `poly_degree` (3), `bootstrap` (0, covariance errors);
 - `ccf`, `template_fit`, `forward_mcmc`: `rv_min`, `rv_max` (the search range, −500 to +500 km/s), `teff_window` (300 K), `resolution` (an R for this method only);
+- `ccf`, `template_fit`: `segment_res` (150), the longest window in resolution elements; longer ones are cut into segments, each a separate measurement (0: never cut);
 - `linecentre`: `profile` (`voigt`, `gaussian` or `lorentzian`; default `voigt`), `joint` (one RV for every line; default false), `shape_correction` (default false);
 - `lsd`: `mask` (`template` or `catalogue`);
 - `forward_mcmc`: `n_walkers` (32), `n_burn` (1000), `n_steps` (4000), `telluric` (false).
+
+A short segment of a high-R spectrum holds few lines, so on its own it often takes a chance match far from the star's velocity.
+When `ccf` or `template_fit` cuts a window, or `telluric_ref` fits several telluric segments, we therefore first find the one velocity that all the segments support together, and then refine each segment within ±3 resolution elements of it.
+Below R ≈ 7200 (for the default search range) that would cover more than a quarter of the search range, so each segment is searched on its own.
+The scatter between the segments still sets the error.
+If that velocity is not better than every other one in the search range by 5σ (Δχ² = 25), the method fails with an error, because segments confined to a chance velocity would agree on it.
 
 We keep `shape_correction` off by default because it makes line centring template-dependent, which removes its value as the model-free check; on J1745−1640 it moved the RV by only +1.6 to +2.0 km/s ([methods.md](methods.md#j17451640-after-the-task-15-fixes)).
 However, at R ≈ 2600 the Voigt fit is biased line by line on blended lines (noise-free offsets: Rb I 7802 −7.1, Na I 8197 −5.1, Na I 8185 −0.4, Rb I 7949 +7.7 km/s), and `shape_correction` calibrates these offsets on the template and removes them.

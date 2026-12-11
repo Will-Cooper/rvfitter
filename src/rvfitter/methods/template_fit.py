@@ -92,21 +92,37 @@ class _Model:
         return self.solve(v, vsini, idx)[0]
 
 
+def _scan(model: _Model, rv_grid: np.ndarray, vsini: float, idx: np.ndarray | None = None) -> np.ndarray:
+    return np.array([model.chi2(v, vsini, idx) for v in rv_grid])
+
+
+def _scans(models: Sequence[_Model], rv_grid: np.ndarray, vsini: float, resolution: float, joint: bool,
+           check: bool = True) -> tuple[list[np.ndarray], tuple[float, float] | None]:
+    """The windows' χ² scans and, for the segments of a spectrum (`joint`), the range around their joint velocity"""
+    scans = [_scan(m, rv_grid, vsini) for m in models]
+    return scans, C.joint_velocity(METHOD, rv_grid, scans, [len(m.data.wave) for m in models], resolution,
+                                   check) if joint else None
+
+
 def fit_window(model: _Model, rv_grid: np.ndarray, *, fit_vsini: bool, vsini0: float, vsini_max: float,
-               idx: np.ndarray | None = None, v_start: float | None = None) -> dict:
+               idx: np.ndarray | None = None, v_start: float | None = None, scan: np.ndarray | None = None,
+               near: tuple[float, float] | None = None) -> dict:
     """
     Fit one window: coarse RV scan (unless v_start is given), then bounded refinement of v (and vsini); returns
-    'rv', 'vsini', 'chi2', 'edge', 'ok' and 'scan' (the coarse χ²)
+    'rv', 'vsini', 'chi2', 'edge', 'ok' and 'scan' (the coarse χ², computed unless given); `near` (lo, hi) limits
+    the search to part of the grid
     """
     step = rv_grid[1] - rv_grid[0]
-    scan = None
+    first, last = near or (float(rv_grid[0]), float(rv_grid[-1]))
     if v_start is None:
-        scan = np.array([model.chi2(v, vsini0, idx) for v in rv_grid])
-        if not np.isfinite(scan).any():
+        if scan is None:
+            scan = _scan(model, rv_grid, vsini0, idx)
+        sel = np.flatnonzero((rv_grid >= first) & (rv_grid <= last))
+        if not np.isfinite(scan[sel]).any():
             return dict(rv=np.nan, vsini=np.nan, chi2=np.nan, edge=False, ok=False, scan=scan)
-        i = int(np.nanargmin(scan))
+        i = int(sel[np.nanargmin(scan[sel])])
         v_start = float(rv_grid[i])
-        edge = i == 0 or i == len(rv_grid) - 1
+        edge = i in (sel[0], sel[-1])
     else:
         edge = False
     lo, hi = v_start - 2 * step, v_start + 2 * step
@@ -127,7 +143,7 @@ def fit_window(model: _Model, rv_grid: np.ndarray, *, fit_vsini: bool, vsini0: f
                 best = r
         v, s, chi2 = float(best.x[0]), float(best.x[1]), float(best.fun)
         ok = bool(np.isfinite(chi2))
-    edge |= C.at_bound(v, float(rv_grid[0]), float(rv_grid[-1]), step)
+    edge |= C.at_bound(v, first, last, step)
     return dict(rv=v, vsini=s, chi2=chi2, edge=bool(edge), ok=ok, scan=scan)
 
 
@@ -172,12 +188,13 @@ def _bootstrap_chunk(args) -> list[float]:
     return out
 
 
-def _score_candidate(cand: C.Candidate, datas, resolution, wave_range, opts, rv_grid) -> float:
+def _score_candidate(cand: C.Candidate, datas, resolution, wave_range, opts, rv_grid, joint) -> float:
     tpl = C.build_template(cand, resolution, wave_range, vsini=opts['vsini'], pad_kms=opts['pad_kms'])
     total = 0.
-    for d in datas:
-        f = fit_window(_Model(d, tpl, opts['poly_degree'], opts['epsilon']), rv_grid, fit_vsini=False,
-                       vsini0=0., vsini_max=opts['vsini_max'])
+    models = [_Model(d, tpl, opts['poly_degree'], opts['epsilon']) for d in datas]
+    scans, near = _scans(models, rv_grid, 0., resolution, joint, check=False)
+    for model, scan in zip(models, scans, strict=True):
+        f = fit_window(model, rv_grid, fit_vsini=False, vsini0=0., vsini_max=opts['vsini_max'], scan=scan, near=near)
         if not f['ok']:
             return np.inf
         total += f['chi2']
@@ -185,10 +202,14 @@ def _score_candidate(cand: C.Candidate, datas, resolution, wave_range, opts, rv_
 
 
 def _prepare(spectrum, regions, opts, resolution=None):
-    """Window data with enough usable pixels; windows are segmented at `resolution` (None: as given)"""
+    """
+    Window data with enough usable pixels, their windows, and whether to find their joint velocity first (segments of
+    longer spans, `C.joint_applies`); windows are segmented at `resolution` (None: as given)
+    """
     windows, masks = C.split_regions(regions)
     if not windows:
         raise ValueError('no template-fit windows among the regions')
+    n_spans = len(windows)
     if resolution is not None:
         windows = C.segment(windows, resolution, opts['segment_res'])
     datas, kept = [], []
@@ -199,7 +220,8 @@ def _prepare(spectrum, regions, opts, resolution=None):
             continue
         datas.append(d)
         kept.append(win)
-    return datas, kept
+    joint = len(windows) > n_spans and C.joint_applies(len(datas), opts['rv_min'], opts['rv_max'], resolution)
+    return datas, kept, joint
 
 
 def _rv_grid(spectrum, opts):
@@ -220,22 +242,23 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     C.check_resolution(METHOD, resolution)
     cands = C.candidates(cfg, opts)
     regions, cands = C.covered_regions(METHOD, regions, cands)
-    datas, kept = _prepare(spectrum, regions, opts, resolution)
+    datas, kept, joint = _prepare(spectrum, regions, opts, resolution)
     if not datas:
         raise ValueError(f'no template-fit window has {opts["poly_degree"] + 10} usable pixels')
     rv_grid = _rv_grid(spectrum, opts)
     wave_range = (min(d.wave[0] for d in datas), max(d.wave[-1] for d in datas))
     score = partial(_score_candidate, datas=datas, resolution=resolution, wave_range=wave_range, opts=opts,
-                    rv_grid=rv_grid)
+                    rv_grid=rv_grid, joint=joint)
     tpl, flag_grid, tdiag = C.choose_template(METHOD, cands, score, cfg, opts, resolution,
                                               wave_range, sum(len(d.wave) for d in datas), executor)
     n_chunks = opts['n_chunks']
     seeds = C.child_seeds(rng, len(datas) * n_chunks)
     measurements = []
-    for k, (d, window) in enumerate(zip(datas, kept, strict=True)):
-        model = _Model(d, tpl, opts['poly_degree'], opts['epsilon'])
+    models = [_Model(d, tpl, opts['poly_degree'], opts['epsilon']) for d in datas]
+    scans, near = _scans(models, rv_grid, opts['vsini'], resolution, joint)
+    for k, (d, window, model, scan) in enumerate(zip(datas, kept, models, scans, strict=True)):
         fit = fit_window(model, rv_grid, fit_vsini=opts['fit_vsini'], vsini0=opts['vsini'],
-                         vsini_max=opts['vsini_max'])
+                         vsini_max=opts['vsini_max'], scan=scan, near=near)
         flag = flag_grid | (C.FLAG_EDGE if fit['edge'] else 0) | (0 if fit['ok'] else C.FLAG_FIT_FAILED)
         nfree = opts['poly_degree'] + 1 + 1 + int(opts['fit_vsini'])
         dof = max(len(d.wave) - nfree, 1)
@@ -280,7 +303,7 @@ def measure_resolution(spectrum: Spectrum, regions: Sequence[Region], cfg: Any,
         r0 = C.resolution_of(spectrum, cfg, opts, estimate=False)
         r_grid = np.geomspace(0.5 * r0, 2. * r0, 20)
     r_grid = np.asarray(r_grid, float)
-    datas, _ = _prepare(spectrum, regions, opts)
+    datas, *_ = _prepare(spectrum, regions, opts)
     rv_grid = _rv_grid(spectrum, opts)
     wave_range = (min(d.wave[0] for d in datas), max(d.wave[-1] for d in datas))
     cand = C.candidates(cfg, opts)[0]

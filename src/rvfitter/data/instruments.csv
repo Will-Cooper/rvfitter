@@ -10,8 +10,9 @@
 #     Filled only where a paper quotes a typical or maximum accuracy (MagE, BOSS, SDSS, DESI, APOGEE, see wave_rms_source); the
 #     slit spectrographs without one (GTC OSIRIS, SpeX, ARCoIRIS, X-shooter VIS) stay empty, never guessed. Keys
 #     XSHOOTER_VIS, UVES_RED (INSTRUME_arm of ESO Phase 3 files) and BOSS, SDSS, APOGEE, DESI (fibre spectrographs without an
-#     INSTRUME card; identified in rvfitter.io._fibre_instrument) are derived names. UVES_RED: the UVES manual design accuracy. IGRINS has no row: McDonald and Gemini
-#     differ in slit and scale, and the plp, RRISA and paper text opened quote no wavelength accuracy.
+#     INSTRUME card; identified in rvfitter.io._fibre_instrument) are derived names. UVES_RED: the UVES manual design accuracy. IGRINS: a rule of thumb, not
+#     a published value (the plp, RRISA and paper text opened quote none): 0.04 of a resolution element, c/45000. Its slit and
+#     scale differ between its telescopes, so they stay empty.
 # Sources:
 #   gtc_osiris: GTC OSIRIS user manual (0.127 arcsec/pix unbinned, 0.254 arcsec/pix in the standard 2x2 mode);
 #     PypeIt 2.0.1 pypeit/spectrographs/gtc_osiris.py, GTCOSIRISSpectrograph detectors 1 and 2 (platescale 0.127).
@@ -56,3 +57,4 @@ BOSS,,,,5,,"SDSS DR17 spectro basics https://www.sdss4.org/dr17/spectro/spectro_
 SDSS,,,,2,,"Abazajian et al. 2009, ApJS 182, 543 (arXiv:0812.0649), Sect. 6.2: 'The spectroscopic wavelength calibration is done quite accurately in SDSS, with typical errors of 2 km s-1 or better' (original SDSS-I/II spectrographs; documentation value, an upper bound)",,,
 DESI,,,,3,,"Guy et al. 2023, AJ 165, 144 (arXiv:2209.14482): wavelength-calibration systematic error 'at maximum 3 km/s' (an upper bound)",,,
 APOGEE,,,,0.52,,"Nidever et al. 2015, AJ 150, 173 (arXiv:1501.03742): global rms of the line residuals 0.028 A; as a velocity at 16150 A, the median wavelength of an apVisit (0.028/16150 c)",,,
+IGRINS,,,,0.3,,"Rule of thumb, not published: 0.04 of a resolution element (c/R, R = 45000)",,,

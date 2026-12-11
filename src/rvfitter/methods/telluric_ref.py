@@ -120,7 +120,7 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     zp = telluric_zeropoint.measure(spectrum, tell or None, resolution=resolution, template=template,
                                     seg_width=opts['seg_width'], degree=opts['degree'], min_depth=opts['min_depth'],
                                     max_lag_kms=opts['max_lag_kms'],
-                                    star_rv_range=(opts['star_rv_min'], opts['star_rv_max']),
+                                    star_rv_range=(opts['star_rv_min'], opts['star_rv_max']), joint_star=True,
                                     teff=cfg.templates.teff_prior)
     if zp is None:
         raise ValueError('no usable telluric segment')
