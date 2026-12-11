@@ -166,18 +166,19 @@ def _half_max_extent(cg: np.ndarray, i: int) -> tuple[int, int, float]:
     return lo, hi, floor
 
 
-def fit_peak(v: np.ndarray, c: np.ndarray) -> dict:
+def fit_peak(v: np.ndarray, c: np.ndarray, near: tuple[float, float] | None = None) -> dict:
     """
     The CCF peak from a parabola through its top (±max(2 steps, 0.2 HWHM) of the maximum): 'rv', 'height'
     C(v̂), 'curvature' C''(v̂) [(km/s)⁻²], 'width' (Gaussian-equivalent σ from the half-maximum width), 'edge'
     (the peak within half a step of, or beyond, the end of the finite grid, or its half-maximum extent reaching
-    it: the peak is not bracketed inside the search range) and 'ok'
+    it: the peak is not bracketed inside the search range) and 'ok'; with `near`, the highest point in that range
     """
     good = np.isfinite(c)
     if good.sum() < 5:
         return dict(rv=np.nan, height=np.nan, curvature=np.nan, width=np.nan, edge=False, ok=False)
     vg, cg = v[good], c[good]
-    i = int(np.argmax(cg))
+    a, b = near or (vg[0], vg[-1])
+    i = int(np.argmax(np.where((vg >= a) & (vg <= b), cg, -np.inf)))
     lo, hi, _ = _half_max_extent(cg, i)
     step = float(vg[1] - vg[0])
     edge = lo == 0 or hi == len(cg) - 1
@@ -188,7 +189,7 @@ def fit_peak(v: np.ndarray, c: np.ndarray) -> dict:
     x0, height, curv = parabola_vertex(vg[sl] - vg[i], cg[sl]) if sl.stop - sl.start >= 3 else (0., 0., 0.)
     if curv >= 0:  # too few points, or not a peak
         return dict(rv=float(vg[i]), height=float(cg[i]), curvature=np.nan, width=width, edge=edge, ok=False)
-    edge |= C.at_bound(float(vg[i] + x0), float(vg[0]), float(vg[-1]), step)
+    edge |= C.at_bound(float(vg[i] + x0), float(max(a, vg[0])), float(min(b, vg[-1])), step)
     return dict(rv=float(vg[i] + x0), height=height, curvature=curv, width=float(width), edge=edge,
                 ok=bool(abs(x0) <= (k + 0.5) * step))
 
@@ -204,6 +205,13 @@ def _ccf_on_grid(win: _Window, tpl: C.Template, rv: np.ndarray) -> np.ndarray:
     return ccf_curve(win.d, win.w, _template_rows(win, tpl, rv))
 
 
+def _joint(wins: Sequence[_Window], ccfs: Sequence[np.ndarray], rv: np.ndarray, resolution: float, check: bool = True
+           ) -> tuple[float, float]:
+    """`C.joint_velocity` of the windows: χ² ∝ 1 − C², with an anticorrelation no match"""
+    return C.joint_velocity(METHOD, rv, [1. - np.clip(c, 0., 0.999) ** 2 for c in ccfs], [len(w.d) for w in wins],
+                            resolution, check)
+
+
 def _chi2_at(win: _Window, tpl: C.Template, v: float) -> tuple[float, float, np.ndarray]:
     """χ² of the best-scaled normalised template at v, the scale and the model"""
     t = _template_rows(win, tpl, np.array([v]))[0]
@@ -215,18 +223,17 @@ def _chi2_at(win: _Window, tpl: C.Template, v: float) -> tuple[float, float, np.
 
 
 def _score_candidate(cand: C.Candidate, preps: list[C.Prepared], resolution: float, wave_range, opts,
-                     coarse_step: float) -> float:
-    """Total χ² of one candidate template at its own CCF peak in every window"""
+                     coarse_step: float, joint: bool) -> float:
+    """Total χ² of one candidate template at its CCF peak in every window (`joint`: near the joint velocity)"""
     tpl = C.build_template(cand, resolution, wave_range, vsini=opts['vsini'], pad_kms=opts['pad_kms'])
     rv = np.arange(opts['rv_min'], opts['rv_max'] + 1e-9, coarse_step)
-    total = 0.
-    for prep in preps:
-        win = _window(replace(prep, mask=prep.mask.copy()), opts['highpass_kms'])
-        c = _ccf_on_grid(win, tpl, rv)
-        if not np.isfinite(c).any():
-            return np.inf
-        total += _chi2_at(win, tpl, float(rv[np.nanargmax(c)]))[0]
-    return total
+    wins = [_window(replace(p, mask=p.mask.copy()), opts['highpass_kms']) for p in preps]
+    ccfs = [_ccf_on_grid(w, tpl, rv) for w in wins]
+    lo, hi = _joint(wins, ccfs, rv, resolution, check=False) if joint else (rv[0], rv[-1])
+    sel = (rv >= lo) & (rv <= hi)
+    if not all(np.isfinite(c[sel]).any() for c in ccfs):
+        return np.inf
+    return sum(_chi2_at(w, tpl, float(rv[sel][np.nanargmax(c[sel])]))[0] for w, c in zip(wins, ccfs, strict=True))
 
 
 def _flatten_fit(prep: C.Prepared, tpl: C.Template, v: float, degree: int) -> np.ndarray | None:
@@ -291,7 +298,9 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     windows, masks = C.split_regions(regions)
     if not windows:
         raise ValueError('no CCF windows among the regions')
+    n_spans = len(windows)
     windows = C.segment(windows, resolution, opts['segment_res'])
+    cut = len(windows) > n_spans
     if opts['highpass_kms'] is None:
         opts['highpass_kms'] = 25. * C_KMS / resolution
     preps, kept = [], []
@@ -311,21 +320,24 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
         kept.append(win)
     if not preps:
         raise ValueError('no CCF window has 10 usable pixels')
+    # segments of one spectrum: first the velocity they share
+    joint = cut and C.joint_applies(len(preps), opts['rv_min'], opts['rv_max'], resolution)
     dv = min(p.dv for p in preps)
     step = opts['rv_step'] or min(dv / 5., 5.)
     wave_range = (min(p.wave[0] for p in preps), max(p.wave[-1] for p in preps))
     score = partial(_score_candidate, preps=preps, resolution=resolution, wave_range=wave_range, opts=opts,
-                    coarse_step=max(step, dv / 2.))
+                    coarse_step=max(step, dv / 2.), joint=joint)
     tpl, flag_grid, tdiag = C.choose_template(METHOD, cands, score, cfg, opts, resolution,
                                               wave_range, sum(p.n for p in preps), executor, vsini=opts['vsini'])
     rv = np.arange(opts['rv_min'], opts['rv_max'] + 1e-9, step)
     n_chunks = opts['n_chunks']
     seeds = C.child_seeds(rng, len(preps) * n_chunks)
     measurements = []
-    for k, (prep, window) in enumerate(zip(preps, kept, strict=True)):
-        win = _window(replace(prep, mask=prep.mask.copy()), opts['highpass_kms'])
-        c = _ccf_on_grid(win, tpl, rv)
-        peak = fit_peak(rv, c)
+    wins = [_window(replace(p, mask=p.mask.copy()), opts['highpass_kms']) for p in preps]
+    ccfs = [_ccf_on_grid(w, tpl, rv) for w in wins]
+    near = _joint(wins, ccfs, rv, resolution) if joint else None
+    for k, (prep, window, win, c) in enumerate(zip(preps, kept, wins, ccfs, strict=True)):
+        peak = fit_peak(rv, c, near)
         coef = None
         flatten = opts['flatten_degree'] if win.mode == 'highpass' else -1  # a linear continuum already does it
         if peak['ok'] and flatten >= 0:  # remove the relative continuum slope, then redo the CCF
@@ -334,7 +346,7 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
                 prep = _flatten(prep, coef)
                 win = _window(prep, opts['highpass_kms'])
                 c = _ccf_on_grid(win, tpl, rv)
-                peak = fit_peak(rv, c)
+                peak = fit_peak(rv, c, near)
         flag = flag_grid | (C.FLAG_EDGE if peak['edge'] else 0) | (0 if peak['ok'] else C.FLAG_FIT_FAILED)
         chi2, scale, model = _chi2_at(win, tpl, peak['rv']) if peak['ok'] else (np.nan, np.nan, None)
         dof = max(win.prep.n - 2, 1)

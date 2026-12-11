@@ -166,3 +166,45 @@ def test_covered_regions_skips_species_a_grid_lacks():
     # the grids SD compares like with like: every grid on the windows they all model
     assert C.shared_regions([rb, na], ['bt-settl-cifist', 'sonora-diamondback']) == [na]
     assert C.shared_regions([rb, na], ['bt-settl-cifist']) == [rb, na]
+
+
+@pytest.mark.parametrize('method', ['ccf', 'template_fit'])
+def test_segments_share_one_velocity(method):
+    # UVES: each ~35 A segment alone often took a chance match anywhere in the search range, and the combination of
+    # right and chance velocities had errors of tens of km/s
+    from rvfitter.methods import REGISTRY
+    spec, truth = synth.make_spectrum(rv=30., resolution=20000., snr=2., wave_range=(8000., 8600.),
+                                      rng=np.random.default_rng(1))
+    opts = {'template': truth['template'], 'rv_min': -300., 'rv_max': 300., 'segment_res': 60.}
+    cfg = injection.cfg_of({'methods': {'options': {method: opts | ({'n_mc': 20} if method == 'ccf' else {})}}})
+    res = REGISTRY[method](spec, injection.full_region(spec), cfg, rng=np.random.default_rng(0))
+    assert len(res.measurements) > 15 and res.n_regions > 0.7 * len(res.measurements)
+    assert abs(res.rv - 30.) < 3 * res.rv_err and res.rv_err < 3.
+
+
+@pytest.mark.parametrize('method', ['ccf', 'template_fit'])
+def test_segments_without_a_common_velocity_are_refused(method):
+    # confined to a chance velocity the segments would agree on it, with a small error
+    from dataclasses import replace
+
+    from rvfitter.methods import REGISTRY
+    spec, truth = synth.make_spectrum(resolution=20000., snr=2., wave_range=(8000., 8600.),
+                                      rng=np.random.default_rng(1))
+    spec = replace(spec, flux=1. + np.random.default_rng(2).normal(0., 0.5, len(spec.wave)))
+    opts = {'template': truth['template'], 'rv_min': -300., 'rv_max': 300., 'segment_res': 60.}
+    cfg = injection.cfg_of({'methods': {'options': {method: opts}}})
+    with pytest.raises(ValueError, match='no velocity stands out'):
+        REGISTRY[method](spec, injection.full_region(spec), cfg, rng=np.random.default_rng(0))
+
+
+def test_joint_velocity():
+    rv = np.arange(-500., 501., 1.)
+    rng = np.random.default_rng(0)
+    segs = [100. + rng.normal(0., 1., len(rv)) - 20. * np.exp(-0.5 * ((rv - 40.) / 6.) ** 2) for _ in range(6)]
+    segs[0][rng.integers(len(rv))] = 50.  # a chance match, deeper than the star
+    segs[1][:100] = np.inf  # the template does not cover this part
+    segs.append(np.zeros(len(rv)))  # no flux
+    lo, hi = C.joint_velocity('x', rv, segs, [100] * len(segs), 30000.)
+    assert abs(0.5 * (lo + hi) - 40.) < 5. and abs(hi - lo - 6 * 299792.458 / 30000.) < 1e-6
+    assert C.joint_applies(6, -500., 500., 30000.)
+    assert not C.joint_applies(6, -500., 500., 6000.) and not C.joint_applies(1, -500., 500., 30000.)

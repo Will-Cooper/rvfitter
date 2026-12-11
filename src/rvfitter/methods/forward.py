@@ -239,7 +239,7 @@ def fit_epochs(spectra: Sequence[Spectrum], regions: Sequence[Sequence[Region]],
 
     windows: dict[str, list[tuple[int, Region, Any]]] = {}
     for e, (spec, regs) in enumerate(zip(spectra, regions, strict=True)):
-        datas, kept = template_fit._prepare(spec, regs, opts, resolution)
+        datas, kept, _ = template_fit._prepare(spec, regs, opts, resolution)
         for d, win in zip(datas, kept, strict=True):
             windows.setdefault(win.name, []).append((e, win, d))
     if not windows:

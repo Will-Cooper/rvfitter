@@ -236,9 +236,9 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     wave_range = (min(d.wave[0] for d in datas), max(d.wave[-1] for d in datas))
 
     tf_opts = template_fit.DEFAULTS | {k: opts[k] for k in ('pad_kms', 'teff_window')}
-    tf_datas, _ = template_fit._prepare(spectrum, regions, tf_opts, resolution)
+    tf_datas, _, joint = template_fit._prepare(spectrum, regions, tf_opts, resolution)
     score = partial(template_fit._score_candidate, datas=tf_datas, resolution=resolution, wave_range=wave_range,
-                    opts=tf_opts, rv_grid=template_fit._rv_grid(spectrum, tf_opts))
+                    opts=tf_opts, rv_grid=template_fit._rv_grid(spectrum, tf_opts), joint=joint)
     tpl_mask, flag_grid, tdiag = C.choose_template(METHOD, cands, score, cfg, opts,
                                                    opts['mask_resolution'], wave_range,
                                                    sum(d.n for d in datas), executor)

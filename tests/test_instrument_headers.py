@@ -94,13 +94,13 @@ def test_weak_sdss_evidence_is_unknown(drop):
     assert io._slit_meta({k: v for k, v in LEGACY.items() if k != drop})['instrument_names'] == ()
 
 
-@pytest.mark.parametrize('key', ['XSHOOTER_VIS', 'UVES_RED', 'MagE', 'BOSS', 'SDSS', 'DESI', 'APOGEE'])
+@pytest.mark.parametrize('key', ['XSHOOTER_VIS', 'UVES_RED', 'MagE', 'BOSS', 'SDSS', 'DESI', 'APOGEE', 'IGRINS'])
 def test_new_rows_load(key):
     assert slit.instrument(None, key).key == key
 
 
 def test_sourced_values():
-    for key in ('UVES_RED', 'MagE', 'BOSS', 'SDSS', 'DESI', 'APOGEE'):
+    for key in ('UVES_RED', 'MagE', 'BOSS', 'SDSS', 'DESI', 'APOGEE', 'IGRINS'):
         row = slit.instrument(None, key)
         assert row.wave_rms_kms > 0 and row.wave_rms_source
     for key in ('XSHOOTER_VIS', 'UVES_RED', 'MagE'):

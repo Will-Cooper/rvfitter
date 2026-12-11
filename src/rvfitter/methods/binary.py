@@ -95,13 +95,13 @@ def test(spectrum: Spectrum, regions: Sequence[Region], cfg: Any) -> dict:
     C.check_resolution('binary', resolution)
     cands = C.candidates(cfg, opts)
     regions, cands = C.covered_regions('binary', regions, cands)
-    datas, _ = TF._prepare(spectrum, regions, opts, resolution)
+    datas, _, joint = TF._prepare(spectrum, regions, opts, resolution)
     if not datas:
         raise ValueError(f'binary test: no template-fit window has {opts["poly_degree"] + 10} usable pixels')
     rv_grid = TF._rv_grid(spectrum, opts)
     wave_range = (min(d.wave[0] for d in datas), max(d.wave[-1] for d in datas))
     score = partial(TF._score_candidate, datas=datas, resolution=resolution, wave_range=wave_range, opts=opts,
-                    rv_grid=rv_grid)
+                    rv_grid=rv_grid, joint=joint)
     tpl, _, _ = C.choose_template('binary', cands, score, cfg, opts, resolution, wave_range,
                                   sum(len(d.wave) for d in datas), None)
     wins = [_Window(d, tpl, opts['poly_degree']) for d in datas]
