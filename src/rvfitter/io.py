@@ -462,6 +462,36 @@ def _fibre_instrument(header: Mapping[str, Any]) -> str | None:
     return None
 
 
+#: IGRINS TELESCOP values (as in RRISA headers) → the telescope of its ``data/instruments.csv`` row
+_IGRINS_SITES = {'Harlen J. Smith': 'HJST', '2.7-m Harlen J. Smith': 'HJST', 'Discovery Channel': 'LDT',
+                 'Lowell Discovery Telescope': 'LDT', 'Gemini South': 'GS'}
+
+
+def _igrins_profile_fwhm(path: Path) -> float | None:
+    """
+    The star's FWHM along the slit, as a fraction of its length, from the IGRINS plp's ``<frame>.slit_profile.json``
+    next to ``<frame>.spec_a0v.fits`` (the A beam: the positive peak; half-maximum points interpolated); None without
+    the file or a bracketed peak
+    """
+    import json
+    prof = path.with_name(path.name.replace('.spec_a0v.fits', '.slit_profile.json'))
+    if prof == path or not prof.exists():
+        return None
+    d = json.loads(prof.read_text())
+    x, y = np.asarray(d['profile_x'], float), np.asarray(d['profile_y'], float)
+    i = int(np.argmax(y))
+    half = 0.5 * y[i]
+    lo, hi = i, i
+    while lo > 0 and y[lo - 1] > half:
+        lo -= 1
+    while hi < len(y) - 1 and y[hi + 1] > half:
+        hi += 1
+    if lo == 0 or hi == len(y) - 1 or not half > 0:
+        return None
+    return float(np.interp(half, [y[hi + 1], y[hi]], [x[hi + 1], x[hi]])
+                 - np.interp(half, [y[lo - 1], y[lo]], [x[lo - 1], x[lo]]))
+
+
 def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
     """
     Slit width, binning, pixel scale, instrument and trace FWHM, for the slit-centring prior
@@ -476,7 +506,8 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
       '<TELESCOP>_<INSTRUME>_<GRATING>' when all three exist (the per-mode rows of ``data/instruments.csv``);
       '<INSTRUME>_<arm>' for ESO products (UVES: ``ESO INS PATH``; X-shooter: ``DISPELEM``:
       'UVES_RED', 'XSHOOTER_VIS'); and
-      `_fibre_instrument`'s 'BOSS', 'SDSS', 'APOGEE' or 'DESI'.
+      `_fibre_instrument`'s 'BOSS', 'SDSS', 'APOGEE' or 'DESI'; IGRINS gets 'IGRINS_<telescope>' first
+      (`_IGRINS_SITES`).
     - ``slit_width_arcsec`` also comes from `_instrument_slit_width` (X-shooter, UVES, MagE).
     - ``binning_spec``/``binning_spat`` also from ``ESO DET WIN1 BINX``/``BINY`` when equal.
     - ``trace_fwhm_pix``: PypeIt's object FWHM along the slit [binned pixels].
@@ -498,6 +529,9 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
         out['instrument_names'] += (f"{str(header['INSTRUME']).strip()}_{str(arm).strip()}",)
     if all(header.get(k) for k in ('TELESCOP', 'INSTRUME', 'GRATING')):  # a mode row, e.g. 'JWST_NIRSPEC_G395H'
         out['instrument_names'] += ('_'.join(str(header[k]).strip() for k in ('TELESCOP', 'INSTRUME', 'GRATING')),)
+    igrins = _IGRINS_SITES.get(str(header.get('TELESCOP', '')).strip()) if out['instrument'] == 'IGRINS' else None
+    if igrins:  # a fixed slit per telescope: its row goes first
+        out['instrument_names'] = (f'IGRINS_{igrins}', *out['instrument_names'])
     pyp =header.get('PYP_SPEC')
     out['pypeit_spec'] = None if pyp is None else str(pyp).strip()
     width, key = None, None
@@ -1922,6 +1956,9 @@ def read_spectrum(path: str | Path, *, medium: str = 'auto', medium_method: str 
     if raw.reader == 'echelle' and str(raw.header.get('RVF_EXTNAME', '')).upper() == 'SPEC_DIVIDE_A0V':
         # IGRINS RRISA plp products: SPEC_DIVIDE_A0V is the target divided by the A0V standard, i.e. telluric-corrected
         meta['telluric_corrected'] = True
+        fwhm = _igrins_profile_fwhm(path)
+        if fwhm is not None:
+            meta['trace_fwhm_slit_fraction'] = fwhm
     if raw.reader in ('pypeit_spec1d', 'pypeit_coadd'):
         _attach_arc_range(meta, path, raw.header.get('RVF_EXTNAME'))
     log.debug('%s: %d pixels, %.1f-%.1f Å (vacuum), medium_in=%s (%s)', path.name, len(wave), wave[0], wave[-1],

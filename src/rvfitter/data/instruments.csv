@@ -12,7 +12,10 @@
 #     XSHOOTER_VIS, UVES_RED (INSTRUME_arm of ESO Phase 3 files) and BOSS, SDSS, APOGEE, DESI (fibre spectrographs without an
 #     INSTRUME card; identified in rvfitter.io._fibre_instrument) are derived names. UVES_RED: the UVES manual design accuracy. IGRINS: a rule of thumb, not
 #     a published value (the plp, RRISA and paper text opened quote none): 0.04 of a resolution element, c/45000. Its slit and
-#     scale differ between its telescopes, so they stay empty.
+#     scale differ between its telescopes: IGRINS_HJST, IGRINS_LDT and IGRINS_GS (from TELESCOP, rvfitter.io._slit_meta) hold
+#     each telescope's fixed slit and the dispersion-direction scale derived from it (no spatial scale: the seeing comes from
+#     the plp's slit_profile.json as a fraction of the slit length).
+#   slit_width_arcsec, slit_length_arcsec: a fixed slit (IGRINS), used when the header gives no width.
 # Sources:
 #   gtc_osiris: GTC OSIRIS user manual (0.127 arcsec/pix unbinned, 0.254 arcsec/pix in the standard 2x2 mode);
 #     PypeIt 2.0.1 pypeit/spectrographs/gtc_osiris.py, GTCOSIRISSpectrograph detectors 1 and 2 (platescale 0.127).
@@ -37,24 +40,27 @@
 #   JWST_NIRSPEC_<GRATING> (key from TELESCOP_INSTRUME_GRATING, JWST pipeline products): Jakobsen et al. 2022, A&A 661,
 #     A80, abstract (PRISM R=30-330; the M gratings R=500-1340; the H gratings R=1320-3600). No pixel scale: the slit
 #     prior does not apply to IFU cubes and is not sourced for the MSA.
-key,pixscale_spat_arcsec,pixscale_disp_arcsec,default_binning,wave_rms_kms,pixscale_source,wave_rms_source,resolution_min,resolution_max,resolution_source
-gtc_osiris,0.127,,,,"GTC OSIRIS user manual; PypeIt 2.0.1 gtc_osiris.py (GTCOSIRISSpectrograph platescale)",,348,2555,"GTC OSIRIS instrument page (grism/VPH table, 0.6 arcsec slit)"
-gtc_osiris_plus,0.125,,,,"PypeIt 2.0.1 gtc_osiris.py (GTCOSIRISPlusSpectrograph platescale)",,348,2555,"GTC OSIRIS instrument page (grism/VPH table, 0.6 arcsec slit)"
-OSIRIS,0.127,,,,"GTC OSIRIS user manual (original E2V detectors); PypeIt 2.0.1 gtc_osiris.py",,348,2555,"GTC OSIRIS instrument page (grism/VPH table, 0.6 arcsec slit)"
-uSpeX,0.10,,1,,"IRTF SpeX page (0.10 arcsec Hawaii-2RG pixel since the 2014 upgrade); Rayner et al. 2003; Cushing et al. 2004 header SLTW_ARC/SLTW_PIX",,200,2500,"IRTF SpeX page (0.3 arcsec slit: prism R~200, SXD R~2000, LXD R~2500)"
-ARCoIRIS,0.417,,1,,"CTIO/NOIRLab ARCoIRIS (TripleSpec4) page (R~3500, fixed slit)",,3500,3500,"CTIO/NOIRLab ARCoIRIS (TripleSpec4) page (R~3500, fixed slit)"
-JWST_NIRSPEC_PRISM,,,,,,,30,330,"Jakobsen et al. 2022, A&A 661, A80 (abstract)"
-JWST_NIRSPEC_G140M,,,,,,,500,1340,"Jakobsen et al. 2022, A&A 661, A80 (abstract)"
-JWST_NIRSPEC_G235M,,,,,,,500,1340,"Jakobsen et al. 2022, A&A 661, A80 (abstract)"
-JWST_NIRSPEC_G395M,,,,,,,500,1340,"Jakobsen et al. 2022, A&A 661, A80 (abstract)"
-JWST_NIRSPEC_G140H,,,,,,,1320,3600,"Jakobsen et al. 2022, A&A 661, A80 (abstract)"
-JWST_NIRSPEC_G235H,,,,,,,1320,3600,"Jakobsen et al. 2022, A&A 661, A80 (abstract)"
-JWST_NIRSPEC_G395H,,,,,,,1320,3600,"Jakobsen et al. 2022, A&A 661, A80 (abstract)"
-XSHOOTER_VIS,0.158,,,,"ESO X-shooter instrument page https://www.eso.org/sci/facilities/paranal/instruments/xshooter/inst.html (VIS 0.158 arcsec/pix); key = INSTRUME_DISPELEM of ESO Phase 3 products",,,,
-UVES_RED,0.16,,,0.05,"ESO UVES instrument page https://www.eso.org/sci/facilities/paranal/instruments/uves/inst/ (red arm 15 micron pixels, 0.16 arcsec/pix); key = INSTRUME_'ESO INS PATH'","UVES User Manual ESO-514367, Doc. Version 3 (P117/P118, 2026-06-03), Sect. 1: 'accurate calibration of the wavelength scale down to an accuracy of at least 50 m/s' (documentation value, approximate: a design goal, not a measured RMS)",,,
-MagE,0.30,,,3.14,"Marshall et al. 2008, SPIE 7014 (arXiv:0807.3774): plate scale 0.3 arcsec per pixel","Marshall et al. 2008: 'Typical wavelength solutions give an RMS of 0.06 A for 500 arc lines'; as a velocity at 5725 A, the median wavelength of the validation spectra (0.06/5725 c)",,,
-BOSS,,,,5,,"SDSS DR17 spectro basics https://www.sdss4.org/dr17/spectro/spectro_basics/: wavelength calibration '< 5 km/s' (one value for the SDSS and BOSS spectrographs; an upper bound)",,,
-SDSS,,,,2,,"Abazajian et al. 2009, ApJS 182, 543 (arXiv:0812.0649), Sect. 6.2: 'The spectroscopic wavelength calibration is done quite accurately in SDSS, with typical errors of 2 km s-1 or better' (original SDSS-I/II spectrographs; documentation value, an upper bound)",,,
-DESI,,,,3,,"Guy et al. 2023, AJ 165, 144 (arXiv:2209.14482): wavelength-calibration systematic error 'at maximum 3 km/s' (an upper bound)",,,
-APOGEE,,,,0.52,,"Nidever et al. 2015, AJ 150, 173 (arXiv:1501.03742): global rms of the line residuals 0.028 A; as a velocity at 16150 A, the median wavelength of an apVisit (0.028/16150 c)",,,
-IGRINS,,,,0.3,,"Rule of thumb, not published: 0.04 of a resolution element (c/R, R = 45000)",,,
+key,pixscale_spat_arcsec,pixscale_disp_arcsec,default_binning,wave_rms_kms,pixscale_source,wave_rms_source,resolution_min,resolution_max,resolution_source,slit_width_arcsec,slit_length_arcsec
+gtc_osiris,0.127,,,,"GTC OSIRIS user manual; PypeIt 2.0.1 gtc_osiris.py (GTCOSIRISSpectrograph platescale)",,348,2555,"GTC OSIRIS instrument page (grism/VPH table, 0.6 arcsec slit)",,
+gtc_osiris_plus,0.125,,,,"PypeIt 2.0.1 gtc_osiris.py (GTCOSIRISPlusSpectrograph platescale)",,348,2555,"GTC OSIRIS instrument page (grism/VPH table, 0.6 arcsec slit)",,
+OSIRIS,0.127,,,,"GTC OSIRIS user manual (original E2V detectors); PypeIt 2.0.1 gtc_osiris.py",,348,2555,"GTC OSIRIS instrument page (grism/VPH table, 0.6 arcsec slit)",,
+uSpeX,0.10,,1,,"IRTF SpeX page (0.10 arcsec Hawaii-2RG pixel since the 2014 upgrade); Rayner et al. 2003; Cushing et al. 2004 header SLTW_ARC/SLTW_PIX",,200,2500,"IRTF SpeX page (0.3 arcsec slit: prism R~200, SXD R~2000, LXD R~2500)",,
+ARCoIRIS,0.417,,1,,"CTIO/NOIRLab ARCoIRIS (TripleSpec4) page (R~3500, fixed slit)",,3500,3500,"CTIO/NOIRLab ARCoIRIS (TripleSpec4) page (R~3500, fixed slit)",,
+JWST_NIRSPEC_PRISM,,,,,,,30,330,"Jakobsen et al. 2022, A&A 661, A80 (abstract)",,
+JWST_NIRSPEC_G140M,,,,,,,500,1340,"Jakobsen et al. 2022, A&A 661, A80 (abstract)",,
+JWST_NIRSPEC_G235M,,,,,,,500,1340,"Jakobsen et al. 2022, A&A 661, A80 (abstract)",,
+JWST_NIRSPEC_G395M,,,,,,,500,1340,"Jakobsen et al. 2022, A&A 661, A80 (abstract)",,
+JWST_NIRSPEC_G140H,,,,,,,1320,3600,"Jakobsen et al. 2022, A&A 661, A80 (abstract)",,
+JWST_NIRSPEC_G235H,,,,,,,1320,3600,"Jakobsen et al. 2022, A&A 661, A80 (abstract)",,
+JWST_NIRSPEC_G395H,,,,,,,1320,3600,"Jakobsen et al. 2022, A&A 661, A80 (abstract)",,
+XSHOOTER_VIS,0.158,,,,"ESO X-shooter instrument page https://www.eso.org/sci/facilities/paranal/instruments/xshooter/inst.html (VIS 0.158 arcsec/pix); key = INSTRUME_DISPELEM of ESO Phase 3 products",,,,,,
+UVES_RED,0.16,,,0.05,"ESO UVES instrument page https://www.eso.org/sci/facilities/paranal/instruments/uves/inst/ (red arm 15 micron pixels, 0.16 arcsec/pix); key = INSTRUME_'ESO INS PATH'","UVES User Manual ESO-514367, Doc. Version 3 (P117/P118, 2026-06-03), Sect. 1: 'accurate calibration of the wavelength scale down to an accuracy of at least 50 m/s' (documentation value, approximate: a design goal, not a measured RMS)",,,,,
+MagE,0.30,,,3.14,"Marshall et al. 2008, SPIE 7014 (arXiv:0807.3774): plate scale 0.3 arcsec per pixel","Marshall et al. 2008: 'Typical wavelength solutions give an RMS of 0.06 A for 500 arc lines'; as a velocity at 5725 A, the median wavelength of the validation spectra (0.06/5725 c)",,,,,
+BOSS,,,,5,,"SDSS DR17 spectro basics https://www.sdss4.org/dr17/spectro/spectro_basics/: wavelength calibration '< 5 km/s' (one value for the SDSS and BOSS spectrographs; an upper bound)",,,,,
+SDSS,,,,2,,"Abazajian et al. 2009, ApJS 182, 543 (arXiv:0812.0649), Sect. 6.2: 'The spectroscopic wavelength calibration is done quite accurately in SDSS, with typical errors of 2 km s-1 or better' (original SDSS-I/II spectrographs; documentation value, an upper bound)",,,,,
+DESI,,,,3,,"Guy et al. 2023, AJ 165, 144 (arXiv:2209.14482): wavelength-calibration systematic error 'at maximum 3 km/s' (an upper bound)",,,,,
+APOGEE,,,,0.52,,"Nidever et al. 2015, AJ 150, 173 (arXiv:1501.03742): global rms of the line residuals 0.028 A; as a velocity at 16150 A, the median wavelength of an apVisit (0.028/16150 c)",,,,,
+IGRINS,,,,0.3,,"Rule of thumb, not published: 0.04 of a resolution element (c/R, R = 45000)",,,,,
+IGRINS_HJST,,0.303,1,0.3,"Derived: the slit is one resolution element (c/45000 = 6.66 km/s), 3.30 pixels at the 2.02 km/s per pixel of the RRISA wavelength grid, so 1.0/3.30 arcsec per pixel along the dispersion; slit width from RRISA, arXiv:2503.05867","Rule of thumb, not published: 0.04 of a resolution element (c/R, R = 45000)",,,"Slit: RRISA, arXiv:2503.05867: '1.′′0 x 14.′′8 on HJST, 0.′′63 x 9.′′3 at LDT, and 0.′′32 x 4.′′9 at Gemini South'",1.0,14.8
+IGRINS_LDT,,0.191,1,0.3,"Derived: the slit is one resolution element (c/45000 = 6.66 km/s), 3.30 pixels at the 2.02 km/s per pixel of the RRISA wavelength grid, so 0.63/3.30 arcsec per pixel along the dispersion; slit width from RRISA, arXiv:2503.05867","Rule of thumb, not published: 0.04 of a resolution element (c/R, R = 45000)",,,"Slit: RRISA, arXiv:2503.05867: '1.′′0 x 14.′′8 on HJST, 0.′′63 x 9.′′3 at LDT, and 0.′′32 x 4.′′9 at Gemini South'",0.63,9.3
+IGRINS_GS,,0.097,1,0.3,"Derived: the slit is one resolution element (c/45000 = 6.66 km/s), 3.30 pixels at the 2.02 km/s per pixel of the RRISA wavelength grid, so 0.32/3.30 arcsec per pixel along the dispersion; slit width from RRISA, arXiv:2503.05867","Rule of thumb, not published: 0.04 of a resolution element (c/R, R = 45000)",,,"Slit: RRISA, arXiv:2503.05867: '1.′′0 x 14.′′8 on HJST, 0.′′63 x 9.′′3 at LDT, and 0.′′32 x 4.′′9 at Gemini South'",0.32,4.9
