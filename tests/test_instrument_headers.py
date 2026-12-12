@@ -1,4 +1,5 @@
 """Slit width, arm, fibre and arc-RMS cards of the validation instruments (X-shooter, UVES, MagE, BOSS, DESI, APOGEE)"""
+import numpy as np
 import pytest
 
 from rvfitter import io
@@ -107,3 +108,19 @@ def test_sourced_values():
         row = slit.instrument(None, key)
         assert row.pixscale_spat > 0 and row.pixscale_source
     assert slit.instrument(None, 'XSHOOTER_VIS').wave_rms_kms is None  # the file's LAMRMS is used
+
+
+@pytest.mark.parametrize('telescope, key, width', [('Gemini South', 'IGRINS_GS', 0.32),
+                                                    ('Discovery Channel', 'IGRINS_LDT', 0.63),
+                                                    ('2.7-m Harlen J. Smith', 'IGRINS_HJST', 1.0)])
+def test_igrins_slit_by_telescope(telescope, key, width):
+    from rvfitter.types import Spectrum
+    m = io._slit_meta({'INSTRUME': 'IGRINS', 'TELESCOP': telescope})
+    assert m['instrument_names'][0] == key
+    wave = np.linspace(16000., 16100., 200)
+    spec = Spectrum(wave, np.ones(200), np.ones(200), 45000., dict(m, trace_fwhm_slit_fraction=0.13), 'x')
+    inp = slit.inputs([spec])
+    row = slit.instrument(None, key)
+    assert inp.width_arcsec == width and inp.fwhm_arcsec == pytest.approx(0.13 * row.slit_length_arcsec)
+    assert inp.scale_spec == row.pixscale_disp and np.isfinite(slit.prior_kms(inp, wave))
+    assert io._slit_meta({'INSTRUME': 'IGRINS', 'TELESCOP': 'elsewhere'})['instrument_names'] == ('IGRINS',)

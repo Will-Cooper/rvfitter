@@ -62,6 +62,8 @@ class Instrument(NamedTuple):
     resolution_min: float | None = None  # documented R range over the instrument's modes
     resolution_max: float | None = None
     resolution_source: str = ''
+    slit_width_arcsec: float | None = None  # a fixed slit, used when the header gives no width
+    slit_length_arcsec: float | None = None
 
 
 @functools.lru_cache(maxsize=1)
@@ -83,7 +85,7 @@ def _table() -> dict[str, Instrument]:
             out[r['key'].strip().lower()] = Instrument(
                 r['key'].strip(), spat, num(r['pixscale_disp_arcsec']) or spat, num(r['default_binning'], int),
                 num(r['wave_rms_kms']), r['pixscale_source'].strip(), r['wave_rms_source'].strip(), rmin, rmax,
-                r['resolution_source'].strip())
+                r['resolution_source'].strip(), num(r['slit_width_arcsec']), num(r['slit_length_arcsec']))
         return out
 
 def instrument(pypeit_spec: str | None, *names: str | None) -> Instrument | None:
@@ -144,7 +146,7 @@ def _scales(meta: dict) -> tuple[float | None, float | None, str]:
     if hdr is not None and np.isfinite(hdr) and hdr > 0:
         return float(hdr), float(hdr), 'header PIXSCALE/PLATESCL/SECPIX (binned)'
     row = instrument(meta.get('pypeit_spec'), *(meta.get('instrument_names') or (meta.get('instrument'),)))
-    if row is None or row.pixscale_spat is None:
+    if row is None or row.pixscale_disp is None:
         return None, None, ''
     source = f'data/instruments.csv[{row.key}]: {row.pixscale_source}'
     bspat, bspec = meta.get('binning_spat'), meta.get('binning_spec')
@@ -152,7 +154,7 @@ def _scales(meta: dict) -> tuple[float | None, float | None, str]:
         bspat = bspec = row.default_binning
     if bspat is None or bspec is None:
         return None, None, f'{source}; binning unknown'
-    return (row.pixscale_spat * bspat, row.pixscale_disp * bspec,
+    return (row.pixscale_spat * bspat if row.pixscale_spat is not None else None, row.pixscale_disp * bspec,
             f'{source} × BINNING {bspec},{bspat} (spectral,spatial)')
 
 def inputs(spectra: Sequence[Any], headers: Sequence[dict] = ()) -> SlitInputs:
@@ -176,6 +178,15 @@ def inputs(spectra: Sequence[Any], headers: Sequence[dict] = ()) -> SlitInputs:
             sp, ss, why = _scales(meta)
             if ss is not None:
                 out.scale_spat, out.scale_spec, out.scale_source = sp, ss, why
+        row = instrument(meta.get('pypeit_spec'), *(meta.get('instrument_names') or (meta.get('instrument'),)))
+        if out.width_arcsec is None and row is not None and row.slit_width_arcsec:
+            out.width_arcsec, out.width_source = row.slit_width_arcsec, f'data/instruments.csv[{row.key}] (fixed slit)'
+            first_with_width = s
+        length = row.slit_length_arcsec if row is not None else None
+        if out.fwhm_arcsec is None and meta.get('trace_fwhm_slit_fraction') and length:
+            out.fwhm_arcsec = float(meta['trace_fwhm_slit_fraction']) * length
+            out.fwhm_source = (f"profile FWHM {float(meta['trace_fwhm_slit_fraction']):.3f} of the "
+                               f"{row.slit_length_arcsec} arcsec slit (data/instruments.csv[{row.key}]) of {src}")
         if out.fwhm_arcsec is None and meta.get('trace_fwhm_pix'):
             sp, _, _ = _scales(meta)
             if sp is not None:

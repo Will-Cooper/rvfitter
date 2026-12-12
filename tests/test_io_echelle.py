@@ -248,3 +248,17 @@ def test_eso_phase3_prefers_flux_calibrated(tmp_path):
     spec = io.read_spectrum(path, medium='vacuum')
     np.testing.assert_allclose(spec.flux, F)
     np.testing.assert_allclose(spec.sigma, 0.005)
+
+
+def test_igrins_slit_profile_gives_the_seeing(tmp_path):
+    import json
+    path = _igrins(tmp_path / 'SDCK_20180422_0134.spec_a0v.fits')
+    with fits.open(path, mode='update') as h:
+        h[0].header.update(INSTRUME='IGRINS', TELESCOP='Gemini South')
+    x = (np.arange(40) + 0.5) / 40
+    y = np.exp(-0.5 * ((x - 0.25) / 0.05) ** 2) - np.exp(-0.5 * ((x - 0.75) / 0.05) ** 2)  # A positive, B negative
+    (tmp_path / 'SDCK_20180422_0134.slit_profile.json').write_text(json.dumps(
+        {'ab_mode': True, 'profile_x': list(x), 'profile_y': list(y)}))
+    meta = io.read_spectrum(path, medium='vacuum').meta
+    assert meta['instrument_names'][0] == 'IGRINS_GS'
+    assert meta['trace_fwhm_slit_fraction'] == pytest.approx(0.05 * np.sqrt(8 * np.log(2)), rel=0.03)
