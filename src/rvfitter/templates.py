@@ -1079,8 +1079,8 @@ def cli_main(argv: Sequence[str] | None = None) -> int:
     import argparse
     parser = argparse.ArgumentParser(prog='rvfitter templates', description='Manage template grids.')
     sub = parser.add_subparsers(dest='action', required=True)
-    d = sub.add_parser('download', help='download a grid (SVO, Zenodo or the Hamburg repository), or convert its original files '
-                                        '(--from)')
+    d = sub.add_parser('download', help='download a grid (SVO, Zenodo or the Hamburg repository), or convert its '
+                                        'original files (--from)')
     d.add_argument('--grid', default='bt-settl-cifist', choices=sorted(KNOWN_GRIDS))
     d.add_argument('--teff', nargs=2, type=float, default=(1200., 3000.), metavar=('MIN', 'MAX'), help='K')
     d.add_argument('--logg', nargs=2, type=float, default=(4.5, 5.5), metavar=('MIN', 'MAX'))
