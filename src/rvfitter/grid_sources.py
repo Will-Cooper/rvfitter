@@ -1,5 +1,6 @@
 """
-Upstream sources of template grids other than SVO: the Zenodo records of the model papers.
+Upstream sources of template grids other than SVO: the Zenodo records of the model papers, and the Hamburg research
+data repository (FDR) for PHOENIX NewEra (`download_newera`).
 
 Each supported grid maps to its Zenodo record(s) (verified live, see `ZENODO_GRIDS`), a rule choosing the record
 files that cover the requested parameters, a file-name parser and a reader for the native format. Downloads:
@@ -24,7 +25,12 @@ names are checked with the same rules as `archives` (no absolute paths, no '..')
 their native sampling and resolution; wavelengths are converted to Å and fluxes to F_λ (arbitrary scale), and the
 medium is measured from the alkali lines when the grid is opened ('auto').
 
-All four records are licensed CC-BY-4.0; cite the model papers (`templates.KNOWN_GRIDS[...].reference`). The
+PHOENIX NewEra is one HDF5 file per model (about 125 MB, 13 million wavelengths from 900 Å to 930 µm), listed with
+its MD5 checksum in the index file of the access record. Each file is streamed to a temporary file, checked against
+that checksum, cut to `NEWERA_RANGE` and averaged into bins of λ/Δλ = `NEWERA_BINS` (the native spectrum is opacity
+sampled at λ/Δλ ≥ 10⁶, and its authors advise a target resolution below a tenth of that); the wavelengths are vacuum.
+
+All records are licensed CC-BY-4.0; cite the model papers (`templates.KNOWN_GRIDS[...].reference`). The
 licence, record id(s), DOI and a citation string are returned by `provenance` and stored with the downloaded grid.
 """
 import gzip
@@ -36,6 +42,7 @@ import logging
 import os
 import re
 import tarfile
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -48,7 +55,8 @@ from pathlib import Path, PurePosixPath
 import numpy as np
 
 __all__ = ['ZENODO_API', 'ZenodoGrid', 'ZENODO_GRIDS', 'download_zenodo', 'convert_folder', 'record_files',
-           'provenance', 'MAX_MEMBER_BYTES', 'LICENCE', 'RETRIES']
+           'provenance', 'MAX_MEMBER_BYTES', 'LICENCE', 'RETRIES', 'NEWERA', 'NEWERA_INDEX', 'NEWERA_RANGE',
+           'NEWERA_BINS', 'download_newera', 'newera_index', 'parse_newera', 'read_newera']
 
 log = logging.getLogger(__name__)
 
@@ -337,10 +345,106 @@ ZENODO_GRIDS: dict[str, ZenodoGrid] = {
 }
 
 
+# PHOENIX NewEra: the index of the access record (version 3.5, FDR record 18108, checked 2026-12-14) lists every
+# model file of the two data records with its MD5 checksum, size and URL
+NEWERA = 'phoenix-newera'
+NEWERA_HOST = 'https://www.fdr.uni-hamburg.de/record/'
+NEWERA_INDEX = NEWERA_HOST + '18108/files/list_of_available_NewEraV3_models.txt'
+NEWERA_RANGE = (3000., 55000.)  # [Å, vacuum] kept of each model
+NEWERA_BINS = 5e5  # λ/Δλ of the stored bins
+_NEWERA_DOI = '10.25592/uhhfdm.16722'
+_NEWERA_CITATION = ('Hauschildt et al. 2025, A&A 698, A47 (PHOENIX NewEra; doi:10.1051/0004-6361/202554171); '
+                    f'FDR Hamburg doi:{_NEWERA_DOI}')
+_NEWERA_NAME = re.compile(r'^lte(?P<teff>\d{5})-(?P<logg>\d\.\d\d)(?P<met>[-+]\d\.\d)'
+                          r'(?:\.alpha=(?P<alpha>[-+]?\d\.\d))?\.PHOENIX-NewEra-ACES-COND-2023\.HSR\.h5$')
+
+
 def provenance(grid: str) -> dict[str, str]:
-    """The licence, Zenodo record id(s), DOI and citation string of a grid, for its cache metadata and manifest"""
+    """The licence, record id(s), DOI and citation string of a grid, for its cache metadata and manifest"""
+    if grid == NEWERA:
+        return dict(license=LICENCE, record='FDR Hamburg 16738 / 17670', doi=_NEWERA_DOI, citation=_NEWERA_CITATION)
     spec = ZENODO_GRIDS[grid]
     return dict(license=LICENCE, record=' / '.join(spec.records), doi=spec.doi, citation=spec.citation)
+
+
+def parse_newera(name: str) -> dict | None:
+    """The parameters in a NewEra file name (None if it is not a model's; no alpha in the name is [α/Fe] = 0)"""
+    m = _NEWERA_NAME.match(name)
+    return None if m is None else {k: float(v or 0.) for k, v in m.groupdict().items()}
+
+
+def newera_index() -> list[dict]:
+    """The model files of the NewEra index: [{key, checksum (MD5), size, url}]"""
+    lines = fetch(NEWERA_INDEX, 'Fetching the NewEra index', 300.).decode().splitlines()
+    if not lines or lines[0].split()[:4] != ['indx', 'filename', 'MD5', 'checksum']:
+        raise ValueError(f'{NEWERA_INDEX}: not the NewEra index (its first line is {lines[:1]})')
+    rows = [dict(key=p[1], checksum=p[2], size=int(p[3]), url=p[4]) for p in map(str.split, lines[1:]) if len(p) == 5]
+    bad = [r['url'] for r in rows if not r['url'].startswith(NEWERA_HOST)]
+    if not rows or bad:
+        raise ValueError(f'{NEWERA_INDEX}: {len(rows)} model files, {len(bad)} outside {NEWERA_HOST} (e.g. {bad[:1]})')
+    return rows
+
+
+def read_newera(path: str | Path) -> tuple[np.ndarray, np.ndarray]:
+    """
+    (vacuum wavelength [Å], F_λ [erg/s/cm²/Å]) of a NewEra HSR file (wl [Å], log10 of the flux per cm), cut to
+    `NEWERA_RANGE` and averaged, flux-conserving, into bins of λ/Δλ = `NEWERA_BINS`
+    """
+    import h5py
+
+    from .broadening import log_wave_grid, rebin
+    from .constants import C_KMS
+    with h5py.File(path, 'r') as f:
+        wave, flux = f['PHOENIX_SPECTRUM/wl'][:], f['PHOENIX_SPECTRUM/flux'][:]
+    lo, hi = NEWERA_RANGE
+    if not (wave[0] <= lo and wave[-1] >= hi and np.all(np.diff(wave) > 0)):
+        raise ValueError(f'{path}: its wavelengths ({wave[0]:g}-{wave[-1]:g} Å) do not cover {lo:g}-{hi:g} Å in '
+                         'ascending order')
+    keep = slice(np.searchsorted(wave, lo) - 1, np.searchsorted(wave, hi) + 2)
+    grid = log_wave_grid(lo, hi, C_KMS / NEWERA_BINS)
+    return grid, rebin(wave[keep], 10. ** (flux[keep] - 8.), grid)
+
+
+def download_newera(want: Mapping[str, tuple[float, float]], directory: Path, *, axes: tuple[str, ...],
+                    write: Callable) -> list[Path]:
+    """
+    Download the NewEra models within `want` ({axis: (min, max)}) into `directory`: as `download_zenodo`, with each
+    model's file streamed to a temporary file and checked against the index's MD5 before it is converted
+    """
+    stage = _Staging()
+    written: list[Path] = []
+
+    def one(f: dict, params: dict) -> Path:
+        # a folder, so that the file is closed before h5py opens it (Windows cannot reopen an open temporary file)
+        with tempfile.TemporaryDirectory(dir=directory, suffix='.part') as tmp:
+            h5 = Path(tmp) / 'model.h5'
+            with _open_stream(f['url']) as resp, open(h5, 'wb') as fh:
+                reader = _HashingReader(resp)
+                while chunk := reader.read(1 << 20):
+                    fh.write(chunk)
+            if reader.md5.hexdigest() != f['checksum']:
+                raise OSError(f'MD5 mismatch for {f["key"]}: {reader.md5.hexdigest()} (index {f["checksum"]})')
+            wave, flam = read_newera(h5)
+        path = write(params, wave, flam, 'vacuum', dict(
+            source='fdr', file=f['key'], url=f['url'], checksum=f'md5:{f["checksum"]}', license=LICENCE,
+            doi=_NEWERA_DOI))
+        stage.add(path)
+        stage.commit([path])
+        return path
+
+    try:
+        for f in newera_index():
+            params = parse_newera(f['key'])
+            if params is None or not _wanted(params, want, axes):
+                continue
+            log.info('NewEra: %s (%.0f MB)', f['key'], f['size'] / 1e6)
+            written.append(_retry(lambda f=f, params=params: one(f, params), f'Downloading {f["key"]}'))
+        if not written:
+            raise FileNotFoundError(f'no {NEWERA} models in the index within {dict(want)}')
+    except BaseException:
+        stage.rollback()
+        raise
+    return written
 
 
 def record_files(record: str) -> list[dict]:

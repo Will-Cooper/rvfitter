@@ -194,6 +194,13 @@ KNOWN_GRIDS: dict[str, GridMeta] = {
                                         'alpha': (0., 0.), 'co': (0.22, 1.14), 'kzz': (2., 9.)}, verified=False,
                               reference='Mukherjee et al. 2024; Wogan et al. 2025 (Elf Owl, Paper IV)',
                               upstream='https://doi.org/10.5281/zenodo.15150881'),
+    # PHOENIX NewEra: ExoMol line lists (the models' logs name POKAZATEL for H2O); the HSR spectra are in vacuum.
+    # [alpha/Fe] varies only for [M/H] -2 to 0 and part of the (Teff, log g) plane. From the Hamburg repository (FDR).
+    'phoenix-newera': GridMeta('phoenix-newera', 'vacuum',
+                               coverage={'teff': (2300., 12000.), 'logg': (0., 6.), 'met': (-4., 0.5),
+                                         'alpha': (-0.2, 1.2)}, verified=False,
+                               reference='Hauschildt et al. 2025, A&A 698, A47',
+                               upstream='https://doi.org/10.25592/uhhfdm.16722'),
     # LOWZ: metal-poor cool atmospheres; not on SVO or Zenodo: download manually, then open the directory
     'lowz': GridMeta('lowz', 'auto', extra_axes=('co', 'kzz'),
                      extra_defaults={'co': 0.55, 'kzz': -1.},
@@ -782,7 +789,8 @@ def download(grid: str = 'bt-settl-cifist', teff_range: tuple[float, float] = (1
 
     The ranges are inclusive; an unranged met/alpha (or extra axis, e.g. ``ranges={'co': (0.5, 1.)}``) is held at
     the grid default. `source` is 'svo', 'zenodo' or 'auto' (the grid's one source: SVO if it serves the
-    grid, else Zenodo; the manifest records the source). `source_dir` instead takes the models from a local
+    grid, else Zenodo, or the Hamburg repository for PHOENIX NewEra; the manifest records the source). `source_dir`
+    instead takes the models from a local
     folder, with no download: a Zenodo grid's original distributed files (the archives, or the files extracted
     from them; `grid_sources.convert_folder`), else two-column spectra under the SVO/Lyon names or a folder in
     rvfitter's own format, merged into the cached grid (`_merge_folder`). `fetch` (URL → bytes) replaces the SVO
@@ -816,12 +824,15 @@ def download(grid: str = 'bt-settl-cifist', teff_range: tuple[float, float] = (1
         return _download_svo(meta, want, directory, fetch or _fetch, verify)
     if source == 'svo':
         raise ValueError(f'grid {grid} is not served by SVO; use source="zenodo" or "auto"')
-    if grid not in grid_sources.ZENODO_GRIDS:
+    if grid == grid_sources.NEWERA:
+        if source == 'zenodo':
+            raise ValueError(f'grid {grid} is not on Zenodo (it is in the Hamburg repository); use source="auto"')
+    elif grid not in grid_sources.ZENODO_GRIDS:
         raise ValueError(f'grid {grid} has no automatic upstream source: download it manually from {meta.upstream} '
                          f'and open the directory with a GridMeta (templates.local_dir)')
     for axis in meta.extra_axes:
         want.setdefault(axis, (defaults[axis],) * 2)
-    return _download_zenodo(meta, want, directory, verify)
+    return _download_converted(meta, want, directory, verify)
 
 
 def _manifest(directory: Path) -> tuple[Path, dict]:
@@ -860,23 +871,27 @@ def _generic_writer(meta: GridMeta, directory: Path, manifest: dict, media: set)
 
 def _finish_converted(meta: GridMeta, directory: Path, manifest_path: Path, manifest: dict, media: set,
                       verify: bool) -> TemplateGrid:
-    """`_finish` for a grid converted from its Zenodo files: the provenance and any header-declared medium"""
+    """`_finish` for a grid converted from its upstream files: the provenance and any declared medium"""
     from . import grid_sources
     pv = grid_sources.provenance(meta.name)
-    log.info('%s: licence %s, Zenodo record %s, DOI %s; please cite: %s', meta.name, pv['license'], pv['record'],
+    log.info('%s: licence %s, record %s, DOI %s; please cite: %s', meta.name, pv['license'], pv['record'],
              pv['doi'], pv['citation'])
     medium = media.pop() if len(media) == 1 else meta.medium  # a header-declared medium is still verified
     return _finish(directory, replace(meta, medium=medium, **pv), manifest_path, manifest, verify)
 
 
-def _download_zenodo(meta: GridMeta, want: dict, directory: Path, verify: bool) -> TemplateGrid:
-    """Download from the grid's Zenodo record (see `grid_sources`); files are written in the generic format"""
+def _download_converted(meta: GridMeta, want: dict, directory: Path, verify: bool) -> TemplateGrid:
+    """Download from the grid's Zenodo record, or the Hamburg repository for PHOENIX NewEra (see `grid_sources`);
+    files are written in the generic format"""
     from . import grid_sources
     manifest_path, manifest = _manifest(directory)
     media = set()
-    paths = grid_sources.download_zenodo(meta.name, want, directory, axes=meta.axes,
-                                         write=_generic_writer(meta, directory, manifest, media))
-    log.info('%s: %d models from Zenodo in %s', meta.name, len(paths), directory)
+    write = _generic_writer(meta, directory, manifest, media)
+    if meta.name == grid_sources.NEWERA:
+        paths = grid_sources.download_newera(want, directory, axes=meta.axes, write=write)
+    else:
+        paths = grid_sources.download_zenodo(meta.name, want, directory, axes=meta.axes, write=write)
+    log.info('%s: %d models downloaded to %s', meta.name, len(paths), directory)
     return _finish_converted(meta, directory, manifest_path, manifest, media, verify)
 
 
@@ -1064,7 +1079,8 @@ def cli_main(argv: Sequence[str] | None = None) -> int:
     import argparse
     parser = argparse.ArgumentParser(prog='rvfitter templates', description='Manage template grids.')
     sub = parser.add_subparsers(dest='action', required=True)
-    d = sub.add_parser('download', help='download a grid (SVO or Zenodo), or convert its original files (--from)')
+    d = sub.add_parser('download', help='download a grid (SVO, Zenodo or the Hamburg repository), or convert its '
+                                        'original files (--from)')
     d.add_argument('--grid', default='bt-settl-cifist', choices=sorted(KNOWN_GRIDS))
     d.add_argument('--teff', nargs=2, type=float, default=(1200., 3000.), metavar=('MIN', 'MAX'), help='K')
     d.add_argument('--logg', nargs=2, type=float, default=(4.5, 5.5), metavar=('MIN', 'MAX'))
@@ -1074,7 +1090,8 @@ def cli_main(argv: Sequence[str] | None = None) -> int:
                    help='range of an extra axis (e.g. --range co 0.5 1.0)')
     d.add_argument('--dir', default=None)
     d.add_argument('--source', choices=('auto', 'svo', 'zenodo'), default='auto',
-                   help='where to download from (auto: SVO for the BT-Settl grids, Zenodo for the others)')
+                   help='where to download from (auto: SVO for the BT-Settl grids, the Hamburg repository for '
+                        'PHOENIX NewEra, Zenodo for the others)')
     d.add_argument('--from', dest='source_dir', default=None, metavar='DIR',
                    help="take the models from DIR instead of downloading: a Zenodo grid's original files (the "
                         'archives, or the files extracted from them), or two-column spectra under the SVO/Lyon names, '
