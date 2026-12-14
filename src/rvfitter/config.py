@@ -782,6 +782,7 @@ GRID_PHYSICS = {
     'sonora-bobcat': 'Cloud-free, equilibrium chemistry for T and Y dwarfs',
     'sand': 'Metal-poor, α-enhanced cool dwarfs',
     'lowz': 'Metal-poor, cloud-free cool atmospheres',
+    'phoenix-newera': 'PHOENIX with the ExoMol line lists, from M dwarfs to hot stars',
 }
 # grid preference by Teff band [K] (the first lower edge the Teff reaches); `grid_advice` keeps the grids covering it
 GRID_ORDER = ((4000., ('bt-settl-agss2009', 'bt-settl-cifist')),

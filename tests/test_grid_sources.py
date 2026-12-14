@@ -499,3 +499,88 @@ def test_cli_from(fake_zenodo, tmp_path):
     assert T.cli_main(['download', '--grid', 'sonora-bobcat', '--from', str(raw), '--teff', '1800', '2000',
                        '--logg', '5', '5', '--dir', str(tmp_path / 'out')]) == 0
     assert len(_converted(tmp_path / 'out')) == 3
+
+
+# PHOENIX NewEra (Hamburg repository): one HDF5 file per model, listed in an index with MD5 checksums
+NEWERA_NAME = 'lte{:05d}-{:.2f}{:+.1f}{}.PHOENIX-NewEra-ACES-COND-2023.HSR.h5'
+
+
+def _newera_h5(path, level):
+    import h5py
+    w = np.arange(5900., 12100., 0.02)  # vacuum, finer than the stored bins
+    f = np.full_like(w, level)
+    for _, lam in T.medium_check_lines():
+        f *= 1. - 0.5 * np.exp(-0.5 * ((w - lam) / 0.8) ** 2)
+    with h5py.File(path, 'w') as h:
+        h['PHOENIX_SPECTRUM/wl'], h['PHOENIX_SPECTRUM/flux'] = w, np.log10(f) + 8.  # per cm, as PHOENIX writes
+    return path.read_bytes()
+
+
+@pytest.fixture
+def fake_newera(monkeypatch, tmp_path):
+    """Serve a fake NewEra index and its model files from local files; the kept range is cut to the fake spectra's"""
+    store, lines = {}, ['  indx  filename   MD5 checksum     filesize    download link ']
+    models = [(2600, 5.0, 0.0, ''), (2700, 5.0, 0.0, ''), (2700, 5.0, 0.0, '.alpha=0.2'), (2700, 5.0, -0.5, ''),
+              (2800, 5.0, 0.0, '')]
+    for i, (teff, logg, met, alpha) in enumerate(models):
+        name = NEWERA_NAME.format(teff, logg, met, alpha)
+        data = _newera_h5(tmp_path / name, teff / 1000.)
+        url = G.NEWERA_HOST + '16738/files/' + name.replace('=', '%3D')
+        store[url] = tmp_path / name
+        lines.append(f'  {i:4d}  {name}  {hashlib.md5(data).hexdigest()}  {len(data)}  {url} ')
+    lines.append(f'  {len(models)}  Vega.PHOENIX-NewEra-ACES-COND-2023.HSR.h5  0  1  '
+                 f'{G.NEWERA_HOST}16738/files/Vega.h5 ')
+    store[G.NEWERA_INDEX] = '\n'.join(lines).encode()
+    monkeypatch.setattr(G, 'fetch', lambda url, what, timeout=60.: store[url])
+    monkeypatch.setattr(G, '_open_stream', lambda url: open(store[url], 'rb'))
+    monkeypatch.setattr(G, 'NEWERA_RANGE', (6000., 12000.))
+    return store
+
+
+def test_newera_names():
+    assert G.parse_newera(NEWERA_NAME.format(2400, 5.0, 0.0, '')) == dict(teff=2400., logg=5., met=0., alpha=0.)
+    assert G.parse_newera(NEWERA_NAME.format(4400, 4.5, -1.0, '.alpha=-0.2')) == dict(teff=4400., logg=4.5, met=-1.,
+                                                                                    alpha=-0.2)
+    assert G.parse_newera('Vega.PHOENIX-NewEra-ACES-COND-2023.HSR.h5') is None
+
+
+def test_newera_download(fake_newera, tmp_path, caplog):
+    out = tmp_path / 'ne'
+    with caplog.at_level(logging.INFO):
+        tg = T.download('phoenix-newera', (2600., 2700.), (5.0, 5.0), directory=out)
+    # the solar, unenhanced models in the Teff range only
+    assert sorted(p.name for p in out.glob('t*.txt')) == ['t2600_g5.00_m+0.00_a+0.00.txt',
+                                                          't2700_g5.00_m+0.00_a+0.00.txt']
+    assert not list(out.glob('*.part')) and tg.meta.medium == 'vacuum'  # declared, and verified on the alkali lines
+    w, f = T.read_two_column(out / 't2600_g5.00_m+0.00_a+0.00.txt')
+    assert w[0] == pytest.approx(6000.) and w[-1] <= 12000.
+    assert np.median(w[1:] / np.diff(w)) == pytest.approx(5e5, 1e-3)
+    lam = next(v for _, v in T.medium_check_lines() if 7000. < v < 9000.)
+    near = np.abs(w - lam) < 3.
+    assert w[near][np.argmin(f[near])] == pytest.approx(lam, abs=0.02)  # the line stays at its vacuum wavelength
+    assert np.median(f) == pytest.approx(2.6, 1e-3)
+    entry = json.loads((out / 'manifest.json').read_text())['t2600_g5.00_m+0.00_a+0.00.txt']
+    assert entry['source'] == 'fdr' and entry['checksum'].startswith('md5:') and entry['doi'] == '10.25592/uhhfdm.16722'
+    meta = tomllib.loads((out / 'rvfitter_grid.toml').read_text())
+    assert meta['license'] == 'CC-BY-4.0' and 'Hauschildt et al. 2025' in meta['citation']
+    assert 'please cite: Hauschildt et al. 2025' in caplog.text
+    with pytest.raises(ValueError, match='not on Zenodo'):
+        T.download('phoenix-newera', (2600., 2700.), (5.0, 5.0), directory=tmp_path / 'z', source='zenodo')
+    with pytest.raises(FileNotFoundError, match='no phoenix-newera models'):
+        T.download('phoenix-newera', (5000., 5100.), (5.0, 5.0), directory=tmp_path / 'none')
+
+
+def test_newera_bad_checksum_or_index_writes_nothing(fake_newera, tmp_path):
+    url = next(u for u in fake_newera if '02700-5.00+0.0.PHOENIX' in u)
+    fake_newera[url].write_bytes(fake_newera[url].read_bytes()[:-1] + b'x')  # the second model is corrupted
+    out = tmp_path / 'ne'
+    with pytest.raises(OSError, match='MD5 mismatch'):
+        T.download('phoenix-newera', (2600., 2700.), (5.0, 5.0), directory=out)
+    assert not list(out.glob('t*')) and not list(out.glob('*.part'))  # the verified first model is removed too
+    index = fake_newera[G.NEWERA_INDEX]
+    fake_newera[G.NEWERA_INDEX] = index.replace(G.NEWERA_HOST.encode(), b'https://elsewhere.example/record/', 1)
+    with pytest.raises(ValueError, match='1 outside'):
+        G.newera_index()
+    fake_newera[G.NEWERA_INDEX] = b'<html>moved</html>'
+    with pytest.raises(ValueError, match='not the NewEra index'):
+        G.newera_index()

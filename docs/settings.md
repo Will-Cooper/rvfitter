@@ -221,7 +221,7 @@ For the original files as distributed (e.g. `spectra.zip`), see the next two sec
 ### Getting a grid: download
 
 A grid that is not in the cache is downloaded when you press Measure RVs ("Download and measure"), or with `rvfitter templates download --grid G --teff MIN MAX --logg MIN MAX`.
-The BT-Settl grids come from SVO, one spectrum per request, and the Sonora grids and SAND from their Zenodo records; the files are checked, converted and kept in the cache (`RVFITTER_CACHE`), with a `manifest.json` of their source and checksums.
+The BT-Settl grids come from SVO, one spectrum per request, the Sonora grids and SAND from their Zenodo records, and PHOENIX NewEra from the Hamburg research data repository, one 125 MB file per model; the files are checked, converted and kept in the cache (`RVFITTER_CACHE`), with a `manifest.json` of their source and checksums.
 
 <a id="templates-from-files"></a>
 ### Getting a grid: original files you already have
@@ -815,12 +815,13 @@ All grids are converted to vacuum on reading, and their medium is verified again
 | `bt-settl-cifist` (default) | 1200–7000 | 2.5–5.5 | 0 | – | PHOENIX with the BT-Settl cloud model, CIFIST solar abundances | Late-M and L dwarfs, M dwarfs, solar-metallicity stars to 7000 K; validated here | Allard et al. 2012; Caffau et al. 2011 |
 | `bt-settl-agss2009` | 400–70 000 | −0.5–6.0 | −4.0–+0.5 | [α/M] 0–0.4 | BT-Settl with Asplund et al. (2009) abundances | Non-solar metallicity, warmer stars | Allard et al. 2012 |
 | `sand` | 700–4000 | 2.0–6.0 | −2.4–+0.3 | [α/M] −0.05–0.4 | PHOENIX-based, metal-poor and alpha-enhanced (specific [M/H], [α/M] pairs) | M, L and T subdwarfs | Alvarado et al. 2024, RNAAS 8, 134 |
+| `phoenix-newera` | 2300–12 000 | 0.0–6.0 | −4.0–+0.5 | [α/Fe] −0.2–1.2 (for [M/H] −2 to 0, part of the grid) | PHOENIX with the ExoMol molecular line lists (POKAZATEL for H2O) | M dwarfs from M9 and hotter stars; its H and K water lines agree with Sonora Diamondback's within 0.2 km/s | Hauschildt et al. 2025 |
 | `sonora-bobcat` | 200–2400 | 3.0–5.5 | −0.5–+0.5 | C/O 0.5–1.5 | Cloud-free, chemical equilibrium | T and Y dwarfs; late-L dwarfs as a cloud-free comparison | Marley et al. 2021 |
 | `sonora-diamondback` | 900–2400 | 3.5–5.5 | −0.5–+0.5 | f_sed 0–8 (0 cloud-free) | Silicate clouds of variable sedimentation efficiency; no Li, Rb or Cs opacity, so the template methods skip those lines with it | Cloudy L and L/T transition dwarfs | Morley et al. 2024 |
 | `sonora-elfowl` | 275–2400 | 3.25–5.5 | −1.0–+1.0 | C/O 0.22–1.14, log K_zz 2–9 | Cloud-free, disequilibrium chemistry from vertical mixing | T and Y dwarfs, where CH4, CO and NH3 are out of equilibrium | Mukherjee et al. 2024; Wogan et al. 2025 |
 | `lowz` | 500–1600 | 3.5–5.25 | −2.5–+1.0 | C/O 0.1–0.85, log K_zz −1–10 | Cloud-free, low-metallicity, with mixing | Metal-poor T dwarfs; download manually and use [`templates.local_dir`](#templates-local_dir) | Meisner et al. 2021 |
 
-rvfitter keeps the full wavelength range of every file it downloads (neither the SVO nor the Zenodo route cuts it).
+rvfitter keeps the full wavelength range of every file it downloads (neither the SVO nor the Zenodo route cuts it), except for PHOENIX NewEra: its spectra (0.09–930 µm at λ/Δλ ≥ 10⁶) are cut to 0.3–5.5 µm and averaged into bins of λ/Δλ = 500 000, which keeps a model at about 40 MB.
 The wavelength coverage below was read from a file of each grid where we could, and from the Zenodo record otherwise; the bands are optical (0.4–1 µm), J, H, K and L/M (2.9–5 µm).
 
 | Grid | Wavelength [µm] | Bands | Native resolving power | Checked on |
@@ -828,6 +829,7 @@ The wavelength coverage below was read from a file of each grid where we could, 
 | `bt-settl-cifist` | 0–1000 | all | – | an SVO spectrum (2000 K, log g 5.0) |
 | `bt-settl-agss2009` | not checked (the SVO query timed out) | – | – | – |
 | `sand` | 0.0001–1000 | all | – | a Zenodo file (1600 K, log g 5.0) |
+| `phoenix-newera` | 0.3–5.5 (as stored) | all | 500 000 (the stored bins) | a downloaded model (2600 K, log g 5.0) |
 | `sonora-bobcat` | 0.4–50 | all | 6000–200 000 | the 27 cached files (Zenodo) |
 | `sonora-diamondback` | 0.3–250 | all | ≈50 000 at 0.3–0.8 µm, ≈200 000 at 0.8–2 µm, ≈30 000 at 2–20 µm | a Zenodo file (1300 K) |
 | `sonora-elfowl` | 0.6–15 | all (optical from 0.6 µm) | – | the Zenodo record's description |
