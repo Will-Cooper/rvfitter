@@ -415,15 +415,16 @@ def download_newera(want: Mapping[str, tuple[float, float]], directory: Path, *,
     written: list[Path] = []
 
     def one(f: dict, params: dict) -> Path:
-        with tempfile.NamedTemporaryFile(dir=directory, suffix='.h5.part') as tmp:
-            with _open_stream(f['url']) as resp:
+        # a folder, so that the file is closed before h5py opens it (Windows cannot reopen an open temporary file)
+        with tempfile.TemporaryDirectory(dir=directory, suffix='.part') as tmp:
+            h5 = Path(tmp) / 'model.h5'
+            with _open_stream(f['url']) as resp, open(h5, 'wb') as fh:
                 reader = _HashingReader(resp)
                 while chunk := reader.read(1 << 20):
-                    tmp.write(chunk)
-            tmp.flush()
+                    fh.write(chunk)
             if reader.md5.hexdigest() != f['checksum']:
                 raise OSError(f'MD5 mismatch for {f["key"]}: {reader.md5.hexdigest()} (index {f["checksum"]})')
-            wave, flam = read_newera(tmp.name)
+            wave, flam = read_newera(h5)
         path = write(params, wave, flam, 'vacuum', dict(
             source='fdr', file=f['key'], url=f['url'], checksum=f'md5:{f["checksum"]}', license=LICENCE,
             doi=_NEWERA_DOI))
