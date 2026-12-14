@@ -66,6 +66,19 @@ def test_curve_is_local_per_span():
     assert err[1] > err[0] > 1.  # grows with the distance from the nearest node
 
 
+def test_curve_error_is_the_best_constraining_node():
+    from rvfitter.calibration.sky_zeropoint import _curve
+    nw, ne = [7300., 8200., 9000.], [40., 3., 1.]  # a weak band (±40 km/s) next to well-measured ones
+    _, err = _curve([7300., 7700., 8200., 8600., 9000., 9500.], nw, [0., 0., 0.], ne, [0, 0, 0], 0.004)
+    assert err[0] == pytest.approx(np.hypot(3., 0.004 * 900.))  # the weak node is itself better known from 8200 Å
+    assert err[1] == pytest.approx(np.hypot(3., 0.004 * 500.))  # not the 24 km/s a linear interpolation gives
+    assert err[2] == 3.
+    assert err[3] == pytest.approx(np.hypot(1., 0.004 * 400.))  # the 9000 Å node says more than the nearer ±3
+    assert err[4] == 1. and err[5] == pytest.approx(np.hypot(1., 0.004 * 500.))
+    # between equally good nodes the interpolated error stands: no drift is added inside the measured range
+    assert _curve([8000.], [7500., 8500.], [0., 0.], [1., 1.], [0, 0], 0.004)[1][0] == 1.
+
+
 def test_no_sky_returns_none():
     spec = _sky_spectrum()
     assert Z.measure(Spectrum(spec.wave, spec.flux, spec.sigma)) is None

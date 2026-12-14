@@ -513,6 +513,9 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
     - ``trace_fwhm_pix``: PypeIt's object FWHM along the slit [binned pixels].
     - ``seeing_arcsec``, ``seeing_key``: the header seeing (`_header_seeing`) and its keyword; the slit prior's seeing
       when there is no trace FWHM, and the resolution check's.
+    - ``slit_resolution``, ``slit_resolution_key``: ``SPEC_RES`` of an ESO Phase 3 spectrum (``PRODCATG``
+      'SCIENCE.SPECTRUM'), the tabulated resolving power of its slit. The product is resampled, so the slit prior
+      converts arcsec to velocity with c / (R W), not with the product's wavelength step.
     - ``no_slit`` (only when it applies): a fibre-fed spectrum (``FIBERID``, e.g. SDSS/BOSS and APOGEE, or a DESI
       header (`_fibre_instrument`), and no slit width) has no slit to centre the star in, so no slit-centring term,
       DAR across a slit or star - sky offset.
@@ -574,6 +577,10 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
     out['pixscale_arcsec'] = _as_float(_first(header, ('PIXSCALE', 'PLATESCL', 'SECPIX'))[0])
     out['trace_fwhm_pix'] = _as_float(header.get('RVF_TRACE_FWHM'))
     out['seeing_arcsec'], out['seeing_key'] = _header_seeing(header)
+    if str(header.get('PRODCATG', '')).strip() == 'SCIENCE.SPECTRUM':
+        res = _as_float(header.get('SPEC_RES'))
+        if res is not None and res > 1.:
+            out['slit_resolution'], out['slit_resolution_key'] = res, 'SPEC_RES'
     return out
 
 

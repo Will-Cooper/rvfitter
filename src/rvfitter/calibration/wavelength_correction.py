@@ -415,10 +415,10 @@ def _dar_geometry(meta: dict, heads: list[dict], name: str, info: dict) -> dict:
     geo = dar.geometry(heads, {**meta, 'object': name})
     if not geo['pa_known']:
         info['zp_flags'] |= ZP_FLAGS['dar_pa_unknown']
-    if not np.isfinite(geo['zenith_deg']) or info['slit'].scale_spec is None:
+    if not np.isfinite(geo['zenith_deg']) or not info['slit'].has_velocity_scale:
         info['zp_flags'] |= ZP_FLAGS['dar_unknown']
-        log.warning('%s: the DAR across the slit cannot be modelled (no zenith distance or plate scale): it is left '
-                    'out of the star - sky fit and the slit prior', name)
+        log.warning('%s: the DAR across the slit cannot be modelled (no zenith distance, or no plate scale or slit '
+                    'resolution): it is left out of the star - sky fit and the slit prior', name)
     elif geo['pa_known']:
         log.info('%s: DAR across the slit: s = %+.3f ± %.3f (slit PA %.1f deg east of north, parallactic angle '
                  '%.1f-%.1f deg, zenith distance %.1f deg; %s)', name, geo['s'], geo['s_err'],
@@ -527,9 +527,8 @@ def star_sky_term(info: dict, spec: Spectrum, waves: np.ndarray | None, cfg: Any
     out = dict(value=nan, term='', prior=prior, dar=nan, flags=0, slit=inp.as_dict() if inp is not None else None)
     if np.isfinite(prior):
         log.info('%s: slit-centring prior %.1f km/s (slit %.2f arcsec from %s; seeing FWHM %.2f arcsec from %s; '
-                 'σ_x = (W - F)/√12 = %.3f arcsec; %.3f arcsec per spectral pixel from %s; dispersion from the %s)',
-                 name, prior, inp.width_arcsec, inp.width_source, inp.fwhm_arcsec, inp.fwhm_source,
-                 inp.sigma_arcsec, inp.scale_spec, inp.scale_source, inp.disp_source)
+                 'σ_x = %.3f arcsec; %s)', name, prior, inp.width_arcsec, inp.width_source, inp.fwhm_arcsec,
+                 inp.fwhm_source, inp.sigma_arcsec, inp.scale_text)
     dar_d = _dar_nodes(info, lam) if info.get('dar') is not None else None
     if dar_d is not None:  # the DAR's share of the term (see dar.py and the docstring)
         dc = dar_d - np.mean(dar_d)
@@ -553,7 +552,7 @@ def star_sky_term(info: dict, spec: Spectrum, waves: np.ndarray | None, cfg: Any
     elif np.isfinite(prior):
         # an unmodelled DAR (dar_unknown, warned) is left out of the prior, not NaN
         out.update(value=float(np.hypot(prior, out['dar'] if np.isfinite(out['dar']) else 0.)),
-                   term='slit prior (W - F)/√12 ⊕ DAR',
+                   term='slit prior ⊕ DAR',
                    flags=ZP_FLAGS['slit_prior'])
     else:
         if inp is None:

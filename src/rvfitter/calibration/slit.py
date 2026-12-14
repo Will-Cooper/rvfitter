@@ -109,6 +109,8 @@ class SlitInputs:
     disp_wave: np.ndarray | None = field(default=None, repr=False)  # [Å] where the dispersion is tabulated
     disp: np.ndarray | None = field(default=None, repr=False)  # [Å per binned pixel]
     disp_source: str = ''
+    resolution: float | None = None  # slit-limited R of a resampled spectrum (its pixels are not the detector's)
+    resolution_source: str = ''
 
     @property
     def missing(self) -> list[str]:
@@ -117,11 +119,45 @@ class SlitInputs:
             out.append('slit width (SLITW, or MASKNAME/DECKER with "arcsec")')
         if self.fwhm_arcsec is None:
             out.append('seeing FWHM (PypeIt FWHMFIT and a plate scale)')
-        if self.scale_spec is None:
-            out.append('plate scale (PIXSCALE, or the instrument table and BINNING)')
-        if self.disp is None:
-            out.append('dispersion')
+        if not self._slit_limited:
+            if self.scale_spec is None:
+                out.append('plate scale (PIXSCALE, or the instrument table and BINNING)')
+            if self.disp is None:
+                out.append('dispersion')
         return out
+
+    @property
+    def _slit_limited(self) -> bool:
+        return self.resolution is not None and bool(self.width_arcsec)
+
+    @property
+    def has_velocity_scale(self) -> bool:
+        """Whether `kms_per_arcsec` can be computed"""
+        return self._slit_limited or (self.scale_spec is not None and self.disp is not None)
+
+    def kms_per_arcsec(self, wave: np.ndarray) -> np.ndarray:
+        """
+        Velocity shift per arcsec across the slit at `wave` [Å]; NaN if unknown
+
+        A slit of width W is one resolution element of a slit-limited spectrum, so the shift is c / (R W) (used for
+        a resampled spectrum, whose pixels are not the detector's). Otherwise c D(λ) / (λ s_spec), from the
+        dispersion D per binned pixel and the plate scale s_spec.
+        """
+        lam = np.asarray(wave, dtype=float)
+        if self._slit_limited:
+            return np.full(lam.shape, C_KMS / (self.resolution * self.width_arcsec))
+        if not self.has_velocity_scale:
+            return np.full(lam.shape, np.nan)
+        return C_KMS * np.interp(lam, self.disp_wave, self.disp) / (lam * self.scale_spec)
+
+    @property
+    def scale_text(self) -> str:
+        """How `kms_per_arcsec` was obtained, for the log"""
+        if self._slit_limited:
+            return (f'c/(R W) = {C_KMS / (self.resolution * self.width_arcsec):.1f} km/s per arcsec, '
+                    f'R = {self.resolution:g} from {self.resolution_source}')
+        return (f'{self.scale_spec:.3f} arcsec per spectral pixel from {self.scale_source}; dispersion from the '
+                f'{self.disp_source}')
 
     @property
     def sigma_arcsec(self) -> float:
@@ -136,6 +172,7 @@ class SlitInputs:
                     seeing_fwhm_arcsec=self.fwhm_arcsec, seeing_fwhm_source=self.fwhm_source,
                     scale_spat_arcsec=self.scale_spat, scale_spec_arcsec=self.scale_spec,
                     scale_source=self.scale_source, disp_source=self.disp_source,
+                    slit_resolution=self.resolution, slit_resolution_source=self.resolution_source,
                     disp_median=float(np.median(self.disp)) if self.disp is not None else None,
                     sigma_arcsec=self.sigma_arcsec, missing=self.missing)
 
@@ -174,6 +211,9 @@ def inputs(spectra: Sequence[Any], headers: Sequence[dict] = ()) -> SlitInputs:
             out.width_arcsec = float(meta['slit_width_arcsec'])
             out.width_source = f"{meta.get('slit_width_key')} of {src}"
             first_with_width = s
+        if out.resolution is None and meta.get('slit_resolution'):
+            out.resolution = float(meta['slit_resolution'])
+            out.resolution_source = f"{meta['slit_resolution_key']} of {src}"
         if out.scale_spec is None:
             sp, ss, why = _scales(meta)
             if ss is not None:
@@ -240,15 +280,12 @@ def centroid_gain(width: float, fwhm: float) -> float:
 
 def prior_kms(inp: SlitInputs, wave: np.ndarray | Sequence[float] | float) -> float:
     """
-    The slit-centring prior σ_v [km/s]: the RMS over `wave` [Å] of c (σ_x / s_spec) D(λ) / λ; NaN if unavailable
+    The slit-centring prior σ_v [km/s]: the RMS over `wave` [Å] of σ_x times `SlitInputs.kms_per_arcsec`; NaN if
+    unavailable
     """
-    sig = inp.sigma_arcsec
-    if not np.isfinite(sig) or inp.scale_spec is None or inp.disp is None:
-        return float('nan')
     lam = np.atleast_1d(np.asarray(wave, dtype=float))
     lam = lam[np.isfinite(lam)]
     if not len(lam):
         return float('nan')
-    d = np.interp(lam, inp.disp_wave, inp.disp)
-    v = C_KMS * sig / inp.scale_spec * d / lam
+    v = inp.sigma_arcsec * inp.kms_per_arcsec(lam)
     return float(np.sqrt(np.mean(v * v)))
