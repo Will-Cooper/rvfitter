@@ -552,7 +552,7 @@ def star_sky_term(info: dict, spec: Spectrum, waves: np.ndarray | None, cfg: Any
     elif np.isfinite(prior):
         # an unmodelled DAR (dar_unknown, warned) is left out of the prior, not NaN
         out.update(value=float(np.hypot(prior, out['dar'] if np.isfinite(out['dar']) else 0.)),
-                   term='slit-centring prior ⊕ DAR',
+                   term='slit prior ⊕ DAR',
                    flags=ZP_FLAGS['slit_prior'])
     else:
         if inp is None:
