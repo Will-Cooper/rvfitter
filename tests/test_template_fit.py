@@ -208,3 +208,37 @@ def test_joint_velocity():
     assert abs(0.5 * (lo + hi) - 40.) < 5. and abs(hi - lo - 6 * 299792.458 / 30000.) < 1e-6
     assert C.joint_applies(6, -500., 500., 30000.)
     assert not C.joint_applies(6, -500., 500., 6000.) and not C.joint_applies(1, -500., 500., 30000.)
+
+
+def test_a_window_cut_from_a_long_template_gives_the_same_chi2():
+    """Cropping the template to the window ± pad_kms changes no χ², with or without rotation"""
+    rng = np.random.default_rng(3)
+    dlnw = 1e-6
+    lnw = np.log(8000.) + dlnw * np.arange(400_000)  # ~120000 km/s, as a template spanning many segments
+    tpl = C.Template(float(lnw[0]), dlnw, 1. - 0.3 * rng.random(len(lnw)), 'noise')
+    wave = np.exp(np.log(9000.) + 2e-6 * np.arange(2000))
+    data = template_fit._Data(wave=wave, flux=tpl.at(wave, 30.), w=np.ones(len(wave)), x=np.linspace(-1, 1, len(wave)),
+                              sigma_known=False)
+    cut = template_fit._Model(data, tpl, 3, 0.6, 1500.)
+    whole = template_fit._Model(data, tpl, 3, 0.6, 1e5)  # the pad reaches past both ends: no cut
+    assert len(cut.tpl.flux) < len(whole.tpl.flux) == len(tpl.flux)
+    for v, vsini in ((30., 0.), (-500., 0.), (500., 150.), (12.3, 37.)):
+        assert np.isclose(cut.chi2(v, vsini), whole.chi2(v, vsini), rtol=1e-9)
+    with pytest.raises(ValueError, match='does not cover'):
+        tpl.crop(20000., 21000.)
+
+
+def test_segment_fits_on_worker_processes_match_the_serial_ones():
+    """The segments' scans and rotation fits run on the executor (pickled models); results never depend on it"""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    spec, truth = synth.make_spectrum(rv=30., resolution=20000., snr=20., wave_range=(8000., 8300.),
+                                      rng=np.random.default_rng(1))
+    cfg = _cfg(truth['template'], rv_min=-300., rv_max=300., segment_res=60., fit_vsini=True)
+    serial = template_fit.measure(spec, injection.full_region(spec), cfg, rng=np.random.default_rng(0))
+    with ProcessPoolExecutor(2, mp_context=multiprocessing.get_context('fork')) as ex:
+        par = template_fit.measure(spec, injection.full_region(spec), cfg, executor=ex, rng=np.random.default_rng(0))
+    assert len(serial.measurements) > 5
+    assert [m.rv for m in par.measurements] == [m.rv for m in serial.measurements]
+    assert [m.diagnostics['vsini'] for m in par.measurements] == [m.diagnostics['vsini'] for m in serial.measurements]
+    assert (par.rv, par.rv_err) == (serial.rv, serial.rv_err)
