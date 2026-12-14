@@ -129,8 +129,11 @@ def _curve(wave, node_wave, node_dv, node_err, node_span, inflate, span_bounds=N
     Within a telluric-free span, Δv is interpolated linearly between its nodes and held at the edge values out to
     the span's boundaries (`span_bounds`), so one span's values never set another's. Only inside an unmeasured gap
     between two spans does Δv ramp linearly from one span's boundary value to the next, which keeps the curve
-    continuous (and the corrected wavelengths monotonic). The error grows with the distance from the nearest
-    node of the span (or the nearer span) at the rate `inflate` [km/s per Å].
+    continuous (and the corrected wavelengths monotonic). The error at a wavelength is the smaller of two estimates
+    from the nodes of its span (or of the nearer span): the node errors interpolated linearly between its
+    neighbours, and the best single node, i.e. the smallest over the nodes of a node's error with `inflate`
+    [km/s per Å] times its distance added in quadrature. Beyond the nodes only the second exists. A poorly measured
+    node (a weak telluric band) therefore never sets the error where a well-measured one says more.
     """
     wave = np.atleast_1d(np.asarray(wave, dtype=float))
     node_wave, node_dv = np.asarray(node_wave, float), np.asarray(node_dv, float)
@@ -155,9 +158,8 @@ def _curve(wave, node_wave, node_dv, node_err, node_span, inflate, span_bounds=N
     for k in spans:
         m = which == k
         sel = node_span == k
-        base = np.interp(wave[m], node_wave[sel], node_err[sel])
-        d = np.maximum(node_wave[sel].min() - wave[m], 0.) + np.maximum(wave[m] - node_wave[sel].max(), 0.)
-        err[m] = np.hypot(base, inflate * d)
+        best = np.min(np.hypot(node_err[None, sel], inflate * np.abs(wave[m, None] - node_wave[None, sel])), axis=1)
+        err[m] = np.minimum(np.interp(wave[m], node_wave[sel], node_err[sel], left=np.inf, right=np.inf), best)
     return dv, err
 
 

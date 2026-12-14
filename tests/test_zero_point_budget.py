@@ -77,6 +77,14 @@ def test_slit_prior_formula_and_missing_inputs():
     # an input is missing: NaN (the pipeline warns)
     bare = slit.inputs([Spectrum(wave, wave, wave, None, {'instrument': 'UNKNOWN'}, 'x')])
     assert np.isnan(slit.prior_kms(bare, 8500.)) and len(bare.missing) == 3
+    # a resampled spectrum with its slit's resolving power: c/(R W) per arcsec, whatever its pixels or binning
+    res = slit.inputs([Spectrum(wave, wave, wave, None, {'slit_width_arcsec': 0.9, 'slit_width_key': 'ESO QC SLITW',
+                                                         'seeing_arcsec': 0.7, 'seeing_key': 'TEL IA FWHM',
+                                                         'slit_resolution': 8935., 'slit_resolution_key': 'SPEC_RES'},
+                                'x')])
+    assert not res.missing and res.scale_spec is None and 'SPEC_RES' in res.scale_text
+    assert res.kms_per_arcsec(np.array([7000., 9000.])) == pytest.approx(C / (8935. * 0.9))
+    assert slit.prior_kms(res, 8500.) == pytest.approx(slit.centroid_rms(0.9, 0.7) * C / (8935. * 0.9))
     # a header plate scale is used as is
     own = slit.inputs([Spectrum(wave, wave, wave, None, {**meta, 'instrument': None, 'pixscale_arcsec': 0.2}, 'x')])
     assert own.scale_spec == 0.2 and own.fwhm_arcsec == pytest.approx(3.06 * 0.2)

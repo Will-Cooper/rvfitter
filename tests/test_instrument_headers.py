@@ -38,6 +38,18 @@ def test_xshooter_arm_key_and_binning():
     assert io._slit_meta({**XSH, 'ESO DET WIN1 BINX': 1, 'ESO DET WIN1 BINY': 2})['binning_spec'] is None
 
 
+def test_eso_product_slit_prior_needs_no_binning():
+    from rvfitter.types import Spectrum
+    head = {**XSH, 'ESO QC SLITW': '0.9x11', 'ESO TEL IA FWHM': 0.7, 'ESO DET WIN1 BINX': 1, 'ESO DET WIN1 BINY': 2,
+            'SPEC_RES': 8935.}
+    assert 'slit_resolution' not in io._slit_meta(head)  # SPEC_RES of anything but a Phase 3 spectrum is not used
+    m = io._slit_meta({**head, 'PRODCATG': 'SCIENCE.SPECTRUM'})
+    assert (m['slit_resolution'], m['slit_resolution_key'], m['binning_spec']) == (8935., 'SPEC_RES', None)
+    wave = np.arange(5600., 10200., 0.2)  # the product's 0.02 nm bins, not the detector's pixels
+    inp = slit.inputs([Spectrum(wave, np.ones(len(wave)), np.ones(len(wave)), 8935., m, 'x')])
+    assert slit.prior_kms(inp, wave) == pytest.approx(slit.centroid_rms(0.9, 0.7) * 299792.458 / (8935. * 0.9))
+
+
 def test_lamrms_is_nm_to_angstrom():
     assert io._meta_from_header({'LAMRMS': 0.013})['wave_rms'] == pytest.approx(0.13)
     assert 'wave_rms' not in io._meta_from_header({'INSTRUME': 'UVES'})

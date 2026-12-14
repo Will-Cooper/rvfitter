@@ -25,7 +25,6 @@ from typing import Any
 import erfa
 import numpy as np
 
-from ..constants import C_KMS
 from . import slit as slit_mod
 
 __all__ = ['DISPERSION_PA', 'refraction_arcsec', 'parallactic_deg', 'geometry', 'dar_kms']
@@ -144,10 +143,9 @@ def dar_kms(geo: dict, inp: slit_mod.SlitInputs, wave: np.ndarray | float, ref_w
     velocity; NaN where the zenith distance, the plate scale or the dispersion is unknown
     """
     lam = np.atleast_1d(np.asarray(wave, float))
-    if not np.isfinite(geo['zenith_deg']) or inp is None or inp.scale_spec is None or inp.disp is None:
+    if not np.isfinite(geo['zenith_deg']) or inp is None:
         return np.full(len(lam), np.nan)
     r = refraction_arcsec(np.append(lam, ref_wave), geo['zenith_deg'], geo['pressure_hpa'], geo['temp_c'], geo['rh'])
     gain = (slit_mod.centroid_gain(inp.width_arcsec, inp.fwhm_arcsec)
             if inp.width_arcsec and inp.fwhm_arcsec else 1.)
-    d = np.interp(lam, inp.disp_wave, inp.disp)
-    return C_KMS * gain * (r[:-1] - r[-1]) / inp.scale_spec * d / lam
+    return gain * (r[:-1] - r[-1]) * inp.kms_per_arcsec(lam)
