@@ -181,6 +181,18 @@ class Template:
     def wave(self) -> np.ndarray:
         return np.exp(self.lnw0 + self.dlnw * np.arange(len(self.flux)))
 
+    def crop(self, wave_lo: float, wave_hi: float) -> 'Template':
+        """The part of the template covering [wave_lo, wave_hi] (one spare pixel each side), on the same grid"""
+        i = max(int(np.floor((np.log(wave_lo) - self.lnw0) / self.dlnw)) - 1, 0)
+        j = min(int(np.ceil((np.log(wave_hi) - self.lnw0) / self.dlnw)) + 2, len(self.flux))
+        if j - i < 2:
+            raise ValueError(f'template {self.label} does not cover {wave_lo:.2f}-{wave_hi:.2f}')
+        return Template(self.lnw0 + i * self.dlnw, self.dlnw, self.flux[i:j], self.label, self.params)
+
+    @functools.cached_property
+    def _index(self) -> np.ndarray:
+        return np.arange(len(self.flux), dtype=float)
+
     @functools.cached_property
     def _cumulative(self) -> tuple[np.ndarray, np.ndarray]:
         """Running integral of the flux (index units) and running count of non-finite intervals"""
@@ -201,7 +213,7 @@ class Template:
         lnw = np.log(np.asarray(wave, dtype=float))
         v = np.asarray(v, dtype=float)
         shift = np.atleast_1d(np.log(broadening.doppler_factor(v)))
-        idx = np.arange(len(self.flux), dtype=float)
+        idx = self._index
         if len(lnw) < 2:
             x = ((lnw[None, :] - shift[:, None]) - self.lnw0) / self.dlnw
             out = np.interp(x.ravel(), idx, self.flux, left=np.nan, right=np.nan).reshape(x.shape)

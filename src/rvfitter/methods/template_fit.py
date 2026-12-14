@@ -58,9 +58,14 @@ def _data(spectrum: Spectrum, window: Region, masks: Sequence[Region]) -> _Data:
 
 
 class _Model:
-    """Profiled χ² for one window and template, with the vsini broadening cached"""
+    """
+    Profiled χ² for one window and template, with the vsini broadening cached. The template is cut to the window
+    ± pad_kms, the margin the shared template gives its outermost window, so each vsini broadens only this part
+    """
 
-    def __init__(self, data: _Data, tpl: C.Template, degree: int, epsilon: float):
+    def __init__(self, data: _Data, tpl: C.Template, degree: int, epsilon: float, pad_kms: float):
+        tpl = tpl.crop(data.wave[0] * broadening.doppler_factor(-pad_kms),
+                       data.wave[-1] * broadening.doppler_factor(pad_kms))
         self.data, self.tpl, self.degree, self.epsilon = data, tpl, degree, epsilon
         self.vander = np.vander(data.x, degree + 1, increasing=True)
         self.sqw = np.sqrt(data.w)
@@ -191,7 +196,7 @@ def _bootstrap_chunk(args) -> list[float]:
 def _score_candidate(cand: C.Candidate, datas, resolution, wave_range, opts, rv_grid, joint) -> float:
     tpl = C.build_template(cand, resolution, wave_range, vsini=opts['vsini'], pad_kms=opts['pad_kms'])
     total = 0.
-    models = [_Model(d, tpl, opts['poly_degree'], opts['epsilon']) for d in datas]
+    models = [_Model(d, tpl, opts['poly_degree'], opts['epsilon'], opts['pad_kms']) for d in datas]
     scans, near = _scans(models, rv_grid, 0., resolution, joint, check=False)
     for model, scan in zip(models, scans, strict=True):
         f = fit_window(model, rv_grid, fit_vsini=False, vsini0=0., vsini_max=opts['vsini_max'], scan=scan, near=near)
@@ -254,7 +259,7 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     n_chunks = opts['n_chunks']
     seeds = C.child_seeds(rng, len(datas) * n_chunks)
     measurements = []
-    models = [_Model(d, tpl, opts['poly_degree'], opts['epsilon']) for d in datas]
+    models = [_Model(d, tpl, opts['poly_degree'], opts['epsilon'], opts['pad_kms']) for d in datas]
     scans, near = _scans(models, rv_grid, opts['vsini'], resolution, joint)
     for k, (d, window, model, scan) in enumerate(zip(datas, kept, models, scans, strict=True)):
         fit = fit_window(model, rv_grid, fit_vsini=opts['fit_vsini'], vsini0=opts['vsini'],
@@ -310,8 +315,8 @@ def measure_resolution(spectrum: Spectrum, regions: Sequence[Region], cfg: Any,
     chi2 = []
     for r in r_grid:
         tpl = C.build_template(cand, float(r), wave_range, pad_kms=opts['pad_kms'])
-        chi2.append(sum(fit_window(_Model(d, tpl, opts['poly_degree'], opts['epsilon']), rv_grid, fit_vsini=False,
-                                   vsini0=0., vsini_max=0.)['chi2'] for d in datas))
+        models = [_Model(d, tpl, opts['poly_degree'], opts['epsilon'], opts['pad_kms']) for d in datas]
+        chi2.append(sum(fit_window(m, rv_grid, fit_vsini=False, vsini0=0., vsini_max=0.)['chi2'] for m in models))
     chi2 = np.array(chi2)
     i = int(np.argmin(chi2))
     sl = slice(max(i - 2, 0), min(i + 3, len(r_grid)))
