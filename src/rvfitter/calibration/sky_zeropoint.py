@@ -133,7 +133,9 @@ def _curve(wave, node_wave, node_dv, node_err, node_span, inflate, span_bounds=N
     from the nodes of its span (or of the nearer span): the node errors interpolated linearly between its
     neighbours, and the best single node, i.e. the smallest over the nodes of a node's error with `inflate`
     [km/s per Å] times its distance added in quadrature. Beyond the nodes only the second exists. A poorly measured
-    node (a weak telluric band) therefore never sets the error where a well-measured one says more.
+    node (a weak telluric band) therefore never sets the error where a well-measured one says more. The error is
+    how well the zero point is known at the wavelength (`systematics.wavelength_zero_point`, its only user), not
+    the error of the interpolated Δv, which is never applied to the wavelengths.
     """
     wave = np.atleast_1d(np.asarray(wave, dtype=float))
     node_wave, node_dv = np.asarray(node_wave, float), np.asarray(node_dv, float)
