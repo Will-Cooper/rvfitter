@@ -102,9 +102,9 @@ def _scan(model: _Model, rv_grid: np.ndarray, vsini: float, idx: np.ndarray | No
 
 
 def _scans(models: Sequence[_Model], rv_grid: np.ndarray, vsini: float, resolution: float, joint: bool,
-           check: bool = True) -> tuple[list[np.ndarray], tuple[float, float] | None]:
+           check: bool = True, executor: Executor | None = None) -> tuple[list[np.ndarray], tuple[float, float] | None]:
     """The windows' χ² scans and, for the segments of a spectrum (`joint`), the range around their joint velocity"""
-    scans = [_scan(m, rv_grid, vsini) for m in models]
+    scans = C.pmap(partial(_scan, rv_grid=rv_grid, vsini=vsini), models, executor)
     return scans, C.joint_velocity(METHOD, rv_grid, scans, [len(m.data.wave) for m in models], resolution,
                                    check) if joint else None
 
@@ -178,6 +178,16 @@ def _hessian_errors(model: _Model, fit: dict, fit_vsini: bool, resolution: float
         return np.array([np.nan, np.nan])
     diag = np.diag(cov)
     return np.where(diag > 0, np.sqrt(np.abs(diag)), np.nan)
+
+
+def _fit_and_errors(model_scan: tuple[_Model, np.ndarray], rv_grid: np.ndarray, near: tuple[float, float] | None,
+                    opts: dict, resolution: float) -> tuple[dict, np.ndarray]:
+    """One window's fit (`fit_window`) and its curvature errors (`_hessian_errors`), as a task for an executor"""
+    model, scan = model_scan
+    fit = fit_window(model, rv_grid, fit_vsini=opts['fit_vsini'], vsini0=opts['vsini'], vsini_max=opts['vsini_max'],
+                     scan=scan, near=near)
+    errs = _hessian_errors(model, fit, opts['fit_vsini'], resolution) if fit['ok'] else np.array([np.nan] * 2)
+    return fit, errs
 
 
 def _bootstrap_chunk(args) -> list[float]:
@@ -260,15 +270,14 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     seeds = C.child_seeds(rng, len(datas) * n_chunks)
     measurements = []
     models = [_Model(d, tpl, opts['poly_degree'], opts['epsilon'], opts['pad_kms']) for d in datas]
-    scans, near = _scans(models, rv_grid, opts['vsini'], resolution, joint)
-    for k, (d, window, model, scan) in enumerate(zip(datas, kept, models, scans, strict=True)):
-        fit = fit_window(model, rv_grid, fit_vsini=opts['fit_vsini'], vsini0=opts['vsini'],
-                         vsini_max=opts['vsini_max'], scan=scan, near=near)
+    scans, near = _scans(models, rv_grid, opts['vsini'], resolution, joint, executor=executor)
+    fits = C.pmap(partial(_fit_and_errors, rv_grid=rv_grid, near=near, opts=opts, resolution=resolution),
+                  list(zip(models, scans, strict=True)), executor)
+    for k, (d, window, model, (fit, errs)) in enumerate(zip(datas, kept, models, fits, strict=True)):
         flag = flag_grid | (C.FLAG_EDGE if fit['edge'] else 0) | (0 if fit['ok'] else C.FLAG_FIT_FAILED)
         nfree = opts['poly_degree'] + 1 + 1 + int(opts['fit_vsini'])
         dof = max(len(d.wave) - nfree, 1)
         chi2_red = fit['chi2'] / dof if fit['ok'] else np.nan
-        errs = _hessian_errors(model, fit, opts['fit_vsini'], resolution) if fit['ok'] else np.array([np.nan] * 2)
         scale = np.sqrt(max(1., chi2_red)) if np.isfinite(chi2_red) else np.nan  # never deflated (as the CCF)
         cov_err = float(errs[0] * scale)
         boot_std, boot = np.nan, np.array([])

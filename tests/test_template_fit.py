@@ -226,3 +226,19 @@ def test_a_window_cut_from_a_long_template_gives_the_same_chi2():
         assert np.isclose(cut.chi2(v, vsini), whole.chi2(v, vsini), rtol=1e-9)
     with pytest.raises(ValueError, match='does not cover'):
         tpl.crop(20000., 21000.)
+
+
+def test_segment_fits_on_worker_processes_match_the_serial_ones():
+    """The segments' scans and rotation fits run on the executor (pickled models); results never depend on it"""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    spec, truth = synth.make_spectrum(rv=30., resolution=20000., snr=20., wave_range=(8000., 8300.),
+                                      rng=np.random.default_rng(1))
+    cfg = _cfg(truth['template'], rv_min=-300., rv_max=300., segment_res=60., fit_vsini=True)
+    serial = template_fit.measure(spec, injection.full_region(spec), cfg, rng=np.random.default_rng(0))
+    with ProcessPoolExecutor(2, mp_context=multiprocessing.get_context('fork')) as ex:
+        par = template_fit.measure(spec, injection.full_region(spec), cfg, executor=ex, rng=np.random.default_rng(0))
+    assert len(serial.measurements) > 5
+    assert [m.rv for m in par.measurements] == [m.rv for m in serial.measurements]
+    assert [m.diagnostics['vsini'] for m in par.measurements] == [m.diagnostics['vsini'] for m in serial.measurements]
+    assert (par.rv, par.rv_err) == (serial.rv, serial.rv_err)
