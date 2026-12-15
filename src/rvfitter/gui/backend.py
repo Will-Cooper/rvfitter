@@ -53,6 +53,8 @@ class Backend(Protocol):
 
     def suggested_refits(self, result: Any) -> list[dict]: ...
 
+    def few_regions_note(self, result: Any) -> str: ...
+
     def refit(self, result: Any, cfg: Any, suggestion: Mapping[str, Any]) -> tuple[Any, Any]: ...
 
     def template_status(self, cfg: Any) -> dict[str, tuple[float, float] | None]: ...
@@ -165,6 +167,11 @@ class LazyBackend:
         """The template-edge guidance of ``result`` as actions (``refit.suggested_refits``)."""
         from rvfitter import refit
         return refit.suggested_refits(result)
+
+    def few_regions_note(self, result: Any) -> str:
+        """The methods of ``result`` whose RV rests on fewer than three regions, in one line ('' if none)."""
+        from rvfitter import results as res_mod
+        return res_mod.few_regions_note(result)
 
     def refit(self, result: Any, cfg: Any, suggestion: Mapping[str, Any]) -> tuple[Any, Any]:
         """

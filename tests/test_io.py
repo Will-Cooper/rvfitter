@@ -113,6 +113,41 @@ def test_wcs_linear_needs_medium(tmp_path):
     assert air.wave[0] > spec.wave[0]
 
 
+@pytest.mark.parametrize('extra, medium, source', [
+    ({'INSTRUME': 'DESI', 'TARGETID': 7}, 'vacuum', 'default:DESI'),
+    ({'FIBERID': 300, 'V_APRED': '0.17.16'}, 'vacuum', 'default:APOGEE'),
+    ({'INSTRUME': 'DESI', 'TARGETID': 7, 'AIRORVAC': 'air'}, 'air', 'header:AIRORVAC'),  # a header statement wins
+])
+def test_medium_of_survey_products_needs_no_setting(tmp_path, extra, medium, source):
+    path = _image(tmp_path / 'i.fits', {'CRVAL1': 7000., 'CDELT1': 5., 'CRPIX1': 1., 'OBJECT': 'X', **extra})
+    spec = io.read_spectrum(path)
+    assert (spec.meta['medium_in'], spec.meta['medium_source']) == (medium, source)
+
+
+def _two_wave_table(path, ucds):
+    """A table with columns WAVE, FLUX, ERR, WAVE_AIR whose TUCDn are ``ucds`` (ESO Phase 3 writes them)"""
+    wave = 7000. + 5. * np.arange(len(FLUX))
+    tab = fits.BinTableHDU.from_columns([fits.Column(name=n, format='D', array=a) for n, a in (
+        ('WAVE', wave), ('FLUX', FLUX), ('ERR', 0.1 * FLUX), ('WAVE_AIR', wave - 2.))])
+    for n, ucd in enumerate(ucds, 1):
+        tab.header[f'TUCD{n}'] = ucd
+    fits.HDUList([fits.PrimaryHDU(), tab]).writeto(path)
+    return path
+
+
+def test_air_is_read_from_the_ucd_of_the_wavelength_column_that_is_read(tmp_path):
+    flux_ucd = 'phot.flux.density;em.wl;src.net;meta.main'
+    eso = _two_wave_table(tmp_path / 'eso.fits', ['em.wl;obs.atmos', flux_ucd])  # ESO Phase 3: WAVE in air
+    spec = io.read_spectrum(eso)
+    assert (spec.meta['medium_in'], spec.meta['medium_source']) == ('air', 'header:TUCD1')
+    # the UCD of another wavelength column, of the flux column, or 'em.wl' alone says nothing about the one read
+    other = _two_wave_table(tmp_path / 'other.fits', ['em.wl', flux_ucd + ';obs.atmos', '', 'em.wl;obs.atmos'])
+    with pytest.raises(ValueError, match="medium='air'"):
+        io.read_spectrum(other)
+    picked = io.read_spectrum(other, columns={'wave': 'WAVE_AIR', 'flux': 'FLUX'})
+    assert (picked.meta['medium_in'], picked.meta['medium_source']) == ('air', 'header:TUCD4')
+
+
 def test_wcs_cd11_crpix_and_ctype_medium(tmp_path):
     path = _image(tmp_path / 'i.fits', {'CRVAL1': 7000., 'CD1_1': 5., 'CRPIX1': 11., 'CTYPE1': 'AWAV'})
     spec = io.read_spectrum(path)  # AWAV -> air, found automatically

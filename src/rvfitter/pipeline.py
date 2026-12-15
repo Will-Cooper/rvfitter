@@ -23,7 +23,7 @@ from .config import resolution_too_low
 from .methods import REGISTRY, binary, forward
 from .methods._common import check_grid_coverage
 from .refit import apply_patch, config_for_object, object_seed, plain
-from .results import EXCLUDE_FLAGS, FLAGS, total_err
+from .results import EXCLUDE_FLAGS, FLAGS, few_regions_note, total_err
 from .types import Measurement, MethodResult, ObjectResult, Spectrum
 
 __all__ = ['run', 'measure_object', 'refit_object', 'enabled_methods', 'region_selector', 'NoMethodsError']
@@ -346,9 +346,12 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
     if unknown:  # results._quad never counts an unknown term as 0
         bary_info['zp_flags'] |= wcorr.ZP_FLAGS['total_err_undefined']
         log.warning('%s: rv_total_err is NaN: %s unknown (zp flag total_err_undefined)', name, ', '.join(unknown))
-    return ObjectResult(object=name, files=[s.source for s in spectra], methods=results, adopted=adopted,
-                        systematics=sysd, barycentric=bary_info, binary=binary_info, config_hash=_config_hash(cfg),
-                        version=__version__)
+    result = ObjectResult(object=name, files=[s.source for s in spectra], methods=results, adopted=adopted,
+                          systematics=sysd, barycentric=bary_info, binary=binary_info, config_hash=_config_hash(cfg),
+                          version=__version__)
+    if note := few_regions_note(result):  # kept, and said: nothing in such a method checks one region with another
+        log.warning('%s: %s', name, note)
+    return result
 
 
 def _config_hash(cfg: Any) -> str:

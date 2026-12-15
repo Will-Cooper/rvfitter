@@ -14,8 +14,8 @@ import pandas as pd
 from .config import METHOD_NAMES, OUTPUT_FORMATS, dump, resolve_locations
 from .types import ObjectResult
 
-__all__ = ['FLAGS', 'EXCLUDE_FLAGS', 'TEMPLATE_COLUMNS', 'flag_names', 'to_table', 'details_table',
-           'write', 'summary_lines']
+__all__ = ['FLAGS', 'EXCLUDE_FLAGS', 'MIN_CHECKED_REGIONS', 'TEMPLATE_COLUMNS', 'flag_names', 'few_regions_text',
+           'few_regions_note', 'to_table', 'details_table', 'write', 'summary_lines']
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +56,8 @@ FLAGS: dict[str, int] = {
 
 #: Flags that exclude a measurement from a method's combination and from the adopted RV
 EXCLUDE_FLAGS = FLAGS['fit_failed'] | FLAGS['few_regions'] | FLAGS['not_converged'] | FLAGS['outlier']
+#: With fewer usable regions than this a method's RV is kept, and the user is told (`few_regions_note`)
+MIN_CHECKED_REGIONS = 3
 
 _FORMATS = {f'.{f}': f for f in OUTPUT_FORMATS} | {'.htm': 'html'}
 _NAN = float('nan')
@@ -65,6 +67,29 @@ def flag_names(flag: int) -> list[str]:
     """Names of the bits set in ``flag``"""
     flag = int(flag)
     return [name for name, bit in FLAGS.items() if flag & bit]
+
+
+def few_regions_text(measurements: Sequence[Any]) -> str:
+    """
+    'based on only one region (Na I 8185+Na I 8197)' when the usable measurements of a method cover fewer than
+    `MIN_CHECKED_REGIONS` regions (those of every epoch count once), else ''. With fewer than three, no region can
+    show another to be wrong, and with one the error holds no region-to-region scatter
+    """
+    names = list(dict.fromkeys(m.region.removeprefix('BAND ').removeprefix('CCF ') for m in measurements
+                               if math.isfinite(m.rv) and not m.flag & EXCLUDE_FLAGS))
+    if not 0 < len(names) < MIN_CHECKED_REGIONS:
+        return ''
+    return f'based on only {"one region" if len(names) == 1 else "two regions"} ({", ".join(names)})'
+
+
+def few_regions_note(result: ObjectResult) -> str:
+    """The methods of ``result`` whose RV rests on fewer than three regions, in one line ('' if none), e.g.
+    'template_fit and ccf: based on only one region (Na I 8185+Na I 8197).'"""
+    groups: dict[str, list[str]] = {}
+    for name, mres in result.methods.items():
+        if text := few_regions_text(mres.measurements):
+            groups.setdefault(text, []).append(name)
+    return ' '.join(f'{" and ".join(methods)}: {text}.' for text, methods in groups.items())
 
 
 def _num(value: Any) -> float:
