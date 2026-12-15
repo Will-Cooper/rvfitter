@@ -407,8 +407,9 @@ def _widen_teff(method: str, cands: list[Candidate], scores: list[float], score:
 
     The window teff_prior ± teff_window is a first guess, not a limit: while the best candidate has the lowest or
     highest Teff searched in its grid and the grid goes on, the grid points of the next teff_window [K] on that side
-    are scored too. A `templates.teff_range` the user set is a limit and is never widened. What is left at an edge
-    afterwards is at the end of the grid (or of that range), and is flagged as before.
+    (at least the grid's next Teff) are scored too. A `templates.teff_range` the user set is a limit and is never
+    widened. What is left at an edge afterwards is at the end of the grid (or of that range), and is flagged as
+    before.
     """
     t = cfg.templates
     if t.teff_range is not None or t.teff_prior is None:
@@ -419,12 +420,13 @@ def _widen_teff(method: str, cands: list[Candidate], scores: list[float], score:
             return cands, scores
         searched = sorted({c.param_dict['teff'] for c in cands if c.grid is best.grid})
         v = best.param_dict['teff']
-        if len(searched) < 2 or not (np.isclose(v, searched[0]) or np.isclose(v, searched[-1])):
-            return cands, scores
-        step = opts['teff_window']
-        rng = (searched[-1] + 1e-6, searched[-1] + step) if np.isclose(v, searched[-1]) else (
-            searched[0] - step, searched[0] - 1e-6)
-        new = _grid_candidates(t, best.grid, rng)
+        teffs = np.asarray(best.grid.axis_values('teff'), dtype=float)
+        new = []
+        for edge, sign in ((searched[0], -1.), (searched[-1], 1.)):  # one Teff searched: the best fit is at both
+            further = np.abs(teffs[(teffs - edge) * sign > 1e-6] - edge)
+            if np.isclose(v, edge) and len(further):
+                reach = max(opts['teff_window'], float(further.min()))  # at least the grid's next Teff
+                new += _grid_candidates(t, best.grid, tuple(sorted((edge + sign * 1e-6, edge + sign * reach))))
         if not new:
             return cands, scores
         log.info('%s: the best template (%s) is at the edge of the Teff window %g to %g K: also trying %g to %g K',

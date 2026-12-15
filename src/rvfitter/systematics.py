@@ -10,7 +10,7 @@ template-spread and wavelength zero-point terms are reported separately, plus th
 import copy
 import dataclasses
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import Executor
 from typing import Any
 
@@ -98,12 +98,15 @@ def common_window_rvs(results: Sequence[MethodResult | None], resolution: float,
 
 def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]], cfg: Any, *,
                             executor: Executor | None = None, rng: np.random.Generator,
-                            method: str = 'template_fit', teff_searched: tuple[float, float] | None = None) -> dict:
+                            method: str = 'template_fit',
+                            teff_searched: Mapping[str, tuple[float, float]] | None = None) -> dict:
     """
     RVs of one template method under every plausible template choice, and their spread
 
-    `teff_searched` is the Teff range the main fit ended up searching (`methods._common._widen_teff`); the
-    candidates here are taken from it, so that the best fit is the same one, unless `templates.teff_range` is set.
+    `teff_searched` {grid: (min, max)} is the Teff range the main fit ended up searching in each grid
+    (`methods._common._widen_teff`); the candidates here are those, so that the best fit is the same one, unless
+    `templates.teff_range` is set (then the main fit did not widen). The grid and window-mode diagnostics search
+    every grid over the union of those ranges.
 
     Returns 'templates' {label: rv} for each grid candidate (pinned) in the configured window mode, 'teff_steps'
     {label: rv} for the best-fitting candidate (least χ²) and the grid points one Teff step below and above it
@@ -121,8 +124,10 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
     """
     measure = REGISTRY[method]
     regs = regions.get(method, [])
-    if teff_searched is not None and cfg.templates.teff_range is None:
-        cfg = _pinned(cfg, teff_range=tuple(teff_searched))
+    widened = bool(teff_searched) and cfg.templates.teff_range is None
+    if widened:
+        cfg = _pinned(cfg, teff_range=(min(lo for lo, _ in teff_searched.values()),
+                                       max(hi for _, hi in teff_searched.values())))
     out: dict[str, Any] = dict(templates={}, teff_steps={}, grids={}, window_modes={}, sd_templates=np.nan,
                                sd_grids=np.nan, delta_modes=np.nan, total=np.nan,
                                windows_dropped={}, n_windows_dropped=0, n_windows_common=0, failed_templates=[])
@@ -148,6 +153,9 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
         # the candidates the main fit can choose from (a grid without a window's line is not one), so the Teff-step
         # reference is never a template that fitted fewer windows
         _, cands = C.covered_regions(method, regs, C.candidates(cfg, {'teff_window': 300.}))
+        if widened:  # the union range holds points of the other grids that the main fit never scored
+            cands = [c for c in cands if c.grid.name in teff_searched and teff_searched[c.grid.name][0] - 1e-6
+                     <= c.param_dict['teff'] <= teff_searched[c.grid.name][1] + 1e-6]
     except ValueError as exc:
         log.warning('template spread not measured (sys_template is NaN): %s', exc)
         return out

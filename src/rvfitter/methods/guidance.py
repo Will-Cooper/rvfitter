@@ -39,15 +39,15 @@ def template_summary(method: str, cands: Sequence, scores: Sequence[float], best
     keep in such a patch; None keeps the best grid only.
 
     Returns 'template_grid', 'template_label', 'template_<axis>' for teff, logg, met and alpha (NaN where the grid
-    has no such axis), 'template_chi2', 'template_at_edge', 'teff_searched' (the lowest and highest Teff tried in
-    the best grid), 'estimate' {axis: (mean, sd)} and 'edges' [dict].
+    has no such axis), 'template_chi2', 'template_at_edge', 'teff_searched' {grid: (lowest, highest Teff tried in
+    it)}, 'estimate' {axis: (mean, sd)} and 'edges' [dict].
     """
     scores = np.asarray(scores, dtype=float)
     ibest = cands.index(best)
     out: dict[str, Any] = dict(template_grid=best.grid.name if best.grid is not None else 'user',
                                template_label=best.label,
                                template_chi2=float(scores[ibest]) if len(scores) > ibest else np.nan,
-                               estimate={}, edges=[])
+                               estimate={}, edges=[], teff_searched={})
     for a in TEMPLATE_COLUMNS:
         out[f'template_{a}'] = np.nan
     if best.grid is None:
@@ -69,11 +69,12 @@ def template_summary(method: str, cands: Sequence, scores: Sequence[float], best
             if a in has:
                 mean = float(np.sum(w * vals))
                 out['estimate'][a] = (mean, float(np.sqrt(np.sum(w * (vals - mean) ** 2))))
+    for g in {c.grid.name: c.grid for c in cands if c.grid is not None}.values():
+        teffs = [c.param_dict['teff'] for c in cands if c.grid is g]
+        out['teff_searched'][g.name] = (float(min(teffs)), float(max(teffs)))
     grids = grid_names(tcfg) if tcfg is not None else [grid.name]
     for a in grid.axes:
         searched = sorted({c.param_dict[a] for c in cands if c.grid is grid})
-        if a == 'teff':
-            out['teff_searched'] = (float(searched[0]), float(searched[-1]))
         if len(searched) < 2:
             continue
         v = best.param_dict[a]

@@ -320,7 +320,7 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
             [x for x in results['linecentre'].measurements if np.isfinite(x.rv) and not x.flag & EXCLUDE_FLAGS])
     else:
         searched = next((s['teff_searched'] for x in results[spread_method].measurements
-                         if 'teff_searched' in (s := (x.diagnostics or {}).get('template_summary') or {})), None)
+                         if (s := (x.diagnostics or {}).get('template_summary'))), None)
         spread = systematics.template_spread_details(corrected[0], sels[0], cfg, executor=executor,
                                                      rng=rng.spawn(1)[0], method=spread_method,
                                                      teff_searched=searched)
