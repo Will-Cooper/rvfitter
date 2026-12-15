@@ -105,6 +105,24 @@ def test_outlier_cannot_mask_itself():
     assert [bool(m.flag & C.FLAG_OUTLIER) for m in ms] == [False, False, True, False, False]
 
 
+def test_two_regions_must_agree(caplog):
+    """Two regions far apart (a DESI late-M dwarf: Na I at 4 km/s, a spurious Li I minimum at 466) give no RV: nothing
+    says which is right. Two that differ within their errors combine, with a WARNING that three would check them"""
+    from rvfitter.types import Measurement
+    apart = [Measurement('template_fit', 'Na I', 4.3, 1.6), Measurement('template_fit', 'Li I', 465.8, 9.0)]
+    res = C.finish('template_fit', apart)
+    assert all(m.flag & C.FLAG_OUTLIER for m in apart) and res.n_regions == 0 and np.isnan(res.rv)
+    assert 'its two regions disagree' in caplog.text
+    caplog.clear()
+    close = [Measurement('template_fit', 'Na I', 4.3, 1.6), Measurement('template_fit', 'Rb I', 9.0, 3.0)]
+    res = C.finish('template_fit', close)
+    assert not any(m.flag & C.FLAG_OUTLIER for m in close) and res.n_regions == 2 and 4. < res.rv < 9.
+    assert '2 usable regions, fewer than the 3' in caplog.text
+    caplog.clear()
+    C.finish('template_fit', [Measurement('template_fit', str(i), v, 2.) for i, v in enumerate([20., 22., 25.])])
+    assert 'fewer than' not in caplog.text
+
+
 @pytest.mark.parametrize('method', ['template_fit', 'ccf', 'linecentre', 'lsd'])
 def test_low_resolution_refused(method):
     """Below the smallest catalogue r_min of a method's features (1000) the method refuses with a clear ValueError"""

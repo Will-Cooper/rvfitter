@@ -792,6 +792,7 @@ For galaxy kinematics we suggest `pPXF` (Cappellari & Emsellem 2004; Cappellari 
 
 The table lists the non-telluric features of the catalogue (`src/rvfitter/data/features.ecsv`), with the Teff range [K] and the minimum R at which each is used.
 Line centring uses the atomic lines; the template methods use windows around the well-modelled features (atomic lines and CO bandheads) below R 4500, and fall back to the full non-telluric spans, with a WARNING, when none applies; the poorly modelled bands enter only through the full spans.
+Li I 6710 is the exception among the atomic lines: it is measured by line centring but is no template window, because the grids keep their full lithium while most field dwarfs have burnt theirs, and a template with a line the star lacks can lock hundreds of km/s away.
 
 | Band | Atomic lines (line centring and feature windows) | Well-modelled bandheads | Poorly modelled bands |
 |---|---|---|---|
