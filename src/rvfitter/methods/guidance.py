@@ -39,7 +39,8 @@ def template_summary(method: str, cands: Sequence, scores: Sequence[float], best
     keep in such a patch; None keeps the best grid only.
 
     Returns 'template_grid', 'template_label', 'template_<axis>' for teff, logg, met and alpha (NaN where the grid
-    has no such axis), 'template_chi2', 'template_at_edge', 'estimate' {axis: (mean, sd)} and 'edges' [dict].
+    has no such axis), 'template_chi2', 'template_at_edge', 'teff_searched' (the lowest and highest Teff tried in
+    the best grid), 'estimate' {axis: (mean, sd)} and 'edges' [dict].
     """
     scores = np.asarray(scores, dtype=float)
     ibest = cands.index(best)
@@ -71,6 +72,8 @@ def template_summary(method: str, cands: Sequence, scores: Sequence[float], best
     grids = grid_names(tcfg) if tcfg is not None else [grid.name]
     for a in grid.axes:
         searched = sorted({c.param_dict[a] for c in cands if c.grid is grid})
+        if a == 'teff':
+            out['teff_searched'] = (float(searched[0]), float(searched[-1]))
         if len(searched) < 2:
             continue
         v = best.param_dict[a]

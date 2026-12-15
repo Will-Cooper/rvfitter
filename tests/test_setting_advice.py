@@ -27,7 +27,7 @@ def _values(advice):
 @pytest.mark.parametrize('name, expected', [
     ('gtc_osiris', {'input.telluric_corrected': True,
                     'velocity_frame.correction': None, 'templates.grid': 'sonora-diamondback',
-                    'templates.teff_range': (1800., 2400.), 'templates.logg_range': (4.5, 5.5),
+                    'templates.teff_range': None, 'templates.logg_range': (4.5, 5.5),
                     'regions.template_windows': 'features', 'calibration.zero_point_known': None,
                     'methods.enabled': ['template_fit', 'ccf', 'linecentre']}),
     ('near_infrared', {'input.medium': None, 'input.telluric_corrected': None, 'velocity_frame.correction': 'auto',
@@ -45,7 +45,7 @@ def test_setting_advice_for_the_examples(name, expected):
     if name == 'gtc_osiris':  # the velocity frame is unknown: the reader's note says what to do
         assert 'heliocentric' in advice['velocity_frame.correction'].reason
         assert advice['templates.grid'].reason.startswith('Silicate and iron clouds')
-        assert advice['templates.teff_range'].reason == 'Teff prior 2100 K ± 300 K.'
+        assert advice['templates.teff_range'].reason.startswith('Leave unset: 2100 K ± 300 K is searched')
     if name == 'jwst_mos':
         assert 'below 500' in advice['input.resolution'].reason
     if name == 'near_infrared':
@@ -94,6 +94,7 @@ def test_template_advice_follows_the_teff_source():
     _, cfg, spec = _example('jwst_ifu')
     fit = config.setting_advice(spec, cfg, fit_teff=1000.)
     assert fit['templates.grid'].value == 'sonora-elfowl' and 'last-fit Teff' in fit['templates.teff_range'].reason
+    assert fit['templates.teff_range'].value == (700., 1300.)
     cfg.templates.teff_prior = 5800.  # the prior wins over the fit; FGK: no catalogue features at this Teff
     hot = config.setting_advice(spec, cfg, fit_teff=1000.)
     assert hot['templates.grid'].value == 'bt-settl-agss2009' and hot['regions.template_windows'].value == 'full'

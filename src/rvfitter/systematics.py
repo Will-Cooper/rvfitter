@@ -98,9 +98,12 @@ def common_window_rvs(results: Sequence[MethodResult | None], resolution: float,
 
 def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]], cfg: Any, *,
                             executor: Executor | None = None, rng: np.random.Generator,
-                            method: str = 'template_fit') -> dict:
+                            method: str = 'template_fit', teff_searched: tuple[float, float] | None = None) -> dict:
     """
     RVs of one template method under every plausible template choice, and their spread
+
+    `teff_searched` is the Teff range the main fit ended up searching (`methods._common._widen_teff`); the
+    candidates here are taken from it, so that the best fit is the same one, unless `templates.teff_range` is set.
 
     Returns 'templates' {label: rv} for each grid candidate (pinned) in the configured window mode, 'teff_steps'
     {label: rv} for the best-fitting candidate (least χ²) and the grid points one Teff step below and above it
@@ -118,6 +121,8 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
     """
     measure = REGISTRY[method]
     regs = regions.get(method, [])
+    if teff_searched is not None and cfg.templates.teff_range is None:
+        cfg = _pinned(cfg, teff_range=tuple(teff_searched))
     out: dict[str, Any] = dict(templates={}, teff_steps={}, grids={}, window_modes={}, sd_templates=np.nan,
                                sd_grids=np.nan, delta_modes=np.nan, total=np.nan,
                                windows_dropped={}, n_windows_dropped=0, n_windows_common=0, failed_templates=[])

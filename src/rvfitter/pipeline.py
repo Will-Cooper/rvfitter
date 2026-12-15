@@ -319,8 +319,11 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
         sysd['template_spread'] = systematics.shape_template_spread(
             [x for x in results['linecentre'].measurements if np.isfinite(x.rv) and not x.flag & EXCLUDE_FLAGS])
     else:
+        searched = next((s['teff_searched'] for x in results[spread_method].measurements
+                         if 'teff_searched' in (s := (x.diagnostics or {}).get('template_summary') or {})), None)
         spread = systematics.template_spread_details(corrected[0], sels[0], cfg, executor=executor,
-                                                     rng=rng.spawn(1)[0], method=spread_method)
+                                                     rng=rng.spawn(1)[0], method=spread_method,
+                                                     teff_searched=searched)
         sysd['template_spread'] = float(spread['total'])
         sysd['template_window_delta'] = float(spread['delta_modes'])  # a diagnostic, not in sys_template
         sysd['template_grid_sd'] = float(spread['sd_grids'])  # a diagnostic (model choice), not in sys_template

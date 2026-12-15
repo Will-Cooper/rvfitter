@@ -1,5 +1,7 @@
 """Unit 3b: N-dimensional grids, best-template parameters, edge guidance, results columns and refit_object."""
 
+import sys
+
 import numpy as np
 import pytest
 
@@ -213,3 +215,31 @@ def test_svo_known_models_live():
     assert status['bt-settl-cifist']['ok'], status
     for name, st in status.items():
         print(f'{name}: {st}')
+
+
+def test_teff_window_from_the_prior_widens_to_the_best_fit(tmp_path, monkeypatch):
+    """A window teff_prior ± teff_window is widened while the best template sits at its edge; a set range is not"""
+    from rvfitter.methods import template_fit
+    from rvfitter.types import Region
+    monkeypatch.setattr(sys.modules[__name__], 'TEFFS', (1800., 1900., 2000., 2100., 2200., 2300.))
+    grid_dir = _grid4(tmp_path / 'g')
+    grid = T.TemplateGrid(grid_dir)
+    wave = np.exp(np.arange(np.log(7650.), np.log(8950.), 1. / 3000. / 2.5))
+
+    def fit(truth, **templates):
+        tpl = C.build_template(C.Candidate('truth', grid=grid, params=(truth, 5.0, 0., 0.)), 3000., (7600., 9000.))
+        flux = tpl.at(wave, 12.)
+        sigma = flux / 200.
+        spec = Spectrum(wave, flux + np.random.default_rng(0).normal(0., 1., len(wave)) * sigma, sigma, 3000., {}, 's')
+        cfg = cfg_of({'templates': {'local_dir': str(grid_dir), 'grid': 'toy4', **templates},
+                      'methods': {'options': {'template_fit': {'segment_res': 0, 'teff_window': 100.}}}})
+        res = template_fit.measure(spec, [Region('all', 'band', 7700., 8900.)], cfg, rng=np.random.default_rng(1))
+        return res.measurements[0].diagnostics['template_summary']
+
+    s = fit(2200., teff_prior=1900.)  # the window 1800-2000 K does not hold the star
+    assert s['template_teff'] == 2200. and s['teff_searched'] == (1800., 2300.)
+    assert not [e for e in s['edges'] if e['axis'] == 'teff']
+    s = fit(2300., teff_prior=1900.)  # the grid ends at the best fit: still an edge, and flagged
+    assert s['template_teff'] == 2300. and [e['direction'] for e in s['edges'] if e['axis'] == 'teff'] == ['high']
+    s = fit(2200., teff_prior=1900., teff_range=(1800., 2000.))  # a range the user set is a limit
+    assert s['template_teff'] == 2000. and s['teff_searched'] == (1800., 2000.)
