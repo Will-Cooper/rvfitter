@@ -160,8 +160,9 @@ def test_resolving_power_recorded_or_documented_by_the_product(tmp_path):
     width = 1. / (2.354820045 * r_true * 1e-4 * np.log(10.))
     width[:3] = 0.  # bad pixels have no width
     flux = np.where(loglam < 3.75, 1e-6, 50.)  # a red star
-    cols = [fits.Column(name=n, format='E', array=a) for n, a in (
-        ('flux', flux), ('loglam', loglam), ('ivar', np.ones(3000)), ('wdisp', width), ('model', flux), ('and_mask', np.zeros(3000)))]
+    arrays = {'flux': flux, 'loglam': loglam, 'ivar': np.ones(3000), 'wdisp': width, 'model': flux,
+              'and_mask': np.zeros(3000)}
+    cols = [fits.Column(name=n, format='E', array=a) for n, a in arrays.items()]
     head = fits.Header({'TELESCOP': 'SDSS 2.5-M', 'FIBERID': 3, 'VERS2D': 'v5_3_12', 'SPEC_ID': '1', 'VACUUM': True})
     path = tmp_path / 'spec-0266-51602-0003.fits'
     fits.HDUList([fits.PrimaryHDU(header=head), fits.BinTableHDU.from_columns(cols, name='COADD')]).writeto(path)

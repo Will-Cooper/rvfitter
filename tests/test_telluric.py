@@ -314,6 +314,7 @@ def test_telluric_curve_measured_from_an_uncorrected_input_without_sky():
 
 @pytest.mark.parametrize('corrected', [True, None])
 def test_telluric_not_measured_when_corrected_or_unknown(corrected, caplog):
+    caplog.set_level('INFO')
     raw = _no_sky_input(corrected)
     spec, info = wcorr.measure(raw, raw, _arc_cfg(), 'X')
     assert np.isnan(info['zp_tell_kms']) and 'telluric_zeropoint' not in spec.meta
