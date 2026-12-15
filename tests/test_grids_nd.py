@@ -1,5 +1,7 @@
 """Unit 3b: N-dimensional grids, best-template parameters, edge guidance, results columns and refit_object."""
 
+import sys
+
 import numpy as np
 import pytest
 
@@ -134,6 +136,20 @@ def test_edge_guidance_download(tmp_path):
     assert f'templates.grid = {["toy4", grid_name]}' in edge['message']
 
 
+def test_edge_guidance_offers_more_of_a_partly_downloaded_grid(tmp_path, monkeypatch):
+    """At the end of the files on disk, the same grid comes first when its published coverage goes on"""
+    grid = T.TemplateGrid(_grid4(tmp_path / 'g'))
+    monkeypatch.setitem(T.KNOWN_GRIDS, 'toy4', T.GridMeta('toy4', 'air', reference='toy', coverage={
+        'teff': (1800., 2000.), 'logg': (4.5, 5.5), 'met': (-2.5, 0.), 'alpha': (0., 0.2)}))
+    cands = _cands(grid, teff_range=(1800., 2000.), met_range=(-1., 0.))
+    best = next(c for c in cands if c.param_dict == dict(teff=1900., logg=5.0, met=-1., alpha=0.))
+    s = C.template_summary('ccf', cands, [10. if c is best else 50. for c in cands], best, 1000,
+                           config.TemplatesConfig(grid='toy4'))
+    (edge,) = s['edges']
+    assert edge['action'] == 'download' and edge['download']['grid'] == 'toy4'
+    assert edge['cfg_patch']['templates']['grid'] == ['toy4'] and 'on disk' in edge['message']
+
+
 def test_no_edge_inside(tmp_path):
     grid = T.TemplateGrid(_grid4(tmp_path / 'g'))
     cands = _cands(grid, teff_range=(1800., 2000.))
@@ -213,3 +229,44 @@ def test_svo_known_models_live():
     assert status['bt-settl-cifist']['ok'], status
     for name, st in status.items():
         print(f'{name}: {st}')
+
+
+def test_searched_teff_is_kept_per_grid(tmp_path):
+    """Each grid's own searched range: sys_template must not give one grid the range another was widened to"""
+    one, two = _grid4(tmp_path / 'one'), _grid4(tmp_path / 'two')
+    toml = two / 'rvfitter_grid.toml'
+    toml.write_text(toml.read_text().replace('toy4', 'toy5'))
+    cands = (_cands(T.TemplateGrid(one), teff_range=(1800., 1900.), met_range=(0., 0.))
+             + _cands(T.TemplateGrid(two), teff_range=(1900., 2000.), met_range=(0., 0.)))
+    s = C.template_summary('ccf', cands, [10.] + [50.] * (len(cands) - 1), cands[0], 1000)
+    assert s['teff_searched'] == {'toy4': (1800., 1900.), 'toy5': (1900., 2000.)}
+
+
+def test_teff_window_from_the_prior_widens_to_the_best_fit(tmp_path, monkeypatch):
+    """A window teff_prior ± teff_window is widened while the best template sits at its edge; a set range is not"""
+    from rvfitter.methods import template_fit
+    from rvfitter.types import Region
+    monkeypatch.setattr(sys.modules[__name__], 'TEFFS', (1800., 1900., 2000., 2100., 2200., 2300.))
+    grid_dir = _grid4(tmp_path / 'g')
+    grid = T.TemplateGrid(grid_dir)
+    wave = np.exp(np.arange(np.log(7650.), np.log(8950.), 1. / 3000. / 2.5))
+
+    def fit(truth, window=100., **templates):
+        tpl = C.build_template(C.Candidate('truth', grid=grid, params=(truth, 5.0, 0., 0.)), 3000., (7600., 9000.))
+        flux = tpl.at(wave, 12.)
+        sigma = flux / 200.
+        spec = Spectrum(wave, flux + np.random.default_rng(0).normal(0., 1., len(wave)) * sigma, sigma, 3000., {}, 's')
+        cfg = cfg_of({'templates': {'local_dir': str(grid_dir), 'grid': 'toy4', **templates},
+                      'methods': {'options': {'template_fit': {'segment_res': 0, 'teff_window': window}}}})
+        res = template_fit.measure(spec, [Region('all', 'band', 7700., 8900.)], cfg, rng=np.random.default_rng(1))
+        return res.measurements[0].diagnostics['template_summary']
+
+    s = fit(2200., teff_prior=1900.)  # the window 1800-2000 K does not hold the star
+    assert s['template_teff'] == 2200. and s['teff_searched'] == {'toy4': (1800., 2300.)}
+    assert not [e for e in s['edges'] if e['axis'] == 'teff']
+    s = fit(2300., teff_prior=1900.)  # the grid ends at the best fit: still an edge, and flagged
+    assert s['template_teff'] == 2300. and [e['direction'] for e in s['edges'] if e['axis'] == 'teff'] == ['high']
+    s = fit(2100., window=50., teff_prior=1900.)  # one Teff in the window: both sides, to the grid's next Teff
+    assert s['template_teff'] == 2100. and s['teff_searched'] == {'toy4': (1800., 2200.)}
+    s = fit(2200., teff_prior=1900., teff_range=(1800., 2000.))  # a range the user set is a limit
+    assert s['template_teff'] == 2000. and s['teff_searched'] == {'toy4': (1800., 2000.)}

@@ -67,7 +67,7 @@ def fakes(monkeypatch):
     monkeypatch.setattr(combine, 'hierarchical', hierarchical, raising=False)
     monkeypatch.setattr(systematics, 'wavelength_zero_point', lambda s, **kw: 0.5)
     monkeypatch.setattr(systematics, 'template_spread_details',
-                        lambda s, r, c, *, executor=None, rng, method: dict(
+                        lambda s, r, c, *, executor=None, rng, method, teff_searched: dict(
                             total=0.4, delta_modes=0.3, sd_grids=np.nan, n_windows_dropped=1, n_windows_common=5,
             failed_templates=[],
             window_modes=dict(full=1.3, features=1.)))
@@ -260,7 +260,7 @@ def test_template_spread_uses_an_enabled_template_method(fakes, monkeypatch, ena
     template_fit when it is not enabled (it had no regions: sys_template was NaN for ccf or lsd alone)"""
     seen = []
 
-    def details(s, sel, c, *, executor=None, rng, method):
+    def details(s, sel, c, *, executor=None, rng, method, teff_searched):
         assert method in sel  # its own selected regions
         seen.append(method)
         return dict(total=0.4, delta_modes=0.3, sd_grids=np.nan, n_windows_dropped=1, n_windows_common=5,

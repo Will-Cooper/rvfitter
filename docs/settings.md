@@ -244,7 +244,9 @@ Set it only for a local grid without metadata, for the same 82 km/s reason as [`
 ### `templates.teff_range`
 
 The Teff range searched, [min, max] in K; default unset, which means the [Teff prior](#templates-teff_prior) ± 300 K, or the whole grid without a prior.
-Narrow it when the spectral type is well known, to save time and avoid a poor template being chosen by noise; widen it when the type is uncertain.
+Unset, the window around the prior is a first guess: while the best template is at its edge and the grid goes on, the next 300 K on that side are tried too, so the best fit ends inside the range searched unless the grid itself ends there (flag `template_param_edge`).
+A range you set is a limit and is never widened.
+Set it when the spectral type is well known, to save time and avoid a poor template being chosen by noise.
 Give one value (e.g. `teff_range = 3000`) to fit only that Teff; it is saved as [3000, 3000].
 The ±300 K window is a compromise: it spans several grid steps (100 K) to allow for the scatter of the Teff–spectral-type relation, without letting the search reach templates whose molecular bands differ grossly from the target's.
 
@@ -286,6 +288,8 @@ The expected Teff, in K (e.g. from the spectral type); default unset.
 It chooses the features (each catalogue feature has a Teff range in which it is useful; e.g. Rb I 1000–2400 K, TiO 1900–3500 K) and centres the template search.
 If the prior drops every feature a method needs (e.g. `linecentre` at 3300 K, above every optical alkali line's range), that method fails with an error naming the prior and the dropped features with their Teff ranges.
 We recommend always setting it, e.g. ~2100 K for an L1.
+`rvfitter.spectral_type.teff('L1')` gives the Teff of a dwarf spectral type (O3 to Y4) from E. Mamajek's mean dwarf sequence (version 2022.04.16; Pecaut & Mamajek 2013, ApJS 208, 9).
+It is a first guess only: the template search widens its window when the best template is at the edge (see [`templates.teff_range`](#templates-teff_range)).
 Without it, every feature in the catalogue is considered and the whole grid is searched, which is slower and can admit features that are absent or blended at the target's Teff.
 A prior (Teff, or a set log g, [M/H] or [α/M] prior) more than one grid step beyond a configured grid that is available stops the run before anything is read, with an error naming the grid, its range and the request; within one step, the nearest grid point is used and the measurement flagged `template_grid_edge`.
 This is because a fit at the edge template is biased, not merely less precise: with a cache holding only BT-Settl-CIFIST 2600–4500 K, every L dwarf (1700–2100 K) was fitted with the 2600 K template, which shifted the whole sample by about +14 km/s.

@@ -833,11 +833,14 @@ def _template_advice(cfg: Config, regime: str, teff: float | None, source: str) 
     lo, hi = KNOWN_GRIDS[best].coverage['teff']
     glo, ghi = KNOWN_GRIDS[best].coverage['logg']
     half = TEMPLATE_DEFAULTS['teff_window']
+    # with a prior the unset range is already prior ± half, and it alone is widened while the best fit is at its edge
+    teff_range = SettingAdvice(None, f'Leave unset: {teff:.0f} K ± {half:.0f} K is searched, and further while the '
+                                     'best template is at the edge.') if t.teff_prior is not None else \
+        SettingAdvice((max(lo, teff - half), min(hi, teff + half)), f'{source} {teff:.0f} K ± {half:.0f} K.')
     return {
         'templates.grid': SettingAdvice(best, ranked[0][1] + f'; also {", ".join(g for g, _ in ranked[1:3])}'
                                         * (len(ranked) > 1) + '.'),
-        'templates.teff_range': SettingAdvice((max(lo, teff - half), min(hi, teff + half)),
-                                              f'{source} {teff:.0f} K ± {half:.0f} K.'),
+        'templates.teff_range': teff_range,
         'templates.logg_range': SettingAdvice((max(glo, 4.5), min(ghi, 5.5)),
                                               f'Field dwarfs at {teff:.0f} K; lower the minimum for young objects.')
         if teff < 4000. else SettingAdvice(None, f'At {teff:.0f} K giants are possible: search the whole grid.'),
