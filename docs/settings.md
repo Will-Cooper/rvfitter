@@ -423,6 +423,10 @@ The other mode is always run as a check: its RV difference is the `template_wind
 The adopted RV comes from a hierarchical model of all regions and methods, v = μ + δ_line + β_method + ε, in which the line-to-line scatter τ_line and the method-to-method scatter τ_method are marginalised under half-Cauchy priors.
 The adopted value is the posterior median of μ, and its error is half the central 68 per cent interval.
 This is because the region-to-region scatter is usually well above the formal errors (template mismatch, wavelength distortions), and a plain weighted mean would then let one region set the answer and understate the error.
+Before that, each method's regions must agree with each other.
+With three or more, a region more than 5 times the robust scatter of the others (and its own error) from their median is flagged `outlier` and left out.
+With two, nothing says which is right, so if they differ by more than 5 times their combined error both are flagged and the method gives no RV.
+A method with fewer than three usable regions logs a WARNING: its regions cannot check each other, and with one region its error has no region-to-region scatter in it.
 
 <a id="combine-tau_scale"></a>
 ### `combine.tau_scale`
