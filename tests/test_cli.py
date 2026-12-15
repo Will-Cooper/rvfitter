@@ -108,6 +108,42 @@ def test_measure_defaults_do_not_override_config():
     assert args.medium is None and args.bary is None and args.n_procs is None
 
 
+def test_spectral_type_sets_the_prior_and_the_grid():
+    from rvfitter import config
+    cfg = config.Config()
+    cli._apply_spectral_type(cfg, 'M8')
+    assert (cfg.templates.teff_prior, cfg.templates.grid) == config.for_spectral_type('M8')
+    assert cfg.templates.grid == 'phoenix-newera'
+    with pytest.raises(ValueError, match='use one'):  # the prior is now set
+        cli._apply_spectral_type(cfg, 'L5')
+    chosen = config.Config()
+    default = chosen.templates.grid
+    cli._apply_spectral_type(chosen, 'L5', keep_grid=True)
+    assert chosen.templates.grid == default and chosen.templates.teff_prior == config.for_spectral_type('L5')[0]
+    with pytest.raises(ValueError, match='spectral type'):
+        cli._apply_spectral_type(config.Config(), 'late M')
+
+
+@pytest.mark.parametrize('toml, kept', [('[templates]\ngrid = "bt-settl-cifist"\n', True), ('seed = 1\n', False),
+                                        ('[templates]\nlocal_dir = "/my/grid"\n', True)])
+def test_a_grid_named_in_the_config_file_is_kept(tmp_path, toml, kept):
+    path = tmp_path / 'c.toml'
+    path.write_text(toml)
+    assert cli._names_grid(str(path)) is kept  # even if it names the default grid
+
+
+def test_missing_grid_message_names_the_temperatures_to_download(monkeypatch, tmp_path):
+    from rvfitter import config
+    from rvfitter.methods import _common
+    monkeypatch.setenv('RVFITTER_CACHE', str(tmp_path))
+    t = config.TemplatesConfig(grid='phoenix-newera', teff_prior=2600.)
+    with pytest.raises(ValueError, match='download --grid phoenix-newera --teff 2200 3000"'):
+        _common.open_grid(t)
+    t.teff_prior = None
+    with pytest.raises(ValueError, match='download --grid phoenix-newera"'):
+        _common.open_grid(t)
+
+
 def test_run_no_objects_exit_1(monkeypatch, tmp_path):
     from rvfitter import config, pipeline
     ns = types.SimpleNamespace

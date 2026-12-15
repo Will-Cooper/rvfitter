@@ -157,7 +157,7 @@ The slit prior, reported in every mode, is 18.0 km/s: W = 1.23 arcsec (`DECKER` 
 The sky fills the slit, whilst the star's image is displaced towards the zenith by the atmospheric refraction R(λ), which is larger in the blue.
 The component of that displacement across the slit moves the star's light along the dispersion, so the star − sky zero point is not a constant but a + s·D(λ).
 Here, D(λ) = c g [R(λ) − R(λ_ref)] d(λ)/(s_spec λ) is the across-slit differential refraction as a velocity (d the dispersion, s_spec the plate scale along it, g the gain of the slit-clipped centroid, 0.72 for J1745−1640, and λ_ref the mean node wavelength), and s = sin(PA_slit − q) is the signed sine of the angle between the slit and the parallactic angle q (`calibration/dar.py`).
-R(λ) comes from ERFA's refraction model with the pressure, temperature and humidity of the raw header (otherwise a standard atmosphere, with a WARNING), and q and the zenith distance come from astropy, sampled over the exposure.
+R(λ) comes from ERFA's refraction model with the pressure, temperature and humidity of the raw header (otherwise a standard atmosphere, noted in the log), and q and the zenith distance come from astropy, sampled over the exposure.
 The reduced spec1d keeps none of the slit-angle keywords, so the raw-frame headers are read through `input.raw_header` (a path or glob) or `input.raw_header_dir` (matched by the frame number in `PypeIt`'s FILENAME).
 
 For GTC/OSIRIS, the raw header's PA is the sky position angle (east of north) of the detector +Y axis, which is the dispersion direction with the wavelength increasing along +Y, and the long slit lies along X, at PA + 90°.

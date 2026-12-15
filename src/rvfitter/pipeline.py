@@ -109,9 +109,10 @@ def _run_methods(spec: Spectrum, sel: dict, names: list[str], cfg: Any, executor
                  failures: Failures, on_step: StepCallback | None = None) -> dict[str, MethodResult]:
     def run(m: str) -> MethodResult:
         regs = sel.get(m, [])
-        if not regs and (why := regions.prior_refusal(spec, teff=cfg.templates.teff_prior, method=m,
-                                                      options=regions.options_for(cfg))):
-            raise ValueError(why)
+        if not regs:
+            given = dict(teff=cfg.templates.teff_prior, method=m, options=regions.options_for(cfg))
+            if why := regions.signal_refusal(spec, **given) or regions.prior_refusal(spec, **given):
+                raise ValueError(why)
         return REGISTRY[m](spec, regs, cfg, executor=executor, rng=rngs[m])
 
     out = {}
@@ -345,7 +346,8 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
                if v is None or not np.isfinite(v)]
     if unknown:  # results._quad never counts an unknown term as 0
         bary_info['zp_flags'] |= wcorr.ZP_FLAGS['total_err_undefined']
-        log.warning('%s: rv_total_err is NaN: %s unknown (zp flag total_err_undefined)', name, ', '.join(unknown))
+        log.warning('%s: no total error can be given, because %s cannot be computed for this spectrum: the RV error '
+                    'is the measurement error only (the log says what is missing)', name, ', '.join(unknown))
     result = ObjectResult(object=name, files=[s.source for s in spectra], methods=results, adopted=adopted,
                           systematics=sysd, barycentric=bary_info, binary=binary_info, config_hash=_config_hash(cfg),
                           version=__version__)

@@ -43,6 +43,7 @@ MASK_KINDS = ('telluric',)
 SKIP_KINDS = ('telluric', 'continuum')
 
 #: options shared by the template methods (ccf, template_fit)
+TEFF_STEP = 100.  # [K], the spacing of the model grids
 TEMPLATE_DEFAULTS: dict[str, Any] = dict(
     resolution=None,  # override the data's R
     rv_min=-500., rv_max=500.,  # search range [km/s]
@@ -454,6 +455,22 @@ def check_grid_coverage(tcfg: Any) -> None:
             grid.check_covers(prior_request(tcfg, grid))
 
 
+def search_teff_range(tcfg: Any, margin: float = 0.) -> tuple[float, float] | None:
+    """The Teff range [K] a run with these settings starts from: ``teff_range``, else the prior's window (widened by
+    ``margin``), else None (no prior: the whole grid)"""
+    if tcfg.teff_range is not None or tcfg.teff_prior is None:
+        return tcfg.teff_range and tuple(tcfg.teff_range)
+    half = TEMPLATE_DEFAULTS['teff_window'] + margin
+    return max(tcfg.teff_prior - half, 0.), tcfg.teff_prior + half
+
+
+def download_teff_range(tcfg: Any) -> tuple[float, float] | None:
+    """The Teff range [K] to download: `search_teff_range` and one grid step, which shows whether the fit wants to go
+    beyond the window. Not the whole widening (`_widen_teff`): a model can be a 125 MB download, and a best fit at
+    the edge of the files on disk is reported with the command that fetches more"""
+    return search_teff_range(tcfg, margin=TEFF_STEP)
+
+
 def grid_directory(tcfg: Any, name: str) -> Path | None:
     """The directory of configured grid `name`: its `local_dir`, else the download cache if a download finished there
     (it has the manifest that `templates.download` writes last; a failed download's leftovers count as missing), else
@@ -480,8 +497,10 @@ def open_grid(tcfg: Any, name: str | None = None):
     name = name or names[0]
     directory = grid_directory(tcfg, name)
     if directory is None:
+        teff = download_teff_range(tcfg)
+        span = '' if teff is None else f' --teff {teff[0]:.0f} {teff[1]:.0f}'
         raise ValueError(f'no templates for grid {name}: set templates.local_dir, or run "rvfitter templates '
-                         f'download --grid {name}", or give the method option "template"')
+                         f'download --grid {name}{span}", or give the method option "template"')
     directory = directory.expanduser().resolve()
     # every file's (name, mtime, size): an in-place overwrite changes no directory mtime but does change these
     with os.scandir(directory) as entries:

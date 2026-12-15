@@ -46,6 +46,7 @@ SITES: dict[str, tuple[float, float, float]] = {
     'salt': (-32.3760, 20.8120, 1798.),
     'subaru': (19.8255, -155.4761, 4163.),
     'lbt': (32.7013, -109.8891, 3221.),
+    'apo': (32.7803, -105.8203, 2788.),  # Apache Point (SDSS 2.5 m, APOGEE-North)
     'ctio': (-30.1653, -70.8150, 2215.),  # Cerro Tololo (Blanco 4-m, ARCoIRIS): astropy EarthLocation.of_site('ctio')
 }
 # Lower-case substrings found in TELESCOP/OBSERVAT strings -> key of SITES (first match wins)
@@ -61,6 +62,7 @@ _ALIASES: tuple[tuple[str, str], ...] = (
     ('mcdonald', 'mcdonald'), ('palomar', 'palomar'), ('kitt peak', 'kitt_peak'), ('kpno', 'kitt_peak'),
     ('la silla', 'la_silla'), ('lasilla', 'la_silla'), ('salt', 'salt'), ('southern african large', 'salt'),
     ('subaru', 'subaru'), ('lbt', 'lbt'), ('large binocular', 'lbt'),
+    ('apo25m', 'apo'), ('lco25m', 'magellan'),  # TELESCOP of the APOGEE visit spectra
     ('ctio', 'ctio'), ('cerro tololo', 'ctio'), ('blanco', 'ctio'),
 )
 
@@ -227,7 +229,7 @@ class FrameStatus:
         """One plain line: what will happen and its size"""
         kms = f'{self.kms:+.1f}'.replace('-', '−')
         return {
-            'corrected': f'Header says {self.frame} ({self.detail}): none applied',
+            'corrected': f'Already {self.frame} ({self.detail}): no correction applied',
             'computed': f'Not corrected: rvfitter applies {kms} km/s ({self.detail})',
             'header_value': f'Not corrected: rvfitter applies {kms} km/s from the header ({self.detail})',
             'skip': f'You said already corrected ({self.frame}): none applied; if it is not, RVs are off by up to '
@@ -247,7 +249,7 @@ def _bound(meta: Mapping[str, Any]) -> float:
 def settle_airmass(spectrum: Spectrum, overrides: Mapping[str, Any] | None, name: str) -> Spectrum:
     """
     The spectrum with meta ``airmass`` computed (sec z at mid-exposure from RA/Dec, time and site, ``overrides`` as
-    in `status`; meta ``airmass_source`` 'computed', WARNING) when the header's is missing or a number below 1 (a
+    in `status`; meta ``airmass_source`` 'computed', INFO) when the header's is missing or a number below 1 (a
     placeholder such as -1); unchanged when the header value is valid, malformed or NaN, or the inputs are
     incomplete (then `regions.meta_airmass` assumes or raises as before). A star below the horizon raises.
     """
@@ -265,7 +267,7 @@ def settle_airmass(spectrum: Spectrum, overrides: Mapping[str, Any] | None, name
         raise ValueError(f'{name}: the star is {altaz.alt.deg:.1f} deg below the horizon at MJD {float(mjd):.5f}: '
                          'the RA/Dec, time or site is wrong')
     x = float(altaz.secz)
-    log.warning('%s: header airmass %r; using %.3f computed from RA/Dec, mid-exposure time and site', name,
+    log.info('%s: header airmass %r; using %.3f computed from RA/Dec, mid-exposure time and site', name,
                 spectrum.meta.get('airmass'), x)
     return dataclasses.replace(spectrum, meta={**spectrum.meta, 'airmass': x, 'airmass_source': 'computed'})
 
@@ -322,8 +324,8 @@ def correction(spectrum: Spectrum, mode: str = 'auto', frame: str = 'barycentric
         raise ValueError(f'Cannot compute the velocity correction for {name}: {st.detail} (supply them in '
                          'velocity_frame.overrides)')
     if st.state == 'corrected' and st.frame != frame:
-        log.warning('Spectrum is already corrected to the %s frame (%s) but %s was requested; the difference is up '
-                    'to ~0.02 km/s and is not corrected', st.frame, st.detail, frame)
+        log.info('%s: already corrected to the %s frame (%s) but %s was requested; the difference is up to '
+                 '~0.02 km/s and is not corrected', name, st.frame, st.detail, frame)
     elif st.header_says:
         log.warning("%s: velocity_frame.correction = 'apply' adds %+.3f km/s although the header says the spectrum "
                     'is already corrected (%s); if the header is right, the RVs are off by that amount', name, st.kms,

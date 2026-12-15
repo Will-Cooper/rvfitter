@@ -15,6 +15,25 @@ def test_stdout_and_file(tmp_path, capsys):
     assert 'hello info' in text and 'hidden debug' in text and text.startswith('20')
 
 
+def test_brief_console_shows_results_and_warnings_and_the_log_everything(tmp_path, capsys):
+    def say():
+        logging.getLogger('rvfitter.pipeline').info('adopted RV')
+        logging.getLogger('rvfitter.regions').info('a detail')
+        logging.getLogger('rvfitter.regions').warning('a warning')
+    logging_setup.configure(0, tmp_path / 'x.log', brief=True)
+    say()
+    out = capsys.readouterr().out
+    assert 'adopted RV' in out and 'a warning' in out and 'a detail' not in out
+    assert 'a detail' in (tmp_path / 'x.log').read_text()
+    logging_setup.configure(1, brief=True)
+    say()
+    assert 'a detail' in capsys.readouterr().out
+    logging_setup.configure(-1, brief=True)
+    say()
+    out = capsys.readouterr().out
+    assert 'adopted RV' not in out and 'a warning' in out
+
+
 def test_levels(capsys):
     logging_setup.configure(1)
     logging.getLogger('rvfitter.t').debug('dbg')

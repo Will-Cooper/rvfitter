@@ -49,7 +49,7 @@ def fakes(monkeypatch):
     calls = {}
 
     def select(s, **kw):
-        calls['select'] = kw
+        calls.setdefault('select', kw)  # the first call is the run's; later ones ask why a method has no regions
         return {m: [] for m in kw['methods']}
 
     monkeypatch.setattr(regions, 'select', select, raising=False)

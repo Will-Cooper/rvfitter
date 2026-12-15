@@ -59,6 +59,8 @@ class Backend(Protocol):
 
     def template_status(self, cfg: Any) -> dict[str, tuple[float, float] | None]: ...
 
+    def missing_templates(self, cfg: Any) -> list[str]: ...
+
     def template_methods(self, cfg: Any) -> list[str]: ...
 
     def download_templates(self, cfg: Any, grids: Sequence[str], source_dir: str | None = None) -> None: ...
@@ -197,6 +199,25 @@ class LazyBackend:
                 templates.TemplateGrid(directory, grid=name, verify=False).bounds()['teff']
         return out
 
+    def missing_templates(self, cfg: Any) -> list[str]:
+        """The configured grids to download before a run: not present, or (in the cache) without templates that the
+        Teff range to search needs and the published grid has"""
+        from rvfitter import templates
+        from rvfitter.methods import _common as C
+        t = cfg.templates
+        local, need = t.local_dir or {}, C.search_teff_range(t)
+        out = []
+        for i, (name, found) in enumerate(self.template_status(cfg).items()):
+            own_folder = name in local if isinstance(local, dict) else i == 0
+            if found is None:
+                out.append(name)
+            elif need is not None and not own_folder and name in templates.KNOWN_GRIDS:
+                first, last = templates.KNOWN_GRIDS[name].coverage['teff']
+                lo, hi = max(need[0], first), min(need[1], last)
+                if lo <= hi and (found[0] - lo >= C.TEFF_STEP or hi - found[1] >= C.TEFF_STEP):
+                    out.append(name)
+        return out
+
     def template_methods(self, cfg: Any) -> list[str]:
         """The enabled methods that read the template grid (`pipeline.template_methods`)"""
         from rvfitter import pipeline
@@ -204,12 +225,15 @@ class LazyBackend:
 
     def download_templates(self, cfg: Any, grids: Sequence[str], source_dir: str | None = None) -> None:
         """
-        Download ``grids`` into the cache over the configured parameter ranges (unset: ``templates.download``'s), or
+        Download ``grids`` into the cache over the configured parameter ranges (unset: the Teff prior's window, and
+        ``templates.download``'s defaults), or
         convert them from the original files in the folder ``source_dir`` (no download)
         """
         from rvfitter import templates
+        from rvfitter.methods import _common as C
         t = cfg.templates
-        ranges: dict[str, Any] = {k: tuple(v) for k, v in (('teff_range', t.teff_range), ('logg_range', t.logg_range),
+        ranges: dict[str, Any] = {k: tuple(v) for k, v in (('teff_range', C.download_teff_range(t)),
+                                                           ('logg_range', t.logg_range),
                                                            ('met_range', t.met_range), ('alpha_range', t.alpha_range))
                                   if v is not None}
         if t.ranges:

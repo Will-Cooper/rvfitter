@@ -46,8 +46,8 @@ def test_auto_skips_when_corrected(key):
     assert correction(_spec(**{key: value}, **FULL), 'auto') == (0., 'header')
 
 
-def test_frame_mismatch_warns(caplog):
-    with caplog.at_level(logging.WARNING):
+def test_frame_mismatch_is_noted(caplog):
+    with caplog.at_level(logging.INFO):
         assert correction(_spec(frame_in='heliocentric', **FULL), 'auto', 'barycentric') == (0., 'header')
     assert any('requested' in r.message for r in caplog.records)
 
@@ -192,6 +192,7 @@ def test_coadd_without_spec1d_frame_message(tmp_path, caplog):
     spec = io.read_spectrum(tmp_path / 'X_tellcorr.fits')
     assert 'probably heliocentric' in spec.meta['frame_note']
     caplog.clear()
+    caplog.set_level(logging.INFO)
     assert correction(spec, 'auto') == (0., 'unknown')
     assert 'probably heliocentric' in caplog.text and 'observed' not in caplog.text
     assert regions.meta_airmass(spec.meta, 1., 'the telluric band depths') == 1.
@@ -202,7 +203,7 @@ def test_status_corrected_names_the_keyword_and_frame():
     from rvfitter.barycentric import status
     st = status(_spec(frame_in='heliocentric', frame_source='header:VEL_TYPE', **FULL))
     assert (st.state, st.kms, st.frame) == ('corrected', 0., 'heliocentric')
-    assert st.text == 'Header says heliocentric (VEL_TYPE): none applied'
+    assert st.text == 'Already heliocentric (VEL_TYPE): no correction applied'
 
 
 def test_status_computable_gives_the_value():
@@ -238,6 +239,7 @@ def _zenith_spec(airmass, dec_offset=0.):
 
 @pytest.mark.parametrize('airmass', [-1., None])
 def test_airmass_computed_when_missing_or_placeholder(airmass, caplog):
+    caplog.set_level(logging.INFO)
     out = settle_airmass(_zenith_spec(airmass), None, 'X')
     assert out.meta['airmass_source'] == 'computed' and abs(out.meta['airmass'] - 1.) < 1e-3
     assert any('computed from RA/Dec' in r.message for r in caplog.records)

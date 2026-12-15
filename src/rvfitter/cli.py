@@ -7,6 +7,7 @@ import importlib
 import logging
 import os
 import sys
+import tomllib
 import urllib.request
 from pathlib import Path
 
@@ -28,11 +29,13 @@ LAZY = {
 SVO_URL = 'https://svo2.cab.inta-csic.es/theory/newov2/index.php'
 ZENODO_URL = 'https://zenodo.org'
 NET_TIMEOUT = 3  # s
+LOG_NAME = 'rvfitter.log'  # beside the output table: every step, whatever the console shows
+SPT_HELP = 'spectral type of the star(s), e.g. M8 or L2.5: chooses the template grid and the temperatures to search'
 
 
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument('-v', '--verbose', action='store_true', help='show DEBUG messages on the console')
+    common.add_argument('-v', '--verbose', action='store_true', help='show every step on the console')
     common.add_argument('-q', '--quiet', action='store_true', help='show only warnings and errors')
 
     parser = argparse.ArgumentParser(prog='rvfitter', description='Radial velocities of brown dwarfs.')
@@ -42,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('measure', parents=[common], help='measure RVs of a spectrum, directory or archive')
     p.add_argument('path', help='spectrum file, directory, .zip or tarball')
     p.add_argument('--config', help='TOML configuration file')
+    p.add_argument('--spt', help=SPT_HELP)
     p.add_argument('--methods', help='comma-separated list of methods (default: from the config)')
     p.add_argument('--out', default='results.csv', help='output table (default: results.csv)')
     p.add_argument('--format', dest='formats', help='comma-separated output formats: csv,json,tsv,html')
@@ -59,6 +63,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser('init', parents=[common], help='write a default config for a spectrum')
     p.add_argument('spectrum', help='spectrum file the defaults are derived from')
+    p.add_argument('--spt', help=SPT_HELP)
     p.add_argument('-o', '--output', default='rvfitter.toml', help='config file to write (default: rvfitter.toml)')
 
     p = sub.add_parser('doctor', parents=[common], help='check the installation')
@@ -84,16 +89,37 @@ def _finish(res, failures: list[tuple[str, str]], out: Path, formats, cfg) -> in
     for line in results.summary_lines(res):
         log.info(line)
     results.write(res, out, formats, config=cfg)
+    log.info('Every step and assumption is in %s', out.parent / LOG_NAME)
     if cfg.output.plots:
         plotting.save_all(res, out.parent, cfg.output.plot_style)
     return 2 if failures else 0
+
+
+def _names_grid(config_file: str) -> bool:
+    """Whether the TOML file itself chooses the template grid (the loaded config also has the default)"""
+    return bool({'grid', 'local_dir'} & tomllib.loads(Path(config_file).read_text()).get('templates', {}).keys())
+
+
+def _apply_spectral_type(cfg, spt: str, keep_grid: bool = False) -> None:
+    """Set the Teff prior of ``spt`` and, unless ``keep_grid``, its grid in ``cfg``"""
+    from . import config
+
+    t = cfg.templates
+    if t.teff_prior is not None:
+        raise ValueError(f'--spt {spt} and templates.teff_prior = {t.teff_prior:.0f} in the config both give the '
+                         'temperature of the star: use one')
+    t.teff_prior, grid = config.for_spectral_type(spt)
+    if not keep_grid:
+        t.grid = grid
+    log.info('Spectral type %s: searching around %.0f K with the templates %s', spt, t.teff_prior,
+             t.grid if isinstance(t.grid, str) else ', '.join(t.grid))
 
 
 def _cmd_measure(args) -> int:
     from . import config, pipeline
 
     out = Path(args.out)
-    logging_setup.configure(_verbosity(args), out.parent / 'rvfitter.log')
+    logging_setup.configure(_verbosity(args), out.parent / LOG_NAME, brief=True)
     if args.config:
         cfg = config.load(args.config)
     else:
@@ -118,6 +144,8 @@ def _cmd_measure(args) -> int:
         cfg.input.medium = args.medium
     if args.bary:
         cfg.velocity_frame.correction = args.bary
+    if args.spt:
+        _apply_spectral_type(cfg, args.spt, keep_grid=bool(args.config) and _names_grid(args.config))
     cfg.validate()
     failures: list[tuple[str, str]] = []
     res = pipeline.run(cfg, n_procs=args.n_procs, failures=failures)
@@ -135,7 +163,7 @@ def _cmd_run(args) -> int:
         log.error('The config %s names no input paths', args.config)
         return 1
     out = Path(cfg.output.path or 'results.csv')
-    logging_setup.configure(_verbosity(args), out.parent / 'rvfitter.log')
+    logging_setup.configure(_verbosity(args), out.parent / LOG_NAME, brief=True)
     failures: list[tuple[str, str]] = []
     res = pipeline.run(cfg, inputs, n_procs=args.n_procs, failures=failures)
     return _finish(res, failures, out, cfg.output.formats or None, cfg)
@@ -146,6 +174,8 @@ def _cmd_init(args) -> int:
 
     spec = io.read_spectrum(Path(args.spectrum))
     cfg = config.default_for(spec)
+    if args.spt:
+        _apply_spectral_type(cfg, args.spt)
     config.dump(cfg, Path(args.output))
     log.info('Wrote default config to %s', args.output)
     return 0

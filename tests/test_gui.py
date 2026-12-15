@@ -12,6 +12,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QSettings  # noqa: E402
 
 from gui_fakes import FakeBackend, FakeConfig  # noqa: E402
+from rvfitter import config  # noqa: E402
 from rvfitter.gui.window import MainWindow  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -62,7 +63,7 @@ def test_settings_round_trip(win):
     cfg.velocity_frame.correction = 'skip'
     cfg.methods.enabled = ['template_fit']
     cfg.templates.local_dir = '/data/templates'
-    cfg.templates.teff_prior = (1800.0, 2400.0)
+    cfg.templates.teff_prior = 1800.0
     cfg.parallel.n_procs = 3
     cfg.seed = 7
     cfg.output.formats = ['csv', 'html']
@@ -347,6 +348,63 @@ def test_measure_without_template_methods_and_none_left(qtbot, win, backend, spe
     monkeypatch.setattr(QMessageBox, 'warning', lambda *a: shown.append(a[1]))
     assert win.run() is None
     assert shown == ['Nothing to measure'] and not backend.runs
+
+
+def test_spectral_type_box_sets_the_temperature_and_the_grid(win):
+    setup = win.setup
+    setup.spt.setText('M8')
+    setup.spt.textEdited.emit('M8')
+    cfg = win.current_config()
+    teff, grid = config.for_spectral_type('M8')
+    assert (cfg.templates.teff_prior, cfg.templates.grid) == (teff, grid)
+    assert 'K' in setup.spt_status.text() and 'spectral type' in setup.tags['templates.grid'].text()
+    win.set_config(cfg)  # e.g. the Advanced dialog, nothing changed
+    assert setup.spt.text() == 'M8'
+    cfg.templates.teff_prior = 2000.  # changed there: the box no longer says where the prior came from
+    win.set_config(cfg)
+    assert setup.spt.text() == '' and '2000 K' in setup.spt_status.text()
+
+
+def test_clearing_the_spectral_type_restores_the_defaults_and_keeps_the_users_grid(win):
+    setup, default = win.setup, win.current_config().templates
+    setup.spt.textEdited.emit('L5')
+    setup.spt.textEdited.emit('')
+    t = win.current_config().templates
+    assert t.teff_prior is None and t.grid == default.grid
+    setup.sources['templates.grid'] = 'user'
+    setup.spt.textEdited.emit('L5')
+    t = win.current_config().templates
+    assert t.teff_prior == config.for_spectral_type('L5')[0] and t.grid == default.grid
+
+
+def test_an_unreadable_spectral_type_stops_the_run(qtbot, win, backend, spectra_dir, monkeypatch):
+    _load(qtbot, win, spectra_dir)
+    errors = []
+    monkeypatch.setattr(win, '_error', lambda title, text: errors.append(text))
+    win.setup.spt.textEdited.emit('late M')
+    assert win.run() is None and 'late M' in errors[0] and not backend.runs
+
+
+def test_missing_templates_needs_the_grid_at_the_stars_temperature(monkeypatch):
+    from rvfitter.gui.backend import LazyBackend
+    be, cfg = LazyBackend(), config.Config()
+    cfg.templates.grid = 'phoenix-newera'
+    have = {'phoenix-newera': (2300., 2700.)}
+    monkeypatch.setattr(be, 'template_status', lambda c: have)
+    assert be.missing_templates(cfg) == []  # no prior: what is there is used
+    cfg.templates.teff_prior = 2900.
+    assert be.missing_templates(cfg) == ['phoenix-newera']
+    cfg.templates.teff_prior = 2450.  # 2300 (the grid's end) to 2750 K: nothing on disk is lacking
+    assert be.missing_templates(cfg) == []
+    cfg.templates.teff_range = (2300., 3000.)  # a range the user set needs all of it
+    assert be.missing_templates(cfg) == ['phoenix-newera']
+    cfg.templates.teff_range = None
+    cfg.templates.teff_prior = 1500.  # the published grid does not go there: downloading cannot help
+    assert be.missing_templates(cfg) == []
+    cfg.templates.teff_prior, cfg.templates.local_dir = 2900., '/my/grid'  # the user's own folder is used as it is
+    assert be.missing_templates(cfg) == []
+    have['phoenix-newera'] = None
+    assert be.missing_templates(cfg) == ['phoenix-newera']
 
 
 def test_lazy_backend_template_status_and_methods(tmp_path, monkeypatch):

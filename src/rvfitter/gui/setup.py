@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..config import METHOD_LABELS, method_advice, regime_for, resolution_too_low
+from ..config import METHOD_LABELS, for_spectral_type, method_advice, regime_for, resolution_too_low
 from ..io import CUBE_RADIUS_DEFAULT
 from . import theme
 from .forms import METHOD_TIPS, TIPS, Editor, guide_url, make_editor
@@ -34,7 +34,8 @@ FIELDS = (
     ('templates.grid', 'Templates'),
 )
 SOURCE_TEXT = {'header': 'from header', 'estimated': 'estimated: check', 'implausible': 'estimate out of range: type R',
-               'default': 'default', 'user': 'set by you'}
+               'default': 'default', 'user': 'set by you', 'spt': 'from the spectral type',
+               'documented': 'documented for this survey'}
 FRAME_PATH = 'velocity_frame.correction'
 # the README / settings-guide box on the two settings that move RVs by tens of km/s
 BIG_SETTINGS_LINK = f' <a href="{guide_url("two-settings")}">Why this matters</a>'
@@ -84,6 +85,15 @@ class SetupPanel(QWidget):
             lab.setWordWrap(True)
             lab.setOpenExternalLinks(True)
         self.grid_status = QLabel()
+        self.spt = QLineEdit()  # fills templates.teff_prior and the Templates box; not a setting of its own
+        self.spt.setPlaceholderText('optional, e.g. M8 or L2.5')
+        self.spt.setToolTip('The spectral type of the star (of every object opened). It chooses the template grid and '
+                            'the temperatures to search, which is faster and more reliable than searching them all.')
+        self.spt.textEdited.connect(self._spt_edited)
+        self.spt_status = QLabel()
+        self.spt_error = ''  # why the box's text is not a usable spectral type (Measure RVs then refuses)
+        self._spt_teff: float | None = None  # the Teff prior the box last set
+        self._plain_grid = copy.deepcopy(cfg.templates.grid)  # the Templates box without a spectral type
         self.cfg = copy.deepcopy(cfg)
         self.editors: dict[str, Editor] = {}
         self.tags: dict[str, QLabel] = {}
@@ -105,6 +115,10 @@ class SetupPanel(QWidget):
         self._brightest: tuple[int, int] | None = None  # brightest spaxel of the loaded cube; None: no cube
         form = QFormLayout()
         self.form = form
+        spt_row = QHBoxLayout()
+        spt_row.addWidget(self.spt)
+        spt_row.addWidget(self.spt_status, 1)
+        form.addRow('Spectral type', spt_row)
         for path, label in FIELDS:
             tp, f = _field(type(cfg), path)
             ed = make_editor(tp, f, path, TIPS)
@@ -169,6 +183,34 @@ class SetupPanel(QWidget):
             except ValueError:  # not (yet) a number: keep the advice for the last one
                 pass
 
+    def _spt_edited(self, text: str) -> None:
+        """Set the Teff prior and, unless the user chose the grid, the grid from the spectral type (empty or not yet
+        a spectral type: neither)"""
+        teff, grid = None, self._plain_grid
+        error = ''
+        if text.strip():
+            try:
+                teff, grid = for_spectral_type(text)
+            except ValueError as exc:
+                error = str(exc)
+        self.cfg.templates.teff_prior = self._spt_teff = teff
+        if self.sources[GRID_PATH] != 'user':
+            self.editors[GRID_PATH].set(grid)
+            self.sources[GRID_PATH] = 'default' if teff is None else 'spt'
+            self._show_tag(GRID_PATH)
+        self._show_spt_status(error)
+        if not error:
+            self.show_grid_status()
+
+    def _show_spt_status(self, error: str = '') -> None:
+        """Beside the spectral type: the temperature it stands for, what happens without one, or why it is no type"""
+        teff = self.cfg.templates.teff_prior
+        self.spt_error = error
+        self.spt_status.setText(error or (f'about {teff:.0f} K' if teff is not None else
+                                          'not given: every template temperature is tried (slower)'))
+        self.spt_status.setStyleSheet(f'color: {theme.colour("flagged", self.spt_status.palette()).name()}'
+                                      if error else '')
+
     def show_grid_status(self) -> None:
         """Say whether each selected grid is present locally and over which Teff range"""
         try:
@@ -194,6 +236,10 @@ class SetupPanel(QWidget):
             ed.set(_get(self.cfg, path))
             self.sources[path] = sources[path]
             self._show_tag(path)
+        if self.cfg.templates.teff_prior != self._spt_teff or self.spt_error:  # the prior is no longer the box's
+            self.spt.clear()
+            self._spt_teff = None
+        self._show_spt_status()
         self.show_grid_status()
         self.show_cube(self._brightest)
         if self._detected:  # programmatic sets emit no edit signal: the advice follows the new R and methods here
@@ -233,7 +279,7 @@ class SetupPanel(QWidget):
         self.detected.setText(f'Detected for {name}: {description}')
         if self.sources[R_PATH] != 'user':
             src = 'implausible' if meta.get('resolution_implausible') else \
-                'estimated' if r_src == 'estimated' else 'header'
+                r_src if r_src in ('estimated', 'documented') else 'header'
             self.editors[R_PATH].set(None)
             self.editors[R_PATH].edit.setPlaceholderText(f'{spectrum.resolution:.0f}')
             self.sources[R_PATH] = src

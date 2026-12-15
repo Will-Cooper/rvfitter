@@ -29,7 +29,8 @@ from .features import Feature, features
 from .io import estimate_resolution
 from .types import Region, Spectrum
 
-__all__ = ['SelectOptions', 'select', 'prior_refusal', 'der_snr', 'rv_precision', 'LINE_METHODS', 'TELLURIC_METHODS']
+__all__ = ['SelectOptions', 'select', 'prior_refusal', 'signal_refusal', 'der_snr', 'rv_precision', 'LINE_METHODS',
+           'TELLURIC_METHODS']
 
 log = logging.getLogger(__name__)
 
@@ -279,10 +280,10 @@ class _Context:
 
 
 def meta_airmass(meta: Any, default: float, use: str) -> float:
-    """meta['airmass'], or `default` (with a WARNING naming its `use`) when absent; a malformed or < 1 value raises"""
+    """meta['airmass'], or `default` (an INFO line names its `use`) when absent; a malformed or < 1 value raises"""
     am = (meta or {}).get('airmass')
     if am is None:
-        log.warning('%s: no airmass in the header; %s assume airmass %.1f', (meta or {}).get('object', 'spectrum'),
+        log.info('%s: no airmass in the header; %s assume airmass %.1f', (meta or {}).get('object', 'spectrum'),
                     use, default)
         return default
     try:
@@ -323,12 +324,15 @@ def _tellurics(ctx: _Context, feats: Sequence[Feature], strict: float | None = N
     return out
 
 
+IN_TELLURIC = 'in unmasked telluric band(s)'  # in the reason of a region that overlaps one
+
+
 def _note_tellurics(ctx: _Context, feats: Sequence[Feature], masks, method: str, region: Region) -> Region:
     """
     `region`, with the catalogue telluric bands it overlaps but that are not masked (too weak for the threshold)
     named in its reason and logged: their lines stay in the fit, fixed in the observatory frame, and distort the
     stellar profiles by an amount that changes as the stellar lines shift across them, so the RV bias depends on
-    the RV (e.g. H2O 8200 under the Na I doublet). A WARNING for uncorrected input, INFO for telluric-corrected.
+    the RV (e.g. H2O 8200 under the Na I doublet); `_warn_tellurics` says so once for uncorrected input.
     """
     masked = {m[2] for m in masks}
     hits = [f for f in feats if f.kind == 'telluric' and f.name not in masked
@@ -338,13 +342,19 @@ def _note_tellurics(ctx: _Context, feats: Sequence[Feature], masks, method: str,
     bands = ', '.join(f'{f.name} (depth ~{1. - (1. - min(f.depth, 0.999)) ** ctx.airmass:.2f} at airmass '
                       f'{ctx.airmass:.2f})' for f in hits)
     corrected = ctx.opts.telluric_corrected
-    log.log(logging.INFO if corrected else logging.WARNING,
-            '%s region %s lies in the unmasked telluric band(s) %s%s', method, region.name, bands,
-            ': correction residuals remain in the fit' if corrected else
-            ': its telluric lines stay in the fit and bias the RV by an amount that changes with the RV (for the '
-            'Na I doublet in H2O 8200 at R ~2600, airmass 1.2: up to ~1-4 km/s at +-30 km/s, by method); '
-            'telluric-correct the spectrum and set input.telluric_corrected')
-    return dataclasses.replace(region, reason=f'{region.reason}; in unmasked telluric band(s) {bands}')
+    log.info('%s region %s lies in the unmasked telluric band(s) %s: its %s stay in the fit', method, region.name,
+             bands, 'correction residuals' if corrected else 'telluric lines')
+    return dataclasses.replace(region, reason=f'{region.reason}; {IN_TELLURIC} {bands}')
+
+
+def _warn_tellurics(result: Mapping[str, Sequence[Region]]) -> None:
+    """One WARNING for a spectrum that is not telluric-corrected and has regions in unmasked telluric bands"""
+    hits = sorted({line for regs in result.values() for r in regs if IN_TELLURIC in r.reason
+                   for line in r.name.removeprefix('BAND ').removeprefix('CCF ').split('+')})
+    if hits:
+        log.warning("The Earth's atmosphere also absorbs, weakly, in %s: unless the spectrum is telluric-corrected "
+                    'this can shift those RVs by a few km/s (up to ~1-4 km/s for the Na I doublet at R ~2600). If it '
+                    'is corrected, say so: input.telluric_corrected = true, or --telluric-corrected', ', '.join(hits))
 
 
 def _overlaps(a: float, b: float, intervals: Iterable[tuple[float, float, str]]) -> str | None:
@@ -761,7 +771,19 @@ def select(spectrum: Spectrum, *, teff: float | None = None, methods: Iterable[s
                  (' ...' if len(regs) > 8 else ''), f'; dropped {dict(drops)}' if drops else '')
         for r in regs:
             log.debug('  %s [%s] %.2f-%.2f: %s', r.name, r.kind, r.wmin, r.wmax, r.reason)
+    if not opts.telluric_corrected:
+        _warn_tellurics(result)
     return result
+
+
+def signal_refusal(spectrum: Spectrum, *, teff: float | None, method: str, options: SelectOptions) -> str | None:
+    """Why `method` has no regions when the S/N threshold alone empties its selection, else None"""
+    anything = dataclasses.replace(options, snr_min=-math.inf)
+    if select(spectrum, teff=teff, methods=[method], options=options)[method] \
+            or not select(spectrum, teff=teff, methods=[method], options=anything)[method]:
+        return None
+    return (f'too little signal: the S/N is {der_snr(spectrum.flux):.1f} per pixel (median), and no region reaches the '
+            f'{options.snr_min:g} that a measurement needs (regions.min_snr)')
 
 
 def prior_refusal(spectrum: Spectrum, *, teff: float | None, method: str, options: Any = None) -> str | None:

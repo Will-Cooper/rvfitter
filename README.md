@@ -13,7 +13,7 @@ Download the standalone app (no Python needed) from the [latest release](https:/
 | Linux (x86-64) | [rvfitter-gui-linux-x86_64.tar.gz](https://github.com/Will-Cooper/rvfitter/releases/latest/download/rvfitter-gui-linux-x86_64.tar.gz) |
 
 1. Press **Open spectra** and choose a file, a folder or a `.zip`.
-2. Look at the **Setup** tab. The boxes (resolving power, wavelength medium, methods, velocity frame) fill themselves from the data, each tagged with where its value came from. Check them, and change any that are wrong; **Advanced settings…** has everything else.
+2. Look at the **Setup** tab. Give the **spectral type** if you know it (e.g. M8): it picks the template grid and the temperatures to search. The other boxes (resolving power, wavelength medium, methods, velocity frame) fill themselves from the data, each tagged with where its value came from. Check them, and change any that are wrong; **Advanced settings…** has everything else.
 3. Press **Measure RVs**. The progress bar shows the object and method being run; the adopted RV appears next to each object, and the **Results** and **Diagnostics** tabs show the fits.
 
 Results are saved as a table together with `results_config.toml`, the settings actually used, so any result can be reproduced (File > Open settings…).
@@ -21,7 +21,7 @@ Results are saved as a table together with `results_config.toml`, the settings a
 
 > **One setting that moves RVs by tens of km/s.** Check it for every new data set; the GUI's Setup tab says what it will do to the selected spectrum, and Measure RVs never runs on a guessed frame.
 >
-> - **Velocity frame** ([`velocity_frame.correction`](docs/settings.md#velocity_frame-correction); default `auto`). If a header keyword says the spectrum is already corrected (`VEL_TYPE`, `SPECSYS`, `VHELIO`, JWST products), nothing is applied; else rvfitter computes the barycentric correction from RA/Dec, mid-exposure time and site; else the frame is unknown, and the GUI asks you whether the spectrum is already corrected (the command line warns and flags `frame_unknown`). A wrong answer shifts every RV by up to ±30 km/s: the Earth's orbital speed, 29.8 km/s, times the cosine of the target's ecliptic latitude. Check: the Setup tab's status line, or `bary_source` and `bary_kms` in the results; if your reduction corrected the wavelengths without saying so in the header, set `skip`.
+> - **Velocity frame** ([`velocity_frame.correction`](docs/settings.md#velocity_frame-correction); default `auto`). If a header keyword says the spectrum is already corrected (`VEL_TYPE`, `SPECSYS`, `VHELIO`), or it is a product documented to be (JWST, SDSS/BOSS, DESI, MagE reduced with MASE), nothing is applied; else rvfitter computes the barycentric correction from RA/Dec, mid-exposure time and site; else the frame is unknown, and the GUI asks you whether the spectrum is already corrected (the command line warns and flags `frame_unknown`). A wrong answer shifts every RV by up to ±30 km/s: the Earth's orbital speed, 29.8 km/s, times the cosine of the target's ecliptic latitude. Check: the Setup tab's status line, or `bary_source` and `bary_kms` in the results; if your reduction corrected the wavelengths without saying so in the header, set `skip`.
 
 rvfitter makes no wavelength corrections other than this one: it never changes the wavelengths it is given. The wavelength zero point (sky OH lines, the star's telluric lines, slit centring) is measured and reported (`zp_sky_kms` and the other `zp_*` columns) and enters the error (`sys_wavezp`, `sys_star_sky`), but a zero-point correction belongs in the reduction ([`calibration.star_sky_applied`](docs/settings.md#calibration-star_sky_applied) declares one). On the GTC benchmark J1745−1640 the sky offset is large (about −21 km/s on the RV), so compare `zp_sky_kms` with your RV precision.
 
@@ -37,10 +37,12 @@ uv tool install "rvfitter[all] @ git+https://github.com/Will-Cooper/rvfitter@mai
 rvfitter doctor                                   # check the installation
 rvfitter templates download --teff 1500 2500      # model grids: downloaded, or --from DIR of original files (docs/install.md)
 rvfitter measure my_spectra.zip --out results.csv # file, folder, .zip or tarball
+rvfitter measure spectrum.fits --spt M8           # the spectral type picks the templates: faster and more reliable
 rvfitter gui                                      # the same in a window
 ```
 
 `rvfitter init spectrum.fits` writes a config (`rvfitter.toml`) to edit; `rvfitter run rvfitter.toml` runs it.
+The console shows the results and the warnings worth acting on (`-v` shows every step); `rvfitter.log`, beside the table, has everything.
 Exit status: 0 clean, 1 error, 2 finished with a skipped file or failed method.
 In Python:
 
@@ -58,7 +60,7 @@ The methods (`template_fit`, `ccf`, `linecentre`, `telluric_ref`, and opt-in `fo
 
 `results.csv` has one row per object; `results_details.csv` has one row per region and method.
 The main columns are `object`, `rv_<method>` with its error and flag per method, the adopted `rv_adopted` and `rv_adopted_err`, the error budget (`sys_template`, `sys_wavezp`, `sys_star_sky`, `rv_total_err`), the best template, the epoch and velocity-frame columns, and the provenance (`config_hash`, `version`).
-`resolution_source` says where the resolving power came from (`header`, `config` or `estimated`).
+`resolution_source` says where the resolving power came from (`header`, `config`, `documented` for the survey, or `estimated`).
 If R had to be estimated from the pixel spacing (assuming Nyquist sampling), the result is flagged `resolution_estimated`; treat it as approximate and set R yourself.
 The flag bits are in `rvfitter.results.FLAGS`.
 

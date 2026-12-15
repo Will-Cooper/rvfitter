@@ -1,11 +1,12 @@
 """Tests for rvfitter.features and rvfitter.regions"""
+import dataclasses
 import logging
 
 import numpy as np
 import pytest
 
 from rvfitter.features import features, load_catalogue
-from rvfitter.regions import SelectOptions, der_snr, select
+from rvfitter.regions import SelectOptions, der_snr, select, signal_refusal
 from rvfitter.types import Spectrum
 from synth import make_spectrum
 
@@ -95,21 +96,22 @@ def test_telluric_masking_and_strictness():
 
 
 def test_unmasked_telluric_overlap_is_reported(caplog):
-    """The Na I doublet sits in the weak H2O 8200 band, left unmasked: named in the reason and logged (a WARNING
-    for uncorrected input, INFO when telluric-corrected); Rb I 7802 is clear of every band"""
+    """The Na I doublet sits in the weak H2O 8200 band, left unmasked: named in the reason and logged, with one
+    WARNING for the spectrum unless it is telluric-corrected; Rb I 7802 is clear of every band"""
     spec = _synth((7400., 9000.))
     with caplog.at_level(logging.INFO, logger='rvfitter.regions'):
         res = select(spec, teff=1800., methods=['linecentre', 'template_fit'])
     lines = {r.name: r for r in res['linecentre']}
     assert 'H2O 8200' in lines['Na I 8185'].reason and 'telluric band' not in lines['Rb I 7802'].reason
     assert any('H2O 8200' in r.reason for r in res['template_fit'])
-    hits = [r for r in caplog.records if 'unmasked telluric band' in r.getMessage()]
-    assert hits and all(r.levelno == logging.WARNING for r in hits)
+    assert any('unmasked telluric band' in r.getMessage() for r in caplog.records)
+    warned = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warned) == 1 and 'Na I 8185' in warned[0] and 'Rb I 7802' not in warned[0]
     caplog.clear()
     with caplog.at_level(logging.INFO, logger='rvfitter.regions'):
         select(spec, teff=1800., methods=['linecentre'], options=SelectOptions(telluric_corrected=True))
-    hits = [r for r in caplog.records if 'unmasked telluric band' in r.getMessage()]
-    assert hits and all(r.levelno == logging.INFO for r in hits)
+    assert any('unmasked telluric band' in r.getMessage() for r in caplog.records)
+    assert not any(r.levelno == logging.WARNING for r in caplog.records)
 
 
 def test_continuum_windows_are_feature_free():
@@ -357,6 +359,17 @@ def test_unknown_resolution_is_estimated_as_io_does():
     spec = _synth((7600., 7800.))
     spec = Spectrum(spec.wave, spec.flux, spec.sigma, None, spec.meta)
     assert _Context(spec, SelectOptions()).R == io.estimate_resolution(spec.wave)
+
+
+def test_a_spectrum_without_signal_is_refused_in_plain_words():
+    spec = _synth((7400., 9000.))
+    opts = SelectOptions()
+    assert signal_refusal(spec, teff=1800., method='linecentre', options=opts) is None
+    noise = dataclasses.replace(spec, flux=np.random.default_rng(1).normal(0.5, 1., len(spec.flux)))
+    why = signal_refusal(noise, teff=1800., method='linecentre', options=opts)
+    assert why.startswith('too little signal: the S/N is 0.')
+    empty = _synth((9950., 10050.))  # no line there at any S/N: not a question of signal
+    assert signal_refusal(empty, teff=3800., method='linecentre', options=opts) is None
 
 
 def test_prior_refusal_names_the_prior_and_features():
