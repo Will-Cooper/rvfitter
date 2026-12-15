@@ -216,6 +216,7 @@ class FrameStatus:
     detail: str  # the keyword, the inputs used, or what is missing
     bound_kms: float  # the largest correction for this target (EARTH_ORBIT_KMS cos β; UNKNOWN_BOUND_KMS without RA/Dec)
     frame: str  # the frame of the wavelengths ('corrected') or the requested one
+    header_says: str = ''  # 'computed' under 'apply' although this header keyword says the spectrum is corrected
 
     @property
     def bound_text(self) -> str:
@@ -293,7 +294,8 @@ def status(spectrum: Spectrum, mode: str = 'auto', frame: str = 'barycentric',
     kms, missing = _compute(meta, frame)
     if kms is not None:
         return FrameStatus('computed', kms, 'RA/Dec, time, site' + (f'; although the header says {done[0]}'
-                                                                     if done else ''), bound, frame)
+                                                                     if done else ''), bound, frame,
+                           header_says=done[0] if done else '')
     hv = _header_value(meta, frame)
     if hv:
         return FrameStatus('header_value', hv[0], f'{hv[1]}; cannot compute it: missing {", ".join(missing)}',
@@ -322,6 +324,10 @@ def correction(spectrum: Spectrum, mode: str = 'auto', frame: str = 'barycentric
     if st.state == 'corrected' and st.frame != frame:
         log.warning('Spectrum is already corrected to the %s frame (%s) but %s was requested; the difference is up '
                     'to ~0.02 km/s and is not corrected', st.frame, st.detail, frame)
+    elif st.header_says:
+        log.warning("%s: velocity_frame.correction = 'apply' adds %+.3f km/s although the header says the spectrum "
+                    'is already corrected (%s); if the header is right, the RVs are off by that amount', name, st.kms,
+                    st.header_says)
     elif st.state == 'header_value':
         log.warning('%s: using %+.3f km/s for the %s correction (%s; RV = RV_obs + value)', name, st.kms, frame,
                     st.detail)

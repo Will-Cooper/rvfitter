@@ -87,14 +87,16 @@ def test_skip_never_corrects():
     assert correction(_spec(**FULL), 'skip') == (0., 'skipped')
 
 
-def test_apply_mode_errors_and_overrides():
+def test_apply_mode_errors_and_overrides(caplog):
     with pytest.raises(ValueError, match='missing'):
         correction(_spec(), 'apply')
-    kms, src = correction(_spec(), 'apply', overrides=FULL)
-    assert src == 'computed' and abs(kms) > 1.
-    # forced computation even when the header says corrected
-    kms2, src2 = correction(_spec(frame_in='barycentric', **FULL), 'apply')
-    assert src2 == 'computed' and kms2 == kms
+    with caplog.at_level('WARNING'):
+        kms, src = correction(_spec(), 'apply', overrides=FULL)
+    assert src == 'computed' and abs(kms) > 1. and not caplog.records
+    # forced computation even when the header says corrected: loud, since it may correct twice
+    with caplog.at_level('WARNING'):
+        kms2, src2 = correction(_spec(frame_in='barycentric', **FULL), 'apply')
+    assert src2 == 'computed' and kms2 == kms and 'although the header says' in caplog.text
     # lat/lon/alt instead of a site name
     lat, lon, alt = SITES['keck']
     kms3, _ = correction(_spec(), 'apply', overrides=dict(FULL, site=None, lat=lat, lon=lon, alt=alt))
