@@ -36,6 +36,7 @@ FLAG_GRID_HOLE = _FLAGS['template_grid_hole']  # template in a hole of the grid 
 FLAG_PARAM_EDGE = _FLAGS['template_param_edge']  # best template at the edge of the searched parameters
 SERIOUS = FLAG_EDGE | FLAG_FIT_FAILED | FLAG_FEW_PIXELS
 
+MIN_CHECKED_REGIONS = 3  # with fewer usable regions a method's RV has no internal check (a WARNING says so)
 JOINT_RESEL = 3.  # segments are refined within ± this many resolution elements of their joint velocity
 JOINT_MIN_SIGMA = 5.  # a joint velocity must beat the best one elsewhere by this much, √(2 Δln L)
 
@@ -599,16 +600,24 @@ def joint_velocity(method: str, rv: np.ndarray, chi2s: Sequence[np.ndarray], n_p
 
 def reject_outliers(measurements: list[Measurement], k: float = 5.) -> list[Measurement]:
     """
-    Flag gross outliers among a method's usable measurements (at least three)
+    Flag gross outliers among a method's usable measurements, so that the regions it combines agree
 
-    A measurement is an outlier if |rv − median| > k √(s² + σ²), with the median and s = 1.4826 × MAD of the
-    other measurements' RVs (leave-one-out: with few regions, an outlier inflates the MAD it would be judged
-    against and masks itself; task 14, Rb I 7802 on distorted blue ends). With k = 5 this only catches failures
-    (e.g. a fit locked on a wrong optimum or a feature displaced by a bad wavelength solution), not ordinary
-    scatter, which the Birge and hierarchical combinations handle. Outliers get the `FLAG_OUTLIER` bit (excluded
-    from the combination).
+    With three or more, a measurement is an outlier if |rv − median| > k √(s² + σ²), with the median and
+    s = 1.4826 × MAD of the other measurements' RVs (leave-one-out: with few regions, an outlier inflates the MAD
+    it would be judged against and masks itself; task 14, Rb I 7802 on distorted blue ends). With two, there is no
+    majority to say which is right: if they differ by more than k times their combined error, both are outliers
+    and the method has no RV. With k = 5 this only catches failures (e.g. a fit locked on a wrong optimum or a
+    feature displaced by a bad wavelength solution), not ordinary scatter, which the Birge and hierarchical
+    combinations handle. Outliers get the `FLAG_OUTLIER` bit (excluded from the combination).
     """
     usable = [m for m in measurements if not (m.flag & SERIOUS) and np.isfinite(m.rv) and np.isfinite(m.rv_err)]
+    if len(usable) == 2:
+        a, b = usable
+        if abs(a.rv - b.rv) > k * np.hypot(a.rv_err, b.rv_err):
+            a.flag |= FLAG_OUTLIER
+            b.flag |= FLAG_OUTLIER
+            log.warning('%s: its two regions disagree (%s %.1f ± %.1f and %s %.1f ± %.1f km/s) and nothing says '
+                        'which is right; both excluded', a.method, a.region, a.rv, a.rv_err, b.region, b.rv, b.rv_err)
     if len(usable) < 3:
         return measurements
     rvs = np.array([m.rv for m in usable])
@@ -642,4 +651,7 @@ def finish(method: str, measurements: list[Measurement], outlier_k: float | None
         log.info('%s: random-effects %.2f ± %.2f km/s (τ %.1f km/s over %d regions; Birge %.2f ± %.2f km/s)', method,
                  rv, err, details.get('tau_line', np.nan), len(good), details.get('birge_rv', np.nan),
                  details.get('birge_err', np.nan))
+    if 0 < len(good) < MIN_CHECKED_REGIONS:
+        log.warning('%s: %d usable region%s, fewer than the %d whose agreement would check the RV and measure its '
+                    'region-to-region scatter', method, len(good), 's' * (len(good) > 1), MIN_CHECKED_REGIONS)
     return MethodResult(method, rv, err, len(good), measurements)

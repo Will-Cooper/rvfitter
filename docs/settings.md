@@ -423,6 +423,10 @@ The other mode is always run as a check: its RV difference is the `template_wind
 The adopted RV comes from a hierarchical model of all regions and methods, v = μ + δ_line + β_method + ε, in which the line-to-line scatter τ_line and the method-to-method scatter τ_method are marginalised under half-Cauchy priors.
 The adopted value is the posterior median of μ, and its error is half the central 68 per cent interval.
 This is because the region-to-region scatter is usually well above the formal errors (template mismatch, wavelength distortions), and a plain weighted mean would then let one region set the answer and understate the error.
+Before that, each method's regions must agree with each other.
+With three or more, a region more than 5 times the robust scatter of the others (and its own error) from their median is flagged `outlier` and left out.
+With two, nothing says which is right, so if they differ by more than 5 times their combined error both are flagged and the method gives no RV.
+A method with fewer than three usable regions logs a WARNING: its regions cannot check each other, and with one region its error has no region-to-region scatter in it.
 
 <a id="combine-tau_scale"></a>
 ### `combine.tau_scale`
@@ -792,6 +796,7 @@ For galaxy kinematics we suggest `pPXF` (Cappellari & Emsellem 2004; Cappellari 
 
 The table lists the non-telluric features of the catalogue (`src/rvfitter/data/features.ecsv`), with the Teff range [K] and the minimum R at which each is used.
 Line centring uses the atomic lines; the template methods use windows around the well-modelled features (atomic lines and CO bandheads) below R 4500, and fall back to the full non-telluric spans, with a WARNING, when none applies; the poorly modelled bands enter only through the full spans.
+Li I 6710 is the exception among the atomic lines: it is measured by line centring but is no template window, because the grids keep their full lithium while most field dwarfs have burnt theirs, and a template with a line the star lacks can lock hundreds of km/s away.
 
 | Band | Atomic lines (line centring and feature windows) | Well-modelled bandheads | Poorly modelled bands |
 |---|---|---|---|

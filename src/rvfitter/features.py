@@ -48,7 +48,8 @@ class Feature:
         Telluric bands only: approximate fractional absorption depth at R ~ 2000 and airmass 1
     model_fidelity
         How well synthetic grids reproduce the feature in late-M/L/T dwarfs: 'good' (atomic lines, CO bandheads),
-        'poor' (TiO, VO, CrH, FeH, H2O, CH4 molecular bands; see the catalogue description) or 'n/a' (telluric)
+        'poor' (TiO, VO, CrH, FeH, H2O, CH4 molecular bands, and Li I 6710, which most field dwarfs have burnt
+        and the grids have not; see the catalogue description) or 'n/a' (telluric)
     """
     name: str
     species: str
