@@ -66,21 +66,33 @@ def demoted():
 _NOISY = ('astropy', 'matplotlib', 'PIL', 'urllib3', 'numba', 'asyncio')
 
 
-def configure(verbosity: int = 0, logfile: str | Path | None = None) -> None:
+#: Loggers whose INFO lines a user follows a measurement by: the objects, their RVs, the table and the files written
+_RESULT_LOGGERS = ('rvfitter.pipeline', 'rvfitter.results', 'rvfitter.cli', 'rvfitter.plotting')
+
+
+def _is_brief(record: logging.LogRecord) -> bool:
+    """Console filter of a brief run: every WARNING or worse, and the INFO lines of `_RESULT_LOGGERS`"""
+    return record.levelno >= logging.WARNING or record.name in _RESULT_LOGGERS
+
+
+def configure(verbosity: int = 0, logfile: str | Path | None = None, brief: bool = False) -> None:
     """Configure the ``rvfitter`` logger, replacing earlier handlers.
 
-    Console (stdout): INFO for ``verbosity`` 0, DEBUG for >0, WARNING for <0. ``logfile`` gets DEBUG with timestamps.
+    Console (stdout): INFO for ``verbosity`` 0, DEBUG for >0, WARNING for <0. ``brief`` (a measurement): the results
+    and warnings (`_is_brief`) for 0, INFO for >0. ``logfile`` gets DEBUG with timestamps.
     """
     root = logging.getLogger('rvfitter')
     for h in list(root.handlers):
         root.removeHandler(h)
         h.close()
-    level = logging.DEBUG if verbosity > 0 else logging.WARNING if verbosity < 0 else logging.INFO
+    level = logging.DEBUG if verbosity > 0 and not brief else logging.WARNING if verbosity < 0 else logging.INFO
     root.setLevel(logging.DEBUG)
     root.propagate = False
     console = logging.StreamHandler(sys.stdout)
     console.setLevel(level)
     console.setFormatter(logging.Formatter('%(levelname)s %(message)s' if level <= logging.DEBUG else '%(message)s'))
+    if brief and verbosity == 0:
+        console.addFilter(_is_brief)
     console.addFilter(OnceFilter())
     root.addHandler(console)
     if logfile is not None:

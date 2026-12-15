@@ -191,7 +191,7 @@ The two frames differ by at most about 0.013 km/s (0.007 km/s for J1745−1640),
 
 Values used instead of the header: `ra`, `dec` [deg], `mjd` (mid-exposure), `site` (an astropy site name) or `site_lat` and `site_lon` [deg] together; default empty.
 Use it when the header is wrong or incomplete.
-The overrides enter a computed correction (`auto` or `apply`; with `correction = "skip"` the correction ignores them) and the airmass computed when the header's `AIRMASS` is missing or below 1 (a placeholder such as −1): sec z at mid-exposure from RA/Dec, time and site, with a WARNING.
+The overrides enter a computed correction (`auto` or `apply`; with `correction = "skip"` the correction ignores them) and the airmass computed when the header's `AIRMASS` is missing or below 1 (a placeholder such as −1): sec z at mid-exposure from RA/Dec, time and site, noted in the log.
 For example, GTC/OSIRIS headers record `LON-OBS` = +17.877°, whereas GTC lies at 17.89° west, which shifts the correction by 0.155 km/s ([methods.md](methods.md#barycentric-correction-of-the-gtc-spectra)); `{site = "lapalma"}` avoids it.
 
 <a id="templates"></a>
@@ -288,7 +288,7 @@ Free these only when the spectrum's band shapes clearly depend on them (e.g. T d
 The expected Teff, in K (e.g. from the spectral type); default unset.
 It chooses the features (each catalogue feature has a Teff range in which it is useful; e.g. Rb I 1000–2400 K, TiO 1900–3500 K) and centres the template search.
 If the prior drops every feature a method needs (e.g. `linecentre` at 3300 K, above every optical alkali line's range), that method fails with an error naming the prior and the dropped features with their Teff ranges.
-We recommend always setting it, e.g. ~2100 K for an L1.
+We recommend always setting it, most easily from the spectral type: the **Spectral type** box of the Setup tab or `--spt L1` on the command line sets this and the recommended [`templates.grid`](#templates-grid) together (a grid you chose yourself is kept).
 `rvfitter.spectral_type.teff('L1')` gives the Teff of a dwarf spectral type (O3 to Y4) from E. Mamajek's mean dwarf sequence (version 2022.04.16; Pecaut & Mamajek 2013, ApJS 208, 9).
 It is a first guess only: the template search widens its window when the best template is at the edge (see [`templates.teff_range`](#templates-teff_range)).
 Without it, every feature in the catalogue is considered and the whole grid is searched, which is slower and can admit features that are absent or blended at the target's Teff.

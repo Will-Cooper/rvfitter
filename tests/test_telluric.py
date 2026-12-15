@@ -319,7 +319,7 @@ def test_telluric_not_measured_when_corrected_or_unknown(corrected, caplog):
     assert np.isnan(info['zp_tell_kms']) and 'telluric_zeropoint' not in spec.meta
     assert info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
     assert systematics.wavelength_zero_point(spec) == pytest.approx(wcorr.arc_kms(spec))
-    assert any(r.levelname == 'WARNING' and 'cannot be checked' in r.message and 'lower bound' in r.message
+    assert any(r.levelname == 'INFO' and 'cannot be checked' in r.message and 'lower bound' in r.message
                for r in caplog.records)
 
 

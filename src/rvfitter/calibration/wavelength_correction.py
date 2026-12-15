@@ -87,7 +87,7 @@ def _assume_arc(spec: Spectrum, cfg: Any, name: str, info: dict) -> Spectrum:
             return spec
         value, source = row.wave_rms_kms, f'data/instruments.csv[{row.key}]: {row.wave_rms_source}'
     info['zp_flags'] |= ZP_FLAGS['wave_rms_assumed']
-    log.warning('%s: the file records no arc RMS: assuming a wavelength-calibration accuracy of %.2f km/s (%s)',
+    log.info('%s: the file records no arc RMS: assuming a wavelength-calibration accuracy of %.2f km/s (%s)',
                 name, value, source)
     return replace(spec, meta={**spec.meta, 'wave_rms_kms': value, 'wave_rms_source': source})
 
@@ -299,7 +299,7 @@ def measure(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '') -> tuple[Sp
             tsrc = raw
         else:
             info['zp_flags'] |= ZP_FLAGS['wavezp_arc_only']
-            log.warning('%s: no sky spectrum, no calibration.telluric_source, and the input is %s: the tellurics '
+            log.info('%s: no sky spectrum, no calibration.telluric_source, and the input is %s: the tellurics '
                         'cannot be checked, so sys_wavezp is the arc RMS, a lower bound', name,
                         'telluric-corrected' if corrected else 'not known to be uncorrected')
     if source or tsrc is not None:
@@ -417,7 +417,7 @@ def _dar_geometry(meta: dict, heads: list[dict], name: str, info: dict) -> dict:
         info['zp_flags'] |= ZP_FLAGS['dar_pa_unknown']
     if not np.isfinite(geo['zenith_deg']) or not info['slit'].has_velocity_scale:
         info['zp_flags'] |= ZP_FLAGS['dar_unknown']
-        log.warning('%s: the DAR across the slit cannot be modelled (no zenith distance, or no plate scale or slit '
+        log.info('%s: the DAR across the slit cannot be modelled (no zenith distance, or no plate scale or slit '
                     'resolution): it is left out of the star - sky fit and the slit prior', name)
     elif geo['pa_known']:
         log.info('%s: DAR across the slit: s = %+.3f ± %.3f (slit PA %.1f deg east of north, parallactic angle '
@@ -425,7 +425,7 @@ def _dar_geometry(meta: dict, heads: list[dict], name: str, info: dict) -> dict:
                  geo['pa_disp_deg'][0] + 90., min(min(q) for q in geo['q_deg']), max(max(q) for q in geo['q_deg']),
                  geo['zenith_deg'], geo['source'])
     else:
-        log.warning('%s: the slit PA is unknown (no raw header: set input.raw_header or input.raw_header_dir): the '
+        log.info('%s: the slit PA is unknown (no raw header: set input.raw_header or input.raw_header_dir): the '
                     'DAR factor s is fitted with a uniform prior in [-1, 1] (star - sky) or marginalised over it '
                     '(slit prior)', name)
     return geo
@@ -562,7 +562,7 @@ def star_sky_term(info: dict, spec: Spectrum, waves: np.ndarray | None, cfg: Any
         else:  # W and F are known (an overfilled slit still has a finite prior), so the wavelengths are at fault
             why = 'no finite wavelength to evaluate it at'
         out.update(term=f'unconstrained ({why})', flags=ZP_FLAGS['zp_unconstrained'])
-        log.warning('%s: the absolute wavelength zero point is unconstrained: the slit-centring prior cannot '
+        log.info('%s: the absolute wavelength zero point is unconstrained: the slit-centring prior cannot '
                     'be computed (%s); sys_star_sky, and so rv_total_err, is '
                     'NaN. Set calibration.slit_prior [km/s], or calibration.zero_point_known = true for fibre/IFU '
                     'data', name, why)

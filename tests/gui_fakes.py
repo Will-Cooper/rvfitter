@@ -52,7 +52,7 @@ class MethodsCfg:
 class TemplatesCfg:
     grid: str = 'bt-settl-cifist'
     local_dir: str | None = None
-    teff_prior: tuple[float, ...] | None = None
+    teff_prior: float | None = None
 
 
 @dataclass
@@ -92,8 +92,6 @@ def _from_dict(d: dict) -> FakeConfig:
     for sect, vals in d.items():
         obj = getattr(cfg, sect)
         for k, v in vals.items():
-            if k == 'teff_prior' and v is not None:
-                v = tuple(v)
             if k == 'cube':
                 v = CubeCfg(**v)
             setattr(obj, k, v)
@@ -271,6 +269,9 @@ class FakeBackend:
     def template_status(self, cfg):
         grids = [cfg.templates.grid] if isinstance(cfg.templates.grid, str) else cfg.templates.grid
         return {g: None if g in self.missing_grids else (1200., 3000.) for g in grids}
+
+    def missing_templates(self, cfg):
+        return [g for g, t in self.template_status(cfg).items() if t is None]
 
     def template_methods(self, cfg):
         return [m for m in cfg.methods.enabled if m != 'linecentre']

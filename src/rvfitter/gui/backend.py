@@ -59,6 +59,8 @@ class Backend(Protocol):
 
     def template_status(self, cfg: Any) -> dict[str, tuple[float, float] | None]: ...
 
+    def missing_templates(self, cfg: Any) -> list[str]: ...
+
     def template_methods(self, cfg: Any) -> list[str]: ...
 
     def download_templates(self, cfg: Any, grids: Sequence[str], source_dir: str | None = None) -> None: ...
@@ -197,6 +199,22 @@ class LazyBackend:
                 templates.TemplateGrid(directory, grid=name, verify=False).bounds()['teff']
         return out
 
+    def missing_templates(self, cfg: Any) -> list[str]:
+        """The configured grids to download before a run: not present, or (in the cache) without the Teff prior's
+        templates although the published grid has them"""
+        from rvfitter import templates
+        t = cfg.templates
+        teff = t.teff_prior
+        local = t.local_dir or {}
+        out = []
+        for i, (name, found) in enumerate(self.template_status(cfg).items()):
+            own_folder = name in local if isinstance(local, dict) else i == 0
+            published = templates.KNOWN_GRIDS[name].coverage['teff'] if name in templates.KNOWN_GRIDS else None
+            if found is None or not own_folder and teff is not None and not found[0] <= teff <= found[1] \
+                    and published is not None and published[0] <= teff <= published[1]:
+                out.append(name)
+        return out
+
     def template_methods(self, cfg: Any) -> list[str]:
         """The enabled methods that read the template grid (`pipeline.template_methods`)"""
         from rvfitter import pipeline
@@ -204,12 +222,15 @@ class LazyBackend:
 
     def download_templates(self, cfg: Any, grids: Sequence[str], source_dir: str | None = None) -> None:
         """
-        Download ``grids`` into the cache over the configured parameter ranges (unset: ``templates.download``'s), or
+        Download ``grids`` into the cache over the configured parameter ranges (unset: the Teff prior's window, and
+        ``templates.download``'s defaults), or
         convert them from the original files in the folder ``source_dir`` (no download)
         """
         from rvfitter import templates
+        from rvfitter.methods import _common as C
         t = cfg.templates
-        ranges: dict[str, Any] = {k: tuple(v) for k, v in (('teff_range', t.teff_range), ('logg_range', t.logg_range),
+        ranges: dict[str, Any] = {k: tuple(v) for k, v in (('teff_range', C.download_teff_range(t)),
+                                                           ('logg_range', t.logg_range),
                                                            ('met_range', t.met_range), ('alpha_range', t.alpha_range))
                                   if v is not None}
         if t.ranges:

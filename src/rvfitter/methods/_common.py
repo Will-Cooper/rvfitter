@@ -454,6 +454,15 @@ def check_grid_coverage(tcfg: Any) -> None:
             grid.check_covers(prior_request(tcfg, grid))
 
 
+def download_teff_range(tcfg: Any) -> tuple[float, float] | None:
+    """The Teff range [K] of templates a run with these settings needs: ``teff_range``, else the prior's window and
+    the first step of its widening (`_widen_teff`), else None (no prior: the grid's own default)"""
+    if tcfg.teff_range is not None or tcfg.teff_prior is None:
+        return tcfg.teff_range and tuple(tcfg.teff_range)
+    half = TEMPLATE_DEFAULTS['teff_window'] + 100.
+    return max(tcfg.teff_prior - half, 0.), tcfg.teff_prior + half
+
+
 def grid_directory(tcfg: Any, name: str) -> Path | None:
     """The directory of configured grid `name`: its `local_dir`, else the download cache if a download finished there
     (it has the manifest that `templates.download` writes last; a failed download's leftovers count as missing), else
@@ -480,8 +489,10 @@ def open_grid(tcfg: Any, name: str | None = None):
     name = name or names[0]
     directory = grid_directory(tcfg, name)
     if directory is None:
+        teff = download_teff_range(tcfg)
+        span = '' if teff is None else f' --teff {teff[0]:.0f} {teff[1]:.0f}'
         raise ValueError(f'no templates for grid {name}: set templates.local_dir, or run "rvfitter templates '
-                         f'download --grid {name}", or give the method option "template"')
+                         f'download --grid {name}{span}", or give the method option "template"')
     directory = directory.expanduser().resolve()
     # every file's (name, mtime, size): an in-place overwrite changes no directory mtime but does change these
     with os.scandir(directory) as entries:

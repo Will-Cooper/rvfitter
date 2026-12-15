@@ -271,7 +271,8 @@ def _wave_to_angstrom(wave: np.ndarray, unit: Any, source: str) -> np.ndarray:
         scale, guess = 10., 'nm'
     else:
         scale, guess = 1., 'Å'
-    log.warning('%s: no wavelength unit given; assuming %s from the median wavelength (%.4g)', source, guess, median)
+    log.log(logging.INFO if scale == 1. else logging.WARNING,
+            '%s: no wavelength unit given; assuming %s from the median wavelength (%.4g)', source, guess, median)
     return wave * scale
 
 
@@ -1818,7 +1819,9 @@ def _read_specutils(path: Path, hdu: int | str | None = None, columns: Any = Non
     from specutils import Spectrum as SpectrumCls
 
     kwargs = {} if hdu is None else {'hdu': hdu}
-    spec = SpectrumCls.read(str(path), **kwargs)
+    with warnings.catch_warnings():  # '1E-17 erg/cm^2/s/Angstrom' (SDSS) is read correctly, if not standard FITS
+        warnings.simplefilter('ignore', u.UnitsWarning)
+        spec = SpectrumCls.read(str(path), **kwargs)
     wave = np.asarray(spec.spectral_axis.to(u.AA, equivalencies=u.spectral()).value, dtype=float)
     flux = np.asarray(spec.flux.value, dtype=float).ravel()
     sigma = np.full(len(flux), np.nan)

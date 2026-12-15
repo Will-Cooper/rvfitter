@@ -743,13 +743,17 @@ class MainWindow(QMainWindow):
         if not self.groups:
             self._error('No spectra loaded', 'Use Open spectra, or drop files on the window, then press Measure RVs.')
             return None
+        if self.setup.spt_error:
+            self._error('Spectral type not understood', f'{self.setup.spt_error}. Correct it in the Setup tab, or '
+                        'leave it empty.')
+            return None
         try:
             cfg = self.current_config()
             # the first spectrum of each object stands for its object (the Setup tab reads only those)
             unknown = {n: st for n, spec in self.first_spectra.items()
                        if (st := self.backend.frame_status(spec, cfg)).state == 'unknown'}
             needs = self.backend.template_methods(cfg)
-            missing = [g for g, t in self.backend.template_status(cfg).items() if t is None] if needs else []
+            missing = self.backend.missing_templates(cfg) if needs else []
         except Exception as exc:
             self._error('Invalid settings', str(exc))
             return None
@@ -828,10 +832,10 @@ class MainWindow(QMainWindow):
         read
         """
         box = QMessageBox(QMessageBox.Icon.Question, 'Templates not downloaded',
-                          f'The template grid {", ".join(missing)} is not downloaded, and {", ".join(needs)} '
-                          'need it. Download it now (once; it is kept in the cache), convert it from the original '
-                          'files you already have (the archives or files as distributed on Zenodo), or measure '
-                          'with the model-free methods only?', parent=self)
+                          f'The template grid {", ".join(missing)} is not downloaded (or not at the temperature of '
+                          f'this star), and {", ".join(needs)} need it. Download it now (once; it is kept in the '
+                          'cache), convert it from the original files you already have (the archives or files as '
+                          'distributed on Zenodo), or measure with the model-free methods only?', parent=self)
         buttons = {box.addButton('Download and measure', QMessageBox.ButtonRole.AcceptRole): 'download',
                    box.addButton('Use files I already have…', QMessageBox.ButtonRole.AcceptRole): 'folder',
                    box.addButton('Measure without template methods', QMessageBox.ButtonRole.ActionRole): 'without',

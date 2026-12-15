@@ -95,21 +95,22 @@ def test_telluric_masking_and_strictness():
 
 
 def test_unmasked_telluric_overlap_is_reported(caplog):
-    """The Na I doublet sits in the weak H2O 8200 band, left unmasked: named in the reason and logged (a WARNING
-    for uncorrected input, INFO when telluric-corrected); Rb I 7802 is clear of every band"""
+    """The Na I doublet sits in the weak H2O 8200 band, left unmasked: named in the reason and logged, with one
+    WARNING for the spectrum unless it is telluric-corrected; Rb I 7802 is clear of every band"""
     spec = _synth((7400., 9000.))
     with caplog.at_level(logging.INFO, logger='rvfitter.regions'):
         res = select(spec, teff=1800., methods=['linecentre', 'template_fit'])
     lines = {r.name: r for r in res['linecentre']}
     assert 'H2O 8200' in lines['Na I 8185'].reason and 'telluric band' not in lines['Rb I 7802'].reason
     assert any('H2O 8200' in r.reason for r in res['template_fit'])
-    hits = [r for r in caplog.records if 'unmasked telluric band' in r.getMessage()]
-    assert hits and all(r.levelno == logging.WARNING for r in hits)
+    assert any('unmasked telluric band' in r.getMessage() for r in caplog.records)
+    warned = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warned) == 1 and 'Na I 8185' in warned[0] and 'Rb I 7802' not in warned[0]
     caplog.clear()
     with caplog.at_level(logging.INFO, logger='rvfitter.regions'):
         select(spec, teff=1800., methods=['linecentre'], options=SelectOptions(telluric_corrected=True))
-    hits = [r for r in caplog.records if 'unmasked telluric band' in r.getMessage()]
-    assert hits and all(r.levelno == logging.INFO for r in hits)
+    assert any('unmasked telluric band' in r.getMessage() for r in caplog.records)
+    assert not any(r.levelno == logging.WARNING for r in caplog.records)
 
 
 def test_continuum_windows_are_feature_free():

@@ -108,6 +108,34 @@ def test_measure_defaults_do_not_override_config():
     assert args.medium is None and args.bary is None and args.n_procs is None
 
 
+def test_spectral_type_sets_the_prior_and_the_grid():
+    from rvfitter import config
+    cfg = config.Config()
+    cli._apply_spectral_type(cfg, 'M8')
+    assert (cfg.templates.teff_prior, cfg.templates.grid) == config.for_spectral_type('M8')
+    assert cfg.templates.grid == 'phoenix-newera'
+    with pytest.raises(ValueError, match='use one'):  # the prior is now set
+        cli._apply_spectral_type(cfg, 'L5')
+    chosen = config.Config()
+    chosen.templates.grid = ['sand']
+    cli._apply_spectral_type(chosen, 'L5')
+    assert chosen.templates.grid == ['sand'] and chosen.templates.teff_prior == config.for_spectral_type('L5')[0]
+    with pytest.raises(ValueError, match='spectral type'):
+        cli._apply_spectral_type(config.Config(), 'late M')
+
+
+def test_missing_grid_message_names_the_temperatures_to_download(monkeypatch, tmp_path):
+    from rvfitter import config
+    from rvfitter.methods import _common
+    monkeypatch.setenv('RVFITTER_CACHE', str(tmp_path))
+    t = config.TemplatesConfig(grid='phoenix-newera', teff_prior=2600.)
+    with pytest.raises(ValueError, match='download --grid phoenix-newera --teff 2200 3000"'):
+        _common.open_grid(t)
+    t.teff_prior = None
+    with pytest.raises(ValueError, match='download --grid phoenix-newera"'):
+        _common.open_grid(t)
+
+
 def test_run_no_objects_exit_1(monkeypatch, tmp_path):
     from rvfitter import config, pipeline
     ns = types.SimpleNamespace

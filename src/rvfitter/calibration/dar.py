@@ -79,7 +79,7 @@ def _weather(h: dict, meta: dict, loc: Any) -> tuple[float, float, float, str]:
         return float(p), float(t), float(rh) / 100., 'raw header PRESSURE, TAMBIENT, HUMIDITY'
     alt = float(loc.height.to_value('m')) if loc is not None else 0.
     p = 1013.25 * np.exp(-alt / _SCALE_HEIGHT_M)
-    log.warning('%s: no weather in the raw header: DAR uses a standard atmosphere (%.0f hPa at %.0f m, %.0f °C, '
+    log.info('%s: no weather in the raw header: DAR uses a standard atmosphere (%.0f hPa at %.0f m, %.0f °C, '
                 'humidity %.0f per cent)', meta.get('object', ''), p, alt, STANDARD_TEMP_C, 100. * STANDARD_RH)
     return p, STANDARD_TEMP_C, STANDARD_RH, f'standard atmosphere at {alt:.0f} m'
 

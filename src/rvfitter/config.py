@@ -816,6 +816,20 @@ def grid_advice(teff: float, met: float | None = None) -> list[tuple[str, str]]:
             if KNOWN_GRIDS[g].coverage['teff'][0] <= teff <= KNOWN_GRIDS[g].coverage['teff'][1]]
 
 
+def for_spectral_type(spt: str) -> tuple[float, str]:
+    """
+    The two template settings a spectral type decides: ``templates.teff_prior`` [K] (`spectral_type.teff`) and
+    ``templates.grid`` (the first of `grid_advice`). A type that is not understood, or that no grid covers, raises
+    `ValueError`.
+    """
+    from . import spectral_type
+    teff = round(spectral_type.teff(spt))
+    ranked = grid_advice(teff)
+    if not ranked:
+        raise ValueError(f'no template grid covers {spt} ({teff:.0f} K)')
+    return float(teff), ranked[0][0]
+
+
 def _template_advice(cfg: Config, regime: str, teff: float | None, source: str) -> dict[str, SettingAdvice]:
     from .methods._common import TEMPLATE_DEFAULTS
     from .templates import KNOWN_GRIDS

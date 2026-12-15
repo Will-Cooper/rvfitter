@@ -249,7 +249,7 @@ def _bound(meta: Mapping[str, Any]) -> float:
 def settle_airmass(spectrum: Spectrum, overrides: Mapping[str, Any] | None, name: str) -> Spectrum:
     """
     The spectrum with meta ``airmass`` computed (sec z at mid-exposure from RA/Dec, time and site, ``overrides`` as
-    in `status`; meta ``airmass_source`` 'computed', WARNING) when the header's is missing or a number below 1 (a
+    in `status`; meta ``airmass_source`` 'computed', INFO) when the header's is missing or a number below 1 (a
     placeholder such as -1); unchanged when the header value is valid, malformed or NaN, or the inputs are
     incomplete (then `regions.meta_airmass` assumes or raises as before). A star below the horizon raises.
     """
@@ -267,7 +267,7 @@ def settle_airmass(spectrum: Spectrum, overrides: Mapping[str, Any] | None, name
         raise ValueError(f'{name}: the star is {altaz.alt.deg:.1f} deg below the horizon at MJD {float(mjd):.5f}: '
                          'the RA/Dec, time or site is wrong')
     x = float(altaz.secz)
-    log.warning('%s: header airmass %r; using %.3f computed from RA/Dec, mid-exposure time and site', name,
+    log.info('%s: header airmass %r; using %.3f computed from RA/Dec, mid-exposure time and site', name,
                 spectrum.meta.get('airmass'), x)
     return dataclasses.replace(spectrum, meta={**spectrum.meta, 'airmass': x, 'airmass_source': 'computed'})
 
