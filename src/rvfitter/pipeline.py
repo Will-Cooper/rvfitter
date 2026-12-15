@@ -109,9 +109,10 @@ def _run_methods(spec: Spectrum, sel: dict, names: list[str], cfg: Any, executor
                  failures: Failures, on_step: StepCallback | None = None) -> dict[str, MethodResult]:
     def run(m: str) -> MethodResult:
         regs = sel.get(m, [])
-        if not regs and (why := regions.prior_refusal(spec, teff=cfg.templates.teff_prior, method=m,
-                                                      options=regions.options_for(cfg))):
-            raise ValueError(why)
+        if not regs:
+            given = dict(teff=cfg.templates.teff_prior, method=m, options=regions.options_for(cfg))
+            if why := regions.signal_refusal(spec, **given) or regions.prior_refusal(spec, **given):
+                raise ValueError(why)
         return REGISTRY[m](spec, regs, cfg, executor=executor, rng=rngs[m])
 
     out = {}

@@ -1,11 +1,12 @@
 """Tests for rvfitter.features and rvfitter.regions"""
+import dataclasses
 import logging
 
 import numpy as np
 import pytest
 
 from rvfitter.features import features, load_catalogue
-from rvfitter.regions import SelectOptions, der_snr, select
+from rvfitter.regions import SelectOptions, der_snr, select, signal_refusal
 from rvfitter.types import Spectrum
 from synth import make_spectrum
 
@@ -358,6 +359,17 @@ def test_unknown_resolution_is_estimated_as_io_does():
     spec = _synth((7600., 7800.))
     spec = Spectrum(spec.wave, spec.flux, spec.sigma, None, spec.meta)
     assert _Context(spec, SelectOptions()).R == io.estimate_resolution(spec.wave)
+
+
+def test_a_spectrum_without_signal_is_refused_in_plain_words():
+    spec = _synth((7400., 9000.))
+    opts = SelectOptions()
+    assert signal_refusal(spec, teff=1800., method='linecentre', options=opts) is None
+    noise = dataclasses.replace(spec, flux=np.random.default_rng(1).normal(0.5, 1., len(spec.flux)))
+    why = signal_refusal(noise, teff=1800., method='linecentre', options=opts)
+    assert why.startswith('too little signal: the S/N is 0.')
+    empty = _synth((9950., 10050.))  # no line there at any S/N: not a question of signal
+    assert signal_refusal(empty, teff=3800., method='linecentre', options=opts) is None
 
 
 def test_prior_refusal_names_the_prior_and_features():

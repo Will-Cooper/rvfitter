@@ -29,7 +29,8 @@ from .features import Feature, features
 from .io import estimate_resolution
 from .types import Region, Spectrum
 
-__all__ = ['SelectOptions', 'select', 'prior_refusal', 'der_snr', 'rv_precision', 'LINE_METHODS', 'TELLURIC_METHODS']
+__all__ = ['SelectOptions', 'select', 'prior_refusal', 'signal_refusal', 'der_snr', 'rv_precision', 'LINE_METHODS',
+           'TELLURIC_METHODS']
 
 log = logging.getLogger(__name__)
 
@@ -773,6 +774,16 @@ def select(spectrum: Spectrum, *, teff: float | None = None, methods: Iterable[s
     if not opts.telluric_corrected:
         _warn_tellurics(result)
     return result
+
+
+def signal_refusal(spectrum: Spectrum, *, teff: float | None, method: str, options: SelectOptions) -> str | None:
+    """Why `method` has no regions when the S/N threshold alone empties its selection, else None"""
+    anything = dataclasses.replace(options, snr_min=-math.inf)
+    if select(spectrum, teff=teff, methods=[method], options=options)[method] \
+            or not select(spectrum, teff=teff, methods=[method], options=anything)[method]:
+        return None
+    return (f'too little signal: the S/N is {der_snr(spectrum.flux):.1f} per pixel (median), and no region reaches the '
+            f'{options.snr_min:g} that a measurement needs (regions.min_snr)')
 
 
 def prior_refusal(spectrum: Spectrum, *, teff: float | None, method: str, options: Any = None) -> str | None:
