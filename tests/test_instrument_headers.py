@@ -47,7 +47,8 @@ def test_eso_product_slit_prior_needs_no_binning():
     assert (m['slit_resolution'], m['slit_resolution_key'], m['binning_spec']) == (8935., 'SPEC_RES', None)
     wave = np.arange(5600., 10200., 0.2)  # the product's 0.02 nm bins, not the detector's pixels
     inp = slit.inputs([Spectrum(wave, np.ones(len(wave)), np.ones(len(wave)), 8935., m, 'x')])
-    assert slit.prior_kms(inp, wave) == pytest.approx(slit.centroid_rms(0.9, 0.7) * 299792.458 / (8935. * 0.9))
+    seeing = 0.7 * (np.median(wave) / 6500.) ** -0.2  # the image-analysis value, measured at 0.65 µm
+    assert slit.prior_kms(inp, wave) == pytest.approx(slit.centroid_rms(0.9, seeing) * 299792.458 / (8935. * 0.9))
 
 
 def test_lamrms_is_nm_to_angstrom():

@@ -125,7 +125,14 @@ def test_slit_prior_seeing_precedence():
     assert both.fwhm_arcsec == 1.0 and both.fwhm_source.startswith('trace')
     hdr = slit.inputs([Spectrum(np.arange(5000., 5010.), np.ones(10), np.ones(10), None,
                                 _meta(seeing_arcsec=1.31, seeing_key='TEL IA FWHM'), 'f')])
-    assert hdr.fwhm_arcsec == 1.31 and hdr.fwhm_source.startswith('header (TEL IA FWHM)')
+    assert hdr.fwhm_source.startswith('header (TEL IA FWHM)')  # the Shack-Hartmann sensor measures at 0.65 µm
+    assert hdr.fwhm_arcsec == pytest.approx(1.31 * (5004.5 / 6500.) ** -0.2) and '6500 to 5004 Å' in hdr.fwhm_source
+    linobs = slit.inputs([Spectrum(np.arange(15995., 16005.), np.ones(10), np.ones(10), None,
+                                   _meta(seeing_arcsec=1., seeing_key='TEL IA FWHMLINOBS'), 'f')])
+    assert linobs.fwhm_arcsec == pytest.approx((15999.5 / 6500.) ** -0.2)
+    dimm = slit.inputs([Spectrum(np.arange(15995., 16005.), np.ones(10), np.ones(10), None,
+                                 _meta(seeing_arcsec=1., seeing_key='TEL AMBI FWHM × airmass^0.6'), 'f')])
+    assert dimm.fwhm_arcsec == pytest.approx(3.2 ** -0.2, rel=1e-4) and 'λ^-0.2' in dimm.fwhm_source  # 0.5 µm → H
     none = slit.inputs([Spectrum(np.arange(5000., 5010.), np.ones(10), np.ones(10), None, _meta(), 'f')])
     assert none.fwhm_arcsec is None
 
@@ -135,6 +142,9 @@ def test_header_seeing_prefers_image_quality_over_dimm():
     h = {'ESO TEL IA FWHM': 1.31, 'ESO TEL AMBI FWHM START': 0.9, 'ESO TEL AMBI FWHM END': 1.1}
     assert _header_seeing(h) == (1.31, 'TEL IA FWHM')
     assert _header_seeing({k: v for k, v in h.items() if 'IA' not in k}) == (pytest.approx(1.0), 'TEL AMBI FWHM')
+    air = {'ESO TEL AIRM START': 1.4, 'ESO TEL AIRM END': 1.6}  # the zenith values go to the pointing
+    assert _header_seeing({**h, **air}) == (pytest.approx(1.31 * 1.5 ** 0.6), 'TEL IA FWHM × airmass^0.6')
+    assert _header_seeing({**h, **air, 'ESO TEL IA FWHMLINOBS': 1.7}) == (1.7, 'TEL IA FWHMLINOBS')  # measured there
     assert _header_seeing({'ESO TEL AMBI FWHM START': -1.}) == (None, '')
 
 

@@ -4,13 +4,14 @@ Slit-centring prior on a star's absolute wavelength zero point.
 A point source in a slit of width W [arcsec] with seeing FWHM F is placed somewhere across the slit, while the
 uniformly illuminated sky (and the arc lamp) fills it. The light that passes the slit then has its centroid
 displaced along the dispersion, so the star's wavelength zero point differs from the sky's by an unknown constant.
-We take the profile centre x as uniform within ±δ, δ = max((W − F)/2, `ACQUISITION_ARCSEC`), i.e. anywhere
-the whole core fits, but never better than the acquisition accuracy, and the profile as a Gaussian clipped by
-the slit edges. The centroid of the transmitted light is
+We take the profile centre x as uniform within ±δ, δ = (W − F)/2 kept between `ACQUISITION_ARCSEC` and
+`CENTRING_MAX_ARCSEC`: anywhere the whole core fits, but never better than the acquisition accuracy, and never
+further from the slit centre than an acquired, guided star can be (a wide slit does not make the centring worse).
+The profile is a Gaussian clipped by the slit edges. The centroid of the transmitted light is
 
     c(x) = x + σ [φ(a) − φ(b)] / [Φ(b) − Φ(a)],   a = (−W/2 − x)/σ,  b = (W/2 − x)/σ,  σ = F/√(8 ln 2),
 
-and σ_x is the RMS of c(x) over the prior. For F ≪ W, c(x) = x and σ_x = (W − F)/√12; when the star
+and σ_x is the RMS of c(x) over the prior. For F ≪ W, c(x) = x and σ_x = δ/√3; when the star
 overfills the slit (F ≥ W) the clipping damps the shift, so σ_x stays finite and small rather than undefined.
 σ_x becomes a velocity through the plate scale along the dispersion (arcsec per binned pixel) and the dispersion
 D(λ) [Å per pixel] of the wavelength solution:
@@ -22,8 +23,10 @@ The pixels are assumed square on the sky and the anamorphic magnification of the
 Inputs:
 - W: the header (``SLITW``, ``SLTW_ARC``, else 'N.NNarcsec' in ``MASKNAME``/``DECKER``…; `rvfitter.io`) of the
   spectrum or of its raw frames;
-- F: the object's spatial FWHM along the slit (PypeIt ``FWHMFIT``) times the spatial plate scale, else the assumed
-  ``calibration.seeing_fwhm`` (`rvfitter.calibration.wavelength_correction`);
+- F: the object's spatial FWHM along the slit (PypeIt ``FWHMFIT``) times the spatial plate scale, else the header's
+  seeing at the observation's airmass (`rvfitter.io`), scaled from the wavelength it was measured at
+  (`SEEING_WAVE`) to the spectrum's median wavelength by λ^-0.2, else the assumed ``calibration.seeing_fwhm``
+  (`rvfitter.calibration.wavelength_correction`);
 - the plate scales: ``PIXSCALE``-like header keywords, else the unbinned scale of the instrument in
   ``data/instruments.csv`` times the header binning;
 - D(λ): the spacing of the native wavelength solution of the spectrum that provided the header.
@@ -42,12 +45,20 @@ from scipy.special import ndtr
 
 from ..constants import C_KMS
 
-__all__ = ['SlitInputs', 'ACQUISITION_ARCSEC', 'centroid_rms', 'centroid_gain', 'Instrument', 'instrument', 'inputs',
-           'prior_kms']
+__all__ = ['SlitInputs', 'ACQUISITION_ARCSEC', 'CENTRING_MAX_ARCSEC', 'centroid_rms', 'centroid_gain', 'Instrument',
+           'instrument', 'inputs', 'prior_kms']
 
 log = logging.getLogger(__name__)
 
-ACQUISITION_ARCSEC = 0.1  # the smallest half-range of the star's position across the slit (target acquisition)
+#: The smallest half-range of the star's position across the slit: the accuracy of target acquisition (X-shooter
+#: User Manual, issue 10, A&G camera: targets are centred 'to < 0.1 arcsec accuracy in all seeing conditions')
+ACQUISITION_ARCSEC = 0.1
+#: The largest: five times that, for guiding drift and flexure over an exposure. Without it a 5 arcsec slit would
+#: put the star anywhere within ±2 arcsec (40 to 50 km/s for X-shooter), which no acquisition does
+CENTRING_MAX_ARCSEC = 0.5
+#: [Å] the wavelength at which each ESO header seeing is measured: the DIMM at 0.5 µm, the active optics'
+#: Shack-Hartmann sensor (image analysis) at 0.65 µm (ESO quality control, 'Image Quality')
+SEEING_WAVE = {'TEL AMBI FWHM': 5000., 'TEL IA FWHM': 6500.}
 
 
 class Instrument(NamedTuple):
@@ -249,16 +260,22 @@ def inputs(spectra: Sequence[Any], headers: Sequence[dict] = ()) -> SlitInputs:
         w = np.asarray(disp_spec.wave, dtype=float)
         out.disp_wave, out.disp = w, np.gradient(w)
         out.disp_source = f'wavelength solution of {getattr(disp_spec, "source", "")}'
+        measured_at = next((v for k, v in SEEING_WAVE.items() if k in out.fwhm_source), None)
+        if measured_at is not None:  # a header seeing is an optical measurement; seeing goes as λ^-0.2
+            lam = float(np.nanmedian(w))
+            out.fwhm_arcsec *= (lam / measured_at) ** -0.2
+            out.fwhm_source += f', scaled from {measured_at:.0f} to {lam:.0f} Å by λ^-0.2'
     return out
 
 
 def centroid_rms(width: float, fwhm: float) -> float:
     """
     RMS [arcsec] of the transmitted-light centroid c(x) of a Gaussian profile (FWHM `fwhm` > 0) clipped by a slit
-    of width `width`, for a profile centre x uniform within ±max((width − fwhm)/2, `ACQUISITION_ARCSEC`)
+    of width `width`, for a profile centre x uniform within ±(width − fwhm)/2, kept between `ACQUISITION_ARCSEC` and
+    `CENTRING_MAX_ARCSEC`
     """
     n = 401
-    half = max((width - fwhm) / 2., ACQUISITION_ARCSEC)
+    half = min(max((width - fwhm) / 2., ACQUISITION_ARCSEC), CENTRING_MAX_ARCSEC)
     x = half * ((2. * np.arange(n) + 1.) / n - 1.)  # midpoints of n equal bins: an unbiased uniform average
     c = _centroid(x, width, fwhm)
     return float(np.sqrt(np.mean(c * c)))

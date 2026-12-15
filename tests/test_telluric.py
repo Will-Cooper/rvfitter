@@ -248,7 +248,7 @@ def test_unmeasured_constant_uses_slit_prior(caplog):
     at = np.array([8190., 7950., 8520.])
     term = wcorr.star_sky_term(info, spec, at, cfg, 'X')
     dc = wcorr._dar_nodes(info, at) - np.mean(wcorr._dar_nodes(info, at))
-    dar_term = np.sqrt(np.mean(dc ** 2) / 3.)  # PA unknown: s uniform in [-1, 1]
+    dar_term = np.sqrt(np.mean(dc ** 2) / 2.)  # PA unknown: s is the sine of an unknown angle
     assert term['dar'] == pytest.approx(dar_term) and dar_term > 0.
     assert term['value'] == pytest.approx(np.hypot(_expected_slit_prior(raw.wave, at), dar_term), rel=1e-6)
     assert term['flags'] & wcorr.ZP_FLAGS['slit_prior'] and 'slit prior' in term['term']

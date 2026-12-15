@@ -54,8 +54,10 @@ def test_io_drops_absurd_sky_and_reads_slit(tmp_path):
 
 
 def test_centroid_rms_limits():
-    assert slit.centroid_rms(1.23, 1e-4) == pytest.approx(1.23 / np.sqrt(12.), rel=1e-3)  # point source: uniform
-    assert slit.centroid_rms(2.0, 0.5) == pytest.approx(1.5 / np.sqrt(12.), rel=0.05)  # core well inside the slit
+    assert slit.centroid_rms(0.8, 1e-4) == pytest.approx(0.8 / np.sqrt(12.), rel=1e-3)  # point source: uniform
+    assert slit.centroid_rms(1.0, 0.1) == pytest.approx(0.9 / np.sqrt(12.), rel=0.05)  # core well inside the slit
+    # a wide slit: the star is within the centring limit, not anywhere in the slit
+    assert slit.centroid_rms(5.0, 0.8) == pytest.approx(slit.CENTRING_MAX_ARCSEC / np.sqrt(3.), rel=1e-3)
     vals = [slit.centroid_rms(1.0, f) for f in (0.6, 1.0, 1.5, 3.0)]
     assert all(np.isfinite(vals)) and vals == sorted(vals, reverse=True)  # wider seeing, smaller shift
 
@@ -84,7 +86,8 @@ def test_slit_prior_formula_and_missing_inputs():
                                 'x')])
     assert not res.missing and res.scale_spec is None and 'SPEC_RES' in res.scale_text
     assert res.kms_per_arcsec(np.array([7000., 9000.])) == pytest.approx(C / (8935. * 0.9))
-    assert slit.prior_kms(res, 8500.) == pytest.approx(slit.centroid_rms(0.9, 0.7) * C / (8935. * 0.9))
+    seeing = 0.7 * (np.median(wave) / 6500.) ** -0.2  # the image-analysis value, measured at 0.65 µm
+    assert slit.prior_kms(res, 8500.) == pytest.approx(slit.centroid_rms(0.9, seeing) * C / (8935. * 0.9))
     # a header plate scale is used as is
     own = slit.inputs([Spectrum(wave, wave, wave, None, {**meta, 'instrument': None, 'pixscale_arcsec': 0.2}, 'x')])
     assert own.scale_spec == 0.2 and own.fwhm_arcsec == pytest.approx(3.06 * 0.2)
