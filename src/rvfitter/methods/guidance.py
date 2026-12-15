@@ -116,12 +116,13 @@ def _edge_guidance(grid, axis: str, v: float, direction: str, searched: tuple[fl
         e['message'] = (f'{where}; grid {grid.name} extends to {glo if direction == "low" else ghi:g}: widen '
                         f'templates.{_range_key(axis)} to [{lo:g}, {hi:g}] and refit')
         return e
-    # the grid itself ends here: suggest a known grid that extends further
+    # the grid on disk ends here: suggest more of it if the published grid goes on (a partial download), else
+    # another known grid that extends further
     params = best.param_dict
     options = []
-    for name, meta in T.KNOWN_GRIDS.items():
+    for name, meta in sorted(T.KNOWN_GRIDS.items(), key=lambda item: item[0] != grid.name):
         cov = meta.coverage.get(axis)
-        if cov is None or name == grid.name:
+        if cov is None:
             continue
         beyond = cov[0] < v - 1e-9 if direction == 'low' else cov[1] > v + 1e-9
         fits = all(meta.coverage.get(a, (-np.inf, np.inf))[0] - 1e-9 <= params[a] <= meta.coverage.get(
@@ -129,7 +130,7 @@ def _edge_guidance(grid, axis: str, v: float, direction: str, searched: tuple[fl
         if beyond and fits:
             options.append((name, meta, cov))
     if not options:
-        e.update(action='none', message=f'{where}, which is also the edge of grid {grid.name}; no known grid '
+        e.update(action='none', message=f'{where}, which is also the edge of grid {grid.name} on disk; no known grid '
                                         f'extends further: consider a custom local grid (templates.local_dir)')
         return e
     name, meta, cov = options[0]
@@ -145,10 +146,11 @@ def _edge_guidance(grid, axis: str, v: float, direction: str, searched: tuple[fl
     elif axis not in ('teff', 'logg'):
         cmd += f' --range {axis} {new[0]:g} {new[1]:g}'
     pr = (min(new[0], searched[0]), max(new[1], searched[1]))
+    grids = list(dict.fromkeys([*grids, name]))
     e.update(action='download', download=dl, command=cmd,
-             cfg_patch={'templates': {'grid': [*grids, name], **_ranges(axis, pr)}})
-    e['message'] = (f'{where}, which is also the edge of grid {grid.name}. Grid {name} ({meta.reference}) covers '
-                    f'{axis} {cov[0]:g} to {cov[1]:g}: run "{cmd}", then set templates.grid = {[*grids, name]} '
+             cfg_patch={'templates': {'grid': grids, **_ranges(axis, pr)}})
+    e['message'] = (f'{where}, which is also the edge of grid {grid.name} on disk. Grid {name} ({meta.reference}) '
+                    f'covers {axis} {cov[0]:g} to {cov[1]:g}: run "{cmd}", then set templates.grid = {grids} '
                     f'and templates.{_range_key(axis)} = [{pr[0]:g}, {pr[1]:g}], and refit'
                     + ('' if meta.verified else f' (the SVO id of {name} is not yet verified)'))
     return e

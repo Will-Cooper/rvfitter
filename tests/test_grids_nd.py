@@ -136,6 +136,20 @@ def test_edge_guidance_download(tmp_path):
     assert f'templates.grid = {["toy4", grid_name]}' in edge['message']
 
 
+def test_edge_guidance_offers_more_of_a_partly_downloaded_grid(tmp_path, monkeypatch):
+    """At the end of the files on disk, the same grid comes first when its published coverage goes on"""
+    grid = T.TemplateGrid(_grid4(tmp_path / 'g'))
+    monkeypatch.setitem(T.KNOWN_GRIDS, 'toy4', T.GridMeta('toy4', 'air', reference='toy', coverage={
+        'teff': (1800., 2000.), 'logg': (4.5, 5.5), 'met': (-2.5, 0.), 'alpha': (0., 0.2)}))
+    cands = _cands(grid, teff_range=(1800., 2000.), met_range=(-1., 0.))
+    best = next(c for c in cands if c.param_dict == dict(teff=1900., logg=5.0, met=-1., alpha=0.))
+    s = C.template_summary('ccf', cands, [10. if c is best else 50. for c in cands], best, 1000,
+                           config.TemplatesConfig(grid='toy4'))
+    (edge,) = s['edges']
+    assert edge['action'] == 'download' and edge['download']['grid'] == 'toy4'
+    assert edge['cfg_patch']['templates']['grid'] == ['toy4'] and 'on disk' in edge['message']
+
+
 def test_no_edge_inside(tmp_path):
     grid = T.TemplateGrid(_grid4(tmp_path / 'g'))
     cands = _cands(grid, teff_range=(1800., 2000.))
