@@ -24,8 +24,8 @@ Inputs:
 - W: the header (``SLITW``, ``SLTW_ARC``, else 'N.NNarcsec' in ``MASKNAME``/``DECKER``…; `rvfitter.io`) of the
   spectrum or of its raw frames;
 - F: the object's spatial FWHM along the slit (PypeIt ``FWHMFIT``) times the spatial plate scale, else the header's
-  seeing at the observation's airmass (`rvfitter.io`; a DIMM value is also scaled from 500 nm to the spectrum's
-  median wavelength by λ^-0.2), else the assumed ``calibration.seeing_fwhm``
+  seeing at the observation's airmass (`rvfitter.io`), scaled from the wavelength it was measured at
+  (`SEEING_WAVE`) to the spectrum's median wavelength by λ^-0.2, else the assumed ``calibration.seeing_fwhm``
   (`rvfitter.calibration.wavelength_correction`);
 - the plate scales: ``PIXSCALE``-like header keywords, else the unbinned scale of the instrument in
   ``data/instruments.csv`` times the header binning;
@@ -56,7 +56,9 @@ ACQUISITION_ARCSEC = 0.1
 #: The largest: five times that, for guiding drift and flexure over an exposure. Without it a 5 arcsec slit would
 #: put the star anywhere within ±2 arcsec (40 to 50 km/s for X-shooter), which no acquisition does
 CENTRING_MAX_ARCSEC = 0.5
-DIMM_WAVE = 5000.  # [Å] the wavelength of the DIMM seeing in ESO headers
+#: [Å] the wavelength at which each ESO header seeing is measured: the DIMM at 0.5 µm, the active optics'
+#: Shack-Hartmann sensor (image analysis) at 0.65 µm (ESO quality control, 'Image Quality')
+SEEING_WAVE = {'TEL AMBI FWHM': 5000., 'TEL IA FWHM': 6500.}
 
 
 class Instrument(NamedTuple):
@@ -258,10 +260,11 @@ def inputs(spectra: Sequence[Any], headers: Sequence[dict] = ()) -> SlitInputs:
         w = np.asarray(disp_spec.wave, dtype=float)
         out.disp_wave, out.disp = w, np.gradient(w)
         out.disp_source = f'wavelength solution of {getattr(disp_spec, "source", "")}'
-        if 'TEL AMBI FWHM' in out.fwhm_source:  # the DIMM measures at 500 nm; seeing goes as λ^-0.2
+        measured_at = next((v for k, v in SEEING_WAVE.items() if k in out.fwhm_source), None)
+        if measured_at is not None:  # a header seeing is an optical measurement; seeing goes as λ^-0.2
             lam = float(np.nanmedian(w))
-            out.fwhm_arcsec *= (lam / DIMM_WAVE) ** -0.2
-            out.fwhm_source += f', scaled from 500 nm to {lam:.0f} Å by λ^-0.2'
+            out.fwhm_arcsec *= (lam / measured_at) ** -0.2
+            out.fwhm_source += f', scaled from {measured_at:.0f} to {lam:.0f} Å by λ^-0.2'
     return out
 
 
