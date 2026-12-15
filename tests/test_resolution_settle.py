@@ -126,6 +126,9 @@ def test_slit_prior_seeing_precedence():
     hdr = slit.inputs([Spectrum(np.arange(5000., 5010.), np.ones(10), np.ones(10), None,
                                 _meta(seeing_arcsec=1.31, seeing_key='TEL IA FWHM'), 'f')])
     assert hdr.fwhm_arcsec == 1.31 and hdr.fwhm_source.startswith('header (TEL IA FWHM)')
+    dimm = slit.inputs([Spectrum(np.arange(15995., 16005.), np.ones(10), np.ones(10), None,
+                                 _meta(seeing_arcsec=1., seeing_key='TEL AMBI FWHM × airmass^0.6'), 'f')])
+    assert dimm.fwhm_arcsec == pytest.approx(3.2 ** -0.2, rel=1e-4) and 'λ^-0.2' in dimm.fwhm_source  # 500 nm → H
     none = slit.inputs([Spectrum(np.arange(5000., 5010.), np.ones(10), np.ones(10), None, _meta(), 'f')])
     assert none.fwhm_arcsec is None
 
@@ -135,6 +138,9 @@ def test_header_seeing_prefers_image_quality_over_dimm():
     h = {'ESO TEL IA FWHM': 1.31, 'ESO TEL AMBI FWHM START': 0.9, 'ESO TEL AMBI FWHM END': 1.1}
     assert _header_seeing(h) == (1.31, 'TEL IA FWHM')
     assert _header_seeing({k: v for k, v in h.items() if 'IA' not in k}) == (pytest.approx(1.0), 'TEL AMBI FWHM')
+    air = {'ESO TEL AIRM START': 1.4, 'ESO TEL AIRM END': 1.6}  # the zenith values go to the pointing
+    assert _header_seeing({**h, **air}) == (pytest.approx(1.31 * 1.5 ** 0.6), 'TEL IA FWHM × airmass^0.6')
+    assert _header_seeing({**h, **air, 'ESO TEL IA FWHMLINOBS': 1.7}) == (1.7, 'TEL IA FWHMLINOBS')  # measured there
     assert _header_seeing({'ESO TEL AMBI FWHM START': -1.}) == (None, '')
 
 

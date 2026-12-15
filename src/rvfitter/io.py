@@ -586,15 +586,24 @@ def _slit_meta(header: Mapping[str, Any]) -> dict[str, Any]:
 
 def _header_seeing(header: Mapping[str, Any]) -> tuple[float | None, str]:
     """
-    (seeing FWHM [arcsec], keyword) from an ESO header: TEL IA FWHM (the image quality measured at the focal plane),
-    else the mean of the positive TEL AMBI FWHM START/END (the DIMM's, at zenith and 500 nm; -1 is invalid)
+    (seeing FWHM [arcsec] at the observation's airmass, what it is) from an ESO header: TEL IA FWHMLINOBS (the image
+    quality the active optics measured at the pointing), else TEL IA FWHM (the same scaled to the zenith), else the
+    mean of the positive TEL AMBI FWHM START/END (the DIMM's, at zenith and 500 nm; -1 is invalid). The zenith
+    values are multiplied by airmass^0.6 (TEL AIRM START/END), when the header has the airmass
     """
-    ia = _as_float(header.get('ESO TEL IA FWHM'))
-    if ia is not None and ia > 0:
-        return ia, 'TEL IA FWHM'
-    dimm = [v for k in ('ESO TEL AMBI FWHM START', 'ESO TEL AMBI FWHM END')
-            if (v := _as_float(header.get(k))) is not None and v > 0]
-    return (float(np.mean(dimm)), 'TEL AMBI FWHM') if dimm else (None, '')
+    def positive(*keys: str) -> list[float]:
+        return [v for k in keys if (v := _as_float(header.get(k))) is not None and v > 0]
+
+    if obs := positive('ESO TEL IA FWHMLINOBS'):
+        return obs[0], 'TEL IA FWHMLINOBS'
+    for value, key in ((positive('ESO TEL IA FWHM'), 'TEL IA FWHM'),
+                       (positive('ESO TEL AMBI FWHM START', 'ESO TEL AMBI FWHM END'), 'TEL AMBI FWHM')):
+        if value:
+            airmass = positive('ESO TEL AIRM START', 'ESO TEL AIRM END')
+            if not airmass:
+                return float(np.mean(value)), key
+            return float(np.mean(value) * np.mean(airmass) ** 0.6), f'{key} × airmass^0.6'
+    return None, ''
 
 
 def _header_resolution(header: Mapping[str, Any]) -> float | None:

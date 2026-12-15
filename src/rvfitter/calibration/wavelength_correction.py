@@ -513,10 +513,10 @@ def star_sky_term(info: dict, spec: Spectrum, waves: np.ndarray | None, cfg: Any
     slit-centring prior (``calibration.slit_prior``: a number [km/s], or 'auto' for `slit.prior_kms` at the
     measurements' wavelengths, with the assumed ``calibration.seeing_fwhm`` when the trace FWHM is unknown). The
     'auto' prior gains the DAR term in quadrature: the RMS over those wavelengths of s·(D − mean D) (the constant
-    part is inside the position prior), with s² + σ_s² for a known slit PA and ⟨s²⟩ = 1/3 (s uniform in [−1, 1])
-    otherwise. When it cannot be computed (no slit width) a WARNING says the absolute zero point is unconstrained
-    (NaN, flag zp_unconstrained, so rv_total_err is NaN). The computed prior is always reported (``prior``) when
-    its inputs exist.
+    part is inside the position prior), with s² + σ_s² for a known slit PA and ⟨s²⟩ = 1/2 (s is the sine of an
+    angle, here unknown) otherwise. When it cannot be computed (no slit width) a WARNING says the absolute zero
+    point is unconstrained (NaN, flag zp_unconstrained, so rv_total_err is NaN). The computed prior is always
+    reported (``prior``) when its inputs exist.
     """
     choice = cfg.calibration.slit_prior
     nan = float('nan')
@@ -535,7 +535,7 @@ def star_sky_term(info: dict, spec: Spectrum, waves: np.ndarray | None, cfg: Any
         if info['dar']['pa_known']:
             out['dar'] = float(np.hypot(info['dar']['s'], info['dar']['s_err']) * np.sqrt(np.mean(dc * dc)))
         else:
-            out['dar'] = float(np.sqrt(np.mean(dc * dc) / 3.))  # s uniform in [-1, 1]: <s²> = 1/3
+            out['dar'] = float(np.sqrt(np.mean(dc * dc) / 2.))  # s = sin(angle), the angle unknown: <s²> = 1/2
     if spec.meta.get('no_slit'):
         out.update(value=0., term=f"none: {spec.meta['no_slit']} (no slit)")
         log.info('%s: %s: no slit, so no slit-centring term', name, spec.meta['no_slit'])
@@ -559,9 +559,8 @@ def star_sky_term(info: dict, spec: Spectrum, waves: np.ndarray | None, cfg: Any
             why = 'no slit information'
         elif inp.missing:
             why = 'missing ' + '; '.join(inp.missing)
-        else:
-            why = (f'the seeing FWHM {inp.fwhm_arcsec:.2f} arcsec is not smaller than the slit width '
-                   f'{inp.width_arcsec:.2f} arcsec')
+        else:  # W and F are known (an overfilled slit still has a finite prior), so the wavelengths are at fault
+            why = 'no finite wavelength to evaluate it at'
         out.update(term=f'unconstrained ({why})', flags=ZP_FLAGS['zp_unconstrained'])
         log.warning('%s: the absolute wavelength zero point is unconstrained: the slit-centring prior cannot '
                     'be computed (%s); sys_star_sky, and so rv_total_err, is '

@@ -462,7 +462,7 @@ A spectrum without a sky (most Spextool and JWST files) has no sky zero point to
 ### `calibration.slit_prior`
 
 The slit-centring error, used when the star − sky constant is not applied: `auto`, a velocity in km/s, `"header:KEY"` (a velocity in km/s read per spectrum from its header), or `none`; default `auto`.
-`auto` takes the star to sit anywhere within the slit, which gives σ ≈ (W − F)/√12 for a slit width W and trace FWHM F, converted to a velocity through the plate scale and dispersion (18.0 km/s for J1745−1640), or through c/(R W) for a resampled ESO Phase 3 spectrum (R from `SPEC_RES`).
+`auto` takes the star to sit within ±(W − F)/2 of the slit centre (at least 0.1 and at most 0.5 arcsec), which gives σ ≈ (W − F)/√12 for a slit width W and trace FWHM F, converted to a velocity through the plate scale and dispersion (18.0 km/s for J1745−1640), or through c/(R W) for a resampled ESO Phase 3 spectrum (R from `SPEC_RES`).
 This is because the sky fills the slit uniformly, whilst the star may be off-centre, so the sky cannot measure the star's own offset.
 `none` sets the term to 0 with a WARNING and the flag `zp_unconstrained`, so the total error then omits the slit centring and is understated.
 Give a number when the acquisition accuracy is known better than this uniform prior, and `"header:KEY"` when the reduction already applied the star's offset and recorded its error ([Spectra already tied to the sky](#recipe-tied)).
