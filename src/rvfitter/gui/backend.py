@@ -200,19 +200,22 @@ class LazyBackend:
         return out
 
     def missing_templates(self, cfg: Any) -> list[str]:
-        """The configured grids to download before a run: not present, or (in the cache) without the Teff prior's
-        templates although the published grid has them"""
+        """The configured grids to download before a run: not present, or (in the cache) without templates that the
+        Teff range to search needs and the published grid has"""
         from rvfitter import templates
+        from rvfitter.methods import _common as C
         t = cfg.templates
-        teff = t.teff_prior
-        local = t.local_dir or {}
+        local, need = t.local_dir or {}, C.search_teff_range(t)
         out = []
         for i, (name, found) in enumerate(self.template_status(cfg).items()):
             own_folder = name in local if isinstance(local, dict) else i == 0
-            published = templates.KNOWN_GRIDS[name].coverage['teff'] if name in templates.KNOWN_GRIDS else None
-            if found is None or not own_folder and teff is not None and not found[0] <= teff <= found[1] \
-                    and published is not None and published[0] <= teff <= published[1]:
+            if found is None:
                 out.append(name)
+            elif need is not None and not own_folder and name in templates.KNOWN_GRIDS:
+                first, last = templates.KNOWN_GRIDS[name].coverage['teff']
+                lo, hi = max(need[0], first), min(need[1], last)
+                if lo <= hi and (found[0] - lo >= C.TEFF_STEP or hi - found[1] >= C.TEFF_STEP):
+                    out.append(name)
         return out
 
     def template_methods(self, cfg: Any) -> list[str]:

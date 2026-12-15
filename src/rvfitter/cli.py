@@ -7,6 +7,7 @@ import importlib
 import logging
 import os
 import sys
+import tomllib
 import urllib.request
 from pathlib import Path
 
@@ -94,8 +95,13 @@ def _finish(res, failures: list[tuple[str, str]], out: Path, formats, cfg) -> in
     return 2 if failures else 0
 
 
-def _apply_spectral_type(cfg, spt: str) -> None:
-    """Set the Teff prior of ``spt`` and its grid in ``cfg`` (a grid or folder the config chose is kept)"""
+def _names_grid(config_file: str) -> bool:
+    """Whether the TOML file itself chooses the template grid (the loaded config also has the default)"""
+    return bool({'grid', 'local_dir'} & tomllib.loads(Path(config_file).read_text()).get('templates', {}).keys())
+
+
+def _apply_spectral_type(cfg, spt: str, keep_grid: bool = False) -> None:
+    """Set the Teff prior of ``spt`` and, unless ``keep_grid``, its grid in ``cfg``"""
     from . import config
 
     t = cfg.templates
@@ -103,7 +109,7 @@ def _apply_spectral_type(cfg, spt: str) -> None:
         raise ValueError(f'--spt {spt} and templates.teff_prior = {t.teff_prior:.0f} in the config both give the '
                          'temperature of the star: use one')
     t.teff_prior, grid = config.for_spectral_type(spt)
-    if t.grid == config.TemplatesConfig().grid and t.local_dir is None:
+    if not keep_grid:
         t.grid = grid
     log.info('Spectral type %s: searching around %.0f K with the templates %s', spt, t.teff_prior,
              t.grid if isinstance(t.grid, str) else ', '.join(t.grid))
@@ -139,7 +145,7 @@ def _cmd_measure(args) -> int:
     if args.bary:
         cfg.velocity_frame.correction = args.bary
     if args.spt:
-        _apply_spectral_type(cfg, args.spt)
+        _apply_spectral_type(cfg, args.spt, keep_grid=bool(args.config) and _names_grid(args.config))
     cfg.validate()
     failures: list[tuple[str, str]] = []
     res = pipeline.run(cfg, n_procs=args.n_procs, failures=failures)

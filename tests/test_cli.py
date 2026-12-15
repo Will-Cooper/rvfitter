@@ -117,11 +117,19 @@ def test_spectral_type_sets_the_prior_and_the_grid():
     with pytest.raises(ValueError, match='use one'):  # the prior is now set
         cli._apply_spectral_type(cfg, 'L5')
     chosen = config.Config()
-    chosen.templates.grid = ['sand']
-    cli._apply_spectral_type(chosen, 'L5')
-    assert chosen.templates.grid == ['sand'] and chosen.templates.teff_prior == config.for_spectral_type('L5')[0]
+    default = chosen.templates.grid
+    cli._apply_spectral_type(chosen, 'L5', keep_grid=True)
+    assert chosen.templates.grid == default and chosen.templates.teff_prior == config.for_spectral_type('L5')[0]
     with pytest.raises(ValueError, match='spectral type'):
         cli._apply_spectral_type(config.Config(), 'late M')
+
+
+@pytest.mark.parametrize('toml, kept', [('[templates]\ngrid = "bt-settl-cifist"\n', True), ('seed = 1\n', False),
+                                        ('[templates]\nlocal_dir = "/my/grid"\n', True)])
+def test_a_grid_named_in_the_config_file_is_kept(tmp_path, toml, kept):
+    path = tmp_path / 'c.toml'
+    path.write_text(toml)
+    assert cli._names_grid(str(path)) is kept  # even if it names the default grid
 
 
 def test_missing_grid_message_names_the_temperatures_to_download(monkeypatch, tmp_path):

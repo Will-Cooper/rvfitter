@@ -43,6 +43,7 @@ MASK_KINDS = ('telluric',)
 SKIP_KINDS = ('telluric', 'continuum')
 
 #: options shared by the template methods (ccf, template_fit)
+TEFF_STEP = 100.  # [K], the spacing of the model grids
 TEMPLATE_DEFAULTS: dict[str, Any] = dict(
     resolution=None,  # override the data's R
     rv_min=-500., rv_max=500.,  # search range [km/s]
@@ -454,13 +455,20 @@ def check_grid_coverage(tcfg: Any) -> None:
             grid.check_covers(prior_request(tcfg, grid))
 
 
-def download_teff_range(tcfg: Any) -> tuple[float, float] | None:
-    """The Teff range [K] of templates a run with these settings needs: ``teff_range``, else the prior's window and
-    the first step of its widening (`_widen_teff`), else None (no prior: the grid's own default)"""
+def search_teff_range(tcfg: Any, margin: float = 0.) -> tuple[float, float] | None:
+    """The Teff range [K] a run with these settings starts from: ``teff_range``, else the prior's window (widened by
+    ``margin``), else None (no prior: the whole grid)"""
     if tcfg.teff_range is not None or tcfg.teff_prior is None:
         return tcfg.teff_range and tuple(tcfg.teff_range)
-    half = TEMPLATE_DEFAULTS['teff_window'] + 100.
+    half = TEMPLATE_DEFAULTS['teff_window'] + margin
     return max(tcfg.teff_prior - half, 0.), tcfg.teff_prior + half
+
+
+def download_teff_range(tcfg: Any) -> tuple[float, float] | None:
+    """The Teff range [K] to download: `search_teff_range` and one grid step, which shows whether the fit wants to go
+    beyond the window. Not the whole widening (`_widen_teff`): a model can be a 125 MB download, and a best fit at
+    the edge of the files on disk is reported with the command that fetches more"""
+    return search_teff_range(tcfg, margin=TEFF_STEP)
 
 
 def grid_directory(tcfg: Any, name: str) -> Path | None:

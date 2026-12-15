@@ -389,11 +389,16 @@ def test_missing_templates_needs_the_grid_at_the_stars_temperature(monkeypatch):
     from rvfitter.gui.backend import LazyBackend
     be, cfg = LazyBackend(), config.Config()
     cfg.templates.grid = 'phoenix-newera'
-    have = {'phoenix-newera': (2300., 2600.)}
+    have = {'phoenix-newera': (2300., 2700.)}
     monkeypatch.setattr(be, 'template_status', lambda c: have)
     assert be.missing_templates(cfg) == []  # no prior: what is there is used
     cfg.templates.teff_prior = 2900.
     assert be.missing_templates(cfg) == ['phoenix-newera']
+    cfg.templates.teff_prior = 2450.  # 2300 (the grid's end) to 2750 K: nothing on disk is lacking
+    assert be.missing_templates(cfg) == []
+    cfg.templates.teff_range = (2300., 3000.)  # a range the user set needs all of it
+    assert be.missing_templates(cfg) == ['phoenix-newera']
+    cfg.templates.teff_range = None
     cfg.templates.teff_prior = 1500.  # the published grid does not go there: downloading cannot help
     assert be.missing_templates(cfg) == []
     cfg.templates.teff_prior, cfg.templates.local_dir = 2900., '/my/grid'  # the user's own folder is used as it is
