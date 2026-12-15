@@ -785,10 +785,11 @@ GRID_PHYSICS = {
     'phoenix-newera': 'PHOENIX with the ExoMol line lists, from M dwarfs to hot stars',
 }
 # grid preference by Teff band [K] (the first lower edge the Teff reaches); `grid_advice` keeps the grids covering it.
-# NewEra leads the M dwarfs: BT-Settl's water lines are 2 to 8 km/s blue of it (and of Sonora) in H and K
+# No BT-Settl below 4000 K: its water lines (BT2 list) are 2 to 8 km/s blue of NewEra's and Sonora's in H and K, and
+# a fit offered both sometimes takes it. NewEra starts at 2300 K and Diamondback ends at 2400 K
 GRID_ORDER = ((4000., ('bt-settl-agss2009', 'bt-settl-cifist')),
-              (2000., ('phoenix-newera', 'bt-settl-cifist', 'bt-settl-agss2009', 'sonora-diamondback', 'sand')),
-              (1300., ('bt-settl-cifist', 'sonora-diamondback', 'sonora-elfowl')),
+              (2000., ('phoenix-newera', 'sonora-diamondback')),
+              (1300., ('sonora-diamondback', 'sonora-elfowl')),
               (0., ('sonora-elfowl', 'sonora-bobcat', 'sonora-diamondback')))
 METAL_POOR = -0.5  # [dex]; a templates.met_prior at or below this ranks the metal-poor grids first
 METAL_POOR_GRIDS = ('sand', 'lowz', 'bt-settl-agss2009')

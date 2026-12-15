@@ -26,7 +26,7 @@ def _values(advice):
 
 @pytest.mark.parametrize('name, expected', [
     ('gtc_osiris', {'input.telluric_corrected': True,
-                    'velocity_frame.correction': None, 'templates.grid': 'bt-settl-cifist',
+                    'velocity_frame.correction': None, 'templates.grid': 'sonora-diamondback',
                     'templates.teff_range': (1800., 2400.), 'templates.logg_range': (4.5, 5.5),
                     'regions.template_windows': 'features', 'calibration.zero_point_known': None,
                     'methods.enabled': ['template_fit', 'ccf', 'linecentre']}),
@@ -44,7 +44,7 @@ def test_setting_advice_for_the_examples(name, expected):
     assert {k: _values(advice)[k] for k in expected} == expected
     if name == 'gtc_osiris':  # the velocity frame is unknown: the reader's note says what to do
         assert 'heliocentric' in advice['velocity_frame.correction'].reason
-        assert advice['templates.grid'].reason.startswith('Cloud-condensate settling')
+        assert advice['templates.grid'].reason.startswith('Silicate and iron clouds')
         assert advice['templates.teff_range'].reason == 'Teff prior 2100 K ± 300 K.'
     if name == 'jwst_mos':
         assert 'below 500' in advice['input.resolution'].reason
@@ -73,13 +73,13 @@ def test_advice_paths_are_fixed_settings():
 
 @pytest.mark.parametrize('teff, met, grids', [
     (5800., None, ['bt-settl-agss2009', 'bt-settl-cifist']),
-    (3200., None, ['phoenix-newera', 'bt-settl-cifist', 'bt-settl-agss2009', 'sand']),
-    (2400., None, ['phoenix-newera', 'bt-settl-cifist', 'bt-settl-agss2009', 'sonora-diamondback', 'sand']),
-    (2200., None, ['bt-settl-cifist', 'bt-settl-agss2009', 'sonora-diamondback', 'sand']),  # below NewEra
-    (1500., None, ['bt-settl-cifist', 'sonora-diamondback', 'sonora-elfowl']),
+    (3200., None, ['phoenix-newera']),
+    (2400., None, ['phoenix-newera', 'sonora-diamondback']),  # the 100 K where the two overlap
+    (2200., None, ['sonora-diamondback']),  # below NewEra
+    (1500., None, ['sonora-diamondback', 'sonora-elfowl']),
     (1000., None, ['sonora-elfowl', 'sonora-bobcat', 'sonora-diamondback']),
     (300., None, ['sonora-elfowl', 'sonora-bobcat']),
-    (3000., -1., ['sand', 'bt-settl-agss2009', 'phoenix-newera', 'bt-settl-cifist']),
+    (3000., -1., ['sand', 'bt-settl-agss2009', 'phoenix-newera']),
     (1000., -1., ['sand', 'lowz', 'bt-settl-agss2009', 'sonora-elfowl', 'sonora-bobcat', 'sonora-diamondback']),
     (100., None, []),
 ])
