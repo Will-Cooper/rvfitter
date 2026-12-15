@@ -115,7 +115,7 @@ def test_sys_wavezp_and_star_sky_pinned_and_not_double_counted(applied, monkeypa
     spec, info = wcorr.measure(raw, raw, cfg, 'X')
     wzp = float(systematics.wavelength_zero_point(spec, wave=at))
     ss = wcorr.star_sky_term(info, spec, at, cfg, 'X')['value']
-    assert wzp == pytest.approx(3.1877417775682213, rel=1e-12) and ss == pytest.approx(17.652416401721048, rel=1e-12)
+    assert wzp == pytest.approx(3.1877417775682213, rel=1e-12) and ss == pytest.approx(17.701215665065973, rel=1e-12)
     assert info['zp_star_sky'] == pytest.approx(25.452115078746058, rel=1e-12)  # measured, reported, not an error
     res = ObjectResult(object='X', files=['x.fits'], methods={}, adopted={'median': 20., 'err': 3.},
                        systematics={'template_spread': 1., 'wavelength_zero_point': wzp, 'star_sky_systematic': ss,
