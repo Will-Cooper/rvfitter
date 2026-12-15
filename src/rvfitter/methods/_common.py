@@ -36,7 +36,6 @@ FLAG_GRID_HOLE = _FLAGS['template_grid_hole']  # template in a hole of the grid 
 FLAG_PARAM_EDGE = _FLAGS['template_param_edge']  # best template at the edge of the searched parameters
 SERIOUS = FLAG_EDGE | FLAG_FIT_FAILED | FLAG_FEW_PIXELS
 
-MIN_CHECKED_REGIONS = 3  # with fewer usable regions a method's RV has no internal check (a WARNING says so)
 JOINT_RESEL = 3.  # segments are refined within ± this many resolution elements of their joint velocity
 JOINT_MIN_SIGMA = 5.  # a joint velocity must beat the best one elsewhere by this much, √(2 Δln L)
 
@@ -701,7 +700,4 @@ def finish(method: str, measurements: list[Measurement], outlier_k: float | None
         log.info('%s: random-effects %.2f ± %.2f km/s (τ %.1f km/s over %d regions; Birge %.2f ± %.2f km/s)', method,
                  rv, err, details.get('tau_line', np.nan), len(good), details.get('birge_rv', np.nan),
                  details.get('birge_err', np.nan))
-    if 0 < len(good) < MIN_CHECKED_REGIONS:
-        log.warning('%s: %d usable region%s, fewer than the %d whose agreement would check the RV and measure its '
-                    'region-to-region scatter', method, len(good), 's' * (len(good) > 1), MIN_CHECKED_REGIONS)
     return MethodResult(method, rv, err, len(good), measurements)

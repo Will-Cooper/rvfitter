@@ -1012,9 +1012,10 @@ class MainWindow(QMainWindow):
 
     def _show_diagnostics(self, res: Any) -> None:
         rv, err = self._adopted(res.object) or (None, None)
-        note = 'Needs attention: the best template is at the edge of the searched grid.' \
+        edge = 'Needs attention: the best template is at the edge of the searched grid.' \
             if res.object in self.guidance else ''
-        self.diagnostics.show_result(res, rv, err, note)
+        notes = (edge, self.backend.few_regions_note(res))
+        self.diagnostics.show_result(res, rv, err, '\n'.join(t for t in notes if t))
 
     # ---- template guidance and refits ----------------------------------------------------------------------
     def _note_guidance(self, row: int, res: Any) -> None:

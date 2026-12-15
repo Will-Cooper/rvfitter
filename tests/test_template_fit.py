@@ -107,7 +107,7 @@ def test_outlier_cannot_mask_itself():
 
 def test_two_regions_must_agree(caplog):
     """Two regions far apart (a DESI late-M dwarf: Na I at 4 km/s, a spurious Li I minimum at 466) give no RV: nothing
-    says which is right. Two that differ within their errors combine, with a WARNING that three would check them"""
+    says which is right. Two that differ within their errors combine"""
     from rvfitter.types import Measurement
     apart = [Measurement('template_fit', 'Na I', 4.3, 1.6), Measurement('template_fit', 'Li I', 465.8, 9.0)]
     res = C.finish('template_fit', apart)
@@ -117,10 +117,27 @@ def test_two_regions_must_agree(caplog):
     close = [Measurement('template_fit', 'Na I', 4.3, 1.6), Measurement('template_fit', 'Rb I', 9.0, 3.0)]
     res = C.finish('template_fit', close)
     assert not any(m.flag & C.FLAG_OUTLIER for m in close) and res.n_regions == 2 and 4. < res.rv < 9.
-    assert '2 usable regions, fewer than the 3' in caplog.text
-    caplog.clear()
-    C.finish('template_fit', [Measurement('template_fit', str(i), v, 2.) for i, v in enumerate([20., 22., 25.])])
-    assert 'fewer than' not in caplog.text
+
+
+def test_few_regions_are_said_in_plain_words():
+    """Fewer than three usable regions is no cut-off: the RV is kept and the user is told what it rests on"""
+    from rvfitter import results
+    from rvfitter.types import Measurement, MethodResult, ObjectResult
+
+    def method(name, regions, flags=()):
+        ms = [Measurement(name, r, 5., 1., f) for r, f in zip(regions, [*flags, *[0] * len(regions)], strict=False)]
+        return MethodResult(name, 5., 1., len(ms), ms)
+
+    one = method('template_fit', ['BAND Na I 8185+Na I 8197', 'BAND Rb I 7949'], [0, results.FLAGS['fit_failed']])
+    assert results.few_regions_text(one.measurements) == 'based on only one region (Na I 8185+Na I 8197)'
+    res = ObjectResult('X', ['x.fits', 'y.fits'], methods={
+        'template_fit': one, 'ccf': method('ccf', ['CCF Na I 8185+Na I 8197'] * 2),  # two epochs of one region
+        'linecentre': method('linecentre', ['Na I 8197', 'Na I 8185']),
+        'lsd': method('lsd', ['a', 'b', 'c'])})
+    assert results.few_regions_note(res) == ('template_fit and ccf: based on only one region (Na I 8185+Na I 8197). '
+                                             'linecentre: based on only two regions (Na I 8197, Na I 8185).')
+    enough = ObjectResult('Y', ['y.fits'], methods={'lsd': method('lsd', ['a', 'b', 'c'])})
+    assert results.few_regions_note(enough) == ''
 
 
 @pytest.mark.parametrize('method', ['template_fit', 'ccf', 'linecentre', 'lsd'])

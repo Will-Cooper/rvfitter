@@ -113,6 +113,24 @@ def test_wcs_linear_needs_medium(tmp_path):
     assert air.wave[0] > spec.wave[0]
 
 
+@pytest.mark.parametrize('extra, medium, source', [
+    ({'TUCD1': 'em.wl;obs.atmos', 'PRODCATG': 'SCIENCE.SPECTRUM'}, 'air', 'header:TUCD1'),  # ESO Phase 3
+    ({'INSTRUME': 'DESI', 'TARGETID': 7}, 'vacuum', 'default:DESI'),
+    ({'FIBERID': 300, 'V_APRED': '0.17.16'}, 'vacuum', 'default:APOGEE'),
+    ({'INSTRUME': 'DESI', 'TARGETID': 7, 'AIRORVAC': 'air'}, 'air', 'header:AIRORVAC'),  # a header statement wins
+])
+def test_medium_of_survey_products_needs_no_setting(tmp_path, extra, medium, source):
+    path = _image(tmp_path / 'i.fits', {'CRVAL1': 7000., 'CDELT1': 5., 'CRPIX1': 1., 'OBJECT': 'X', **extra})
+    spec = io.read_spectrum(path)
+    assert (spec.meta['medium_in'], spec.meta['medium_source']) == (medium, source)
+
+
+def test_tucd_of_another_column_or_without_the_air_qualifier_says_nothing(tmp_path):
+    head = {'CRVAL1': 7000., 'CDELT1': 5., 'CRPIX1': 1., 'TUCD1': 'em.wl', 'TUCD2': 'phot.flux.density;em.wl;obs.atmos'}
+    with pytest.raises(ValueError, match="medium='air'"):
+        io.read_spectrum(_image(tmp_path / 'i.fits', head))
+
+
 def test_wcs_cd11_crpix_and_ctype_medium(tmp_path):
     path = _image(tmp_path / 'i.fits', {'CRVAL1': 7000., 'CD1_1': 5., 'CRPIX1': 11., 'CTYPE1': 'AWAV'})
     spec = io.read_spectrum(path)  # AWAV -> air, found automatically

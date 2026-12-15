@@ -122,6 +122,7 @@ class FakeBackend:
         self.written: list[tuple] = []
         self.tmp = tmp
         self.edge_objects: set[str] = set()
+        self.few_regions: dict[str, str] = {}  # object: the few-regions line shown next to its result
         self.downloads: list[dict] = []
         self.refits: list[tuple] = []
         self.missing_grids: set[str] = set()  # template_status reports these not downloaded
@@ -242,6 +243,9 @@ class FakeBackend:
 
     def write_results(self, results, path, formats):
         self.written.append((Path(path), tuple(formats), len(results)))
+
+    def few_regions_note(self, result):
+        return self.few_regions.get(result.object, '')
 
     def suggested_refits(self, result):
         if result.object not in self.edge_objects:

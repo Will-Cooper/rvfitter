@@ -640,6 +640,17 @@ def test_flagged_object_gets_gold_dot_and_summary(qtbot, win, backend, spectra_d
     assert win.statusBar().currentMessage() == 'Measured 2 objects, 1 flagged'
 
 
+def test_result_resting_on_one_region_says_so(qtbot, win, backend, spectra_dir):
+    """Fewer than three regions is no failure and no gold dot: one line next to the result"""
+    backend.few_regions = {'beta': 'template_fit and ccf: based on only one region (Na I 8185+Na I 8197).'}
+    _measure(qtbot, win, spectra_dir)
+    win.select_object('beta')
+    assert win.diagnostics.note.text() == backend.few_regions['beta'] and not win.diagnostics.note.isHidden()
+    assert win.input_tree.topLevelItem(1).icon(0).isNull() and win.summary.text() == '2 objects'
+    win.select_object('alpha')
+    assert win.diagnostics.note.isHidden()
+
+
 def test_colour_roles_follow_palette_lightness():
     from PySide6.QtGui import QColor, QPalette
 

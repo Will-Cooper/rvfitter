@@ -11,8 +11,9 @@ Conventions applied whatever the reader:
 * Non-finite or non-positive wavelengths and non-finite fluxes are dropped, the rest is sorted and duplicate
   wavelengths removed (first kept).
 * The wavelength medium is never guessed silently: ``medium='auto'`` reads it from the header (``AIRORVAC``,
-  ``VACUUM``, ``WAVE_MED``, ``WAVETYPE`` or ``CTYPE1``); PypeIt products are documented to be vacuum
-  (``meta['medium_source']``); anything else raises `ValueError`. Wavelengths are then converted to vacuum with
+  ``VACUUM``, ``WAVE_MED``, ``WAVETYPE``, ``CTYPE1``, or a table's ``TUCDn`` 'em.wl;obs.atmos', as in ESO Phase 3
+  spectra); PypeIt, JWST, DESI and APOGEE products are documented to be vacuum (``meta['medium_source']``, with
+  an INFO line); anything else raises `ValueError`. Wavelengths are then converted to vacuum with
   `rvfitter.medium`.
 
 The header keywords behind each `Spectrum.meta` entry are listed in `_meta_from_header` and `_slit_meta`.
@@ -87,6 +88,9 @@ SNR_USABLE_MIN = 3.
 #: correction from VELOSYS applied to all spectroscopic wavelengths; jwst-pipeline.readthedocs.io, assign_wcs), whether
 #: or not the file records SPECSYS (x1d files do not)
 JWST_MEDIUM = 'vacuum'
+#: Surveys whose spectra carry no medium keyword and are in vacuum by the survey's documented convention
+#: (DESI: confirmed on Hα emission of the validation spectra; APOGEE: the SDSS convention)
+SURVEY_MEDIUM = {'DESI': 'vacuum', 'APOGEE': 'vacuum'}
 JWST_FRAME_SOURCE = 'JWST pipeline: assign_wcs applies the barycentric correction to all spectroscopic wavelengths'
 #: JWST data-quality bit DO_NOT_USE; in other DQ arrays any non-zero value marks a bad pixel
 JWST_DO_NOT_USE = 1
@@ -281,6 +285,10 @@ def _medium_from_header(header: Mapping[str, Any]) -> tuple[str | None, str]:
                 return 'air', f'header:{key}'
             if code == 'WAVE':
                 return 'vacuum', f'header:{key}'
+    for key, value in header.items():  # a table's wavelength column (ESO Phase 3: TUCD1 'em.wl;obs.atmos' in air)
+        ucd = str(value).strip().lower()
+        if key.startswith('TUCD') and ucd.startswith('em.wl') and 'obs.atmos' in ucd:
+            return 'air', f'header:{key}'
     return None, ''
 
 
@@ -1543,7 +1551,8 @@ def _read_fits_generic(path: Path, hdu: int | str | None = None, columns: Any = 
     flux, sigma, note = _to_flambda(wave, flux, sigma, flux_unit, header, path.name)
     medium, source = _medium_from_header(header)
     jwst = _is_jwst(header)
-    return RawSpectrum(wave, flux, sigma, header, medium, source, JWST_MEDIUM if jwst else None,
+    default = JWST_MEDIUM if jwst else SURVEY_MEDIUM.get(_fibre_instrument(header))
+    return RawSpectrum(wave, flux, sigma, header, medium, source, default,
                        _header_resolution(header), 'jwst' if jwst else 'fits_generic', sky, note)
 
 
@@ -1930,12 +1939,13 @@ def read_spectrum(path: str | Path, *, medium: str = 'auto', medium_method: str 
     elif raw.medium:
         medium_in, source = raw.medium, raw.medium_source
     elif raw.default_medium:
-        medium_in, source = raw.default_medium, f'default:{raw.reader}'
+        kind = _fibre_instrument(raw.header) or raw.reader
+        medium_in, source = raw.default_medium, f'default:{kind}'
         log.info('%s: no medium keyword in the header; assuming %s, the documented default for %s files',
-                 path.name, medium_in, raw.reader)
+                 path.name, medium_in, kind)
     else:
         raise ValueError(f"Cannot determine whether the wavelengths in {path} are in air or vacuum "
-                         "(no AIRORVAC, VACUUM, WAVE_MED or CTYPE1 'AWAV'/'WAVE' in the header). "
+                         "(no AIRORVAC, VACUUM, WAVE_MED, CTYPE1 'AWAV'/'WAVE' or TUCD 'obs.atmos' in the header). "
                          "Pass medium='air' or medium='vacuum' (CLI: --medium).")
     wave = to_vacuum(wave, medium_in, medium_method)
     wave, flux, sigma, sky = _clean_arrays(wave, flux, sigma, sky)
