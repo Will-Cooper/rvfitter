@@ -36,8 +36,10 @@ from astropy.io.registry import IORegistryError
 from astropy.utils.exceptions import AstropyUserWarning
 
 from .barycentric import vel_corr_to_kms
+from .broadening import FWHM_TO_SIGMA
 from .calibration import slit
 from .config import REGIME_EDGES
+from .constants import C_KMS
 from .medium import to_vacuum
 from .types import Spectrum
 
@@ -95,6 +97,7 @@ class Convention(NamedTuple):
     medium: str
     frame: str | None  # the frame the wavelengths are already corrected to; None: the observed frame
     source: str
+    resolution: float | None = None  # one documented resolving power, if the files do not record theirs
 
 
 _SDSS = Convention('vacuum', 'heliocentric', 'SDSS DR17 documentation: "heliocentric vacuum wavelengths"')
@@ -102,7 +105,8 @@ _SDSS = Convention('vacuum', 'heliocentric', 'SDSS DR17 documentation: "heliocen
 CONVENTIONS = {
     'DESI': Convention('vacuum', 'barycentric', 'DESI DR1 documentation: "vacuum barycentric"'),
     'SDSS': _SDSS, 'BOSS': _SDSS,
-    'APOGEE': Convention('vacuum', None, 'APOGEE visit spectra (apVisit): observed frame'),
+    'APOGEE': Convention('vacuum', None, 'APOGEE visit spectra (apVisit): observed frame; R ~ 22,500 '
+                                           '(SDSS DR17 documentation)', 22500.),
     'MASE': Convention('vacuum', 'heliocentric', 'MASE pipeline for MagE (Bochanski et al. 2009, arXiv:0910.1834): '
                                                  'extracts in vacuum with the heliocentric correction applied'),
 }
@@ -646,6 +650,36 @@ def _header_seeing(header: Mapping[str, Any]) -> tuple[float | None, str]:
 def _header_resolution(header: Mapping[str, Any]) -> float | None:
     value = _as_float(_first(header, _RES_KEYS)[0])
     return value if value is not None and value > 1. else None
+
+
+def _product_resolution(path: Path, header: Mapping[str, Any], wave: np.ndarray, flux: np.ndarray, sigma: np.ndarray
+                        ) -> tuple[float, str] | None:
+    """
+    (R, its source) of a survey or pipeline product (`_product`) whose header has no R keyword, else None.
+
+    SDSS and BOSS record the Gaussian width of the line-spread function per pixel (``wdisp``, in pixels of constant
+    Δlog λ): R = λ / FWHM, averaged with the S/N as weight, since it rises from ~1800 to ~2600 along the spectrum and
+    the RV comes from where the star is bright. MASE writes the FWHM as a velocity (``RESVEL`` [km/s]).
+    """
+    product = _product(header)
+    if product in ('SDSS', 'BOSS'):
+        with fits.open(path) as hdul:
+            table = next((h.data for h in hdul if 'wdisp' in (n.lower() for n in _table_columns(h))), None)
+            if table is None:
+                return None
+            width = np.asarray(table['wdisp'], dtype=float)
+            loglam = np.asarray(table['loglam'], dtype=float)
+        good = width > 0
+        r = FWHM_TO_SIGMA / (width[good] * np.median(np.diff(loglam)) * np.log(10.))
+        snr = np.clip(flux, 0., None) / sigma
+        use = np.isfinite(snr)
+        if not good.any() or not snr[use].sum() > 0:
+            return None
+        return float(np.average(np.interp(np.log10(wave[use]), loglam[good], r), weights=snr[use])), 'header'
+    if product == 'MASE' and (fwhm := _as_float(header.get('RESVEL'))):
+        return C_KMS / fwhm, 'header'
+    convention = CONVENTIONS.get(product)
+    return (convention.resolution, 'documented') if convention and convention.resolution else None
 
 
 def estimate_resolution(wave: np.ndarray) -> float:
@@ -2010,7 +2044,8 @@ def read_spectrum(path: str | Path, *, medium: str = 'auto', medium_method: str 
         if key in raw.header:  # which table of a multi-object file was read
             meta[out] = raw.header[key]
     r, meta['resolution_source'] = ((resolution, 'config') if resolution is not None else
-                                    (raw.resolution, 'header') if raw.resolution is not None else (None, 'estimated'))
+                                    (raw.resolution, 'header') if raw.resolution is not None else
+                                    _product_resolution(path, raw.header, wave, flux, sigma) or (None, 'estimated'))
     if r is not None and not (np.isfinite(r) and r > 0):
         raise ValueError(f'resolution must be positive, not {r}')
     meta['resolution_implausible'] = False

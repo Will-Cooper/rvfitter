@@ -88,7 +88,7 @@ It cannot be combined with [`input.objects`](#input-objects), because both choos
 ### `input.resolution`
 
 The resolving power R = λ/Δλ applied to every spectrum, overriding the header.
-Dimensionless, > 1; default unset, which uses each spectrum's own R: its header, else an estimate from the pixel spacing that assumes Nyquist sampling (two pixels per resolution element), with a WARNING.
+Dimensionless, > 1; default unset, which uses each spectrum's own R: its header or file (SDSS and BOSS record the line width per pixel, averaged where the star is bright; MASE a FWHM), else the survey's documented one (APOGEE, 22 500), else an estimate from the pixel spacing that assumes Nyquist sampling (two pixels per resolution element), with a WARNING.
 We recommend setting it whenever the header lacks R, because the estimate is only as good as that sampling assumption, and R sets almost everything downstream:
 - the regime, and so the default methods ([below](#methods-enabled)): low below 4500, mid from 4500 to 20 000, high above 20 000;
 - the line-spread function that the templates are broadened to, so a wrong R leaves a template too narrow or too broad, which biases the template fit and, when it is free, vsini;

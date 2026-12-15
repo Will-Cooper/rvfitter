@@ -60,7 +60,7 @@ The methods (`template_fit`, `ccf`, `linecentre`, `telluric_ref`, and opt-in `fo
 
 `results.csv` has one row per object; `results_details.csv` has one row per region and method.
 The main columns are `object`, `rv_<method>` with its error and flag per method, the adopted `rv_adopted` and `rv_adopted_err`, the error budget (`sys_template`, `sys_wavezp`, `sys_star_sky`, `rv_total_err`), the best template, the epoch and velocity-frame columns, and the provenance (`config_hash`, `version`).
-`resolution_source` says where the resolving power came from (`header`, `config` or `estimated`).
+`resolution_source` says where the resolving power came from (`header`, `config`, `documented` for the survey, or `estimated`).
 If R had to be estimated from the pixel spacing (assuming Nyquist sampling), the result is flagged `resolution_estimated`; treat it as approximate and set R yourself.
 The flag bits are in `rvfitter.results.FLAGS`.
 

@@ -34,7 +34,8 @@ FIELDS = (
     ('templates.grid', 'Templates'),
 )
 SOURCE_TEXT = {'header': 'from header', 'estimated': 'estimated: check', 'implausible': 'estimate out of range: type R',
-               'default': 'default', 'user': 'set by you', 'spt': 'from the spectral type'}
+               'default': 'default', 'user': 'set by you', 'spt': 'from the spectral type',
+               'documented': 'documented for this survey'}
 FRAME_PATH = 'velocity_frame.correction'
 # the README / settings-guide box on the two settings that move RVs by tens of km/s
 BIG_SETTINGS_LINK = f' <a href="{guide_url("two-settings")}">Why this matters</a>'
@@ -278,7 +279,7 @@ class SetupPanel(QWidget):
         self.detected.setText(f'Detected for {name}: {description}')
         if self.sources[R_PATH] != 'user':
             src = 'implausible' if meta.get('resolution_implausible') else \
-                'estimated' if r_src == 'estimated' else 'header'
+                r_src if r_src in ('estimated', 'documented') else 'header'
             self.editors[R_PATH].set(None)
             self.editors[R_PATH].edit.setPlaceholderText(f'{spectrum.resolution:.0f}')
             self.sources[R_PATH] = src

@@ -263,7 +263,7 @@ def test_unmeasured_constant_uses_slit_prior(caplog):
     cfg.calibration.zero_point_known = False
     bare = _star_and_sky(25., slit_meta=False)
     _, info2 = wcorr.measure(bare, bare, cfg, 'X')
-    caplog.set_level('WARNING')
+    caplog.set_level('INFO')
     t2 = wcorr.star_sky_term(info2, bare, at, cfg, 'X')
     assert np.isnan(t2['value']) and t2['flags'] & wcorr.ZP_FLAGS['zp_unconstrained']
     assert 'unconstrained' in t2['term'] and 'absolute wavelength zero point is unconstrained' in caplog.text

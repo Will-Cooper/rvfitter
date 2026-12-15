@@ -183,7 +183,7 @@ _SPEC: tuple[str | tuple, ...] = (
     ('rv_epoch_pvalue', 'epochs', 'pvalue', _num, None), ('rv_epoch_variable', 'epochs', 'variable', bool, False),
     ('n_epochs', 'epochs', 'n', int, 1),
     ('resolution', 'barycentric', 'resolution', _num, None),  # R of the first epoch
-    ('resolution_source', 'barycentric', 'resolution_source', str, ''),  # header, config or estimated (per epoch)
+    ('resolution_source', 'barycentric', 'resolution_source', str, ''),  # header, config, documented, estimated
     ('bary_kms', 'barycentric', 'applied_kms', _num, None), ('bary_source', 'barycentric', 'source', str, ''),
     ('frame', 'barycentric', 'frame', str, ''),
     ('binary_dbic', 'binary', 'dbic', _num, None), ('binary_flag', 'binary', 'flag', bool, False),

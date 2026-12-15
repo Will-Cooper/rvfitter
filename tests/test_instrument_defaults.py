@@ -48,7 +48,7 @@ def test_spextool_scale_matches_instr_not_only_instrume():
 
 
 def test_typical_value_gives_finite_total_with_flags(typical, caplog):
-    caplog.set_level(logging.WARNING)
+    caplog.set_level(logging.INFO)
     total, flags = _budget(_speex(), config.Config())
     assert np.isfinite(total)
     assert flags & FLAGS['wave_rms_assumed'] and flags & FLAGS['seeing_assumed']

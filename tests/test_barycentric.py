@@ -192,6 +192,7 @@ def test_coadd_without_spec1d_frame_message(tmp_path, caplog):
     spec = io.read_spectrum(tmp_path / 'X_tellcorr.fits')
     assert 'probably heliocentric' in spec.meta['frame_note']
     caplog.clear()
+    caplog.set_level(logging.INFO)
     assert correction(spec, 'auto') == (0., 'unknown')
     assert 'probably heliocentric' in caplog.text and 'observed' not in caplog.text
     assert regions.meta_airmass(spec.meta, 1., 'the telluric band depths') == 1.
@@ -238,6 +239,7 @@ def _zenith_spec(airmass, dec_offset=0.):
 
 @pytest.mark.parametrize('airmass', [-1., None])
 def test_airmass_computed_when_missing_or_placeholder(airmass, caplog):
+    caplog.set_level(logging.INFO)
     out = settle_airmass(_zenith_spec(airmass), None, 'X')
     assert out.meta['airmass_source'] == 'computed' and abs(out.meta['airmass'] - 1.) < 1e-3
     assert any('computed from RA/Dec' in r.message for r in caplog.records)

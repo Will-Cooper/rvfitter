@@ -75,7 +75,7 @@ FAILED_TIP = 'Rose dot: failed. No RV could be measured; see the log.'
 MAX_SIZE = (1280, 800)  # default window size cap [px]
 LOG_HEIGHT = 90  # default log pane height [px]
 PROGRESS_WIDTH = 320  # [px], room for 'J1745-1640 · Template fit (2/3) · object 1/3'
-R_PREFIX = {'header': 'R ', 'config': 'R ', 'estimated': 'R≈'}
+R_PREFIX = {'header': 'R ', 'config': 'R ', 'documented': 'R ', 'estimated': 'R≈'}
 ROW_ROLE = Qt.ItemDataRole.UserRole + 1  # True on the rows that show an object's R, then its RV
 ENTRY_ROLE = Qt.ItemDataRole.UserRole + 2  # a multi-object file's spectrum in input.objects: its source name, else
 # its 'file.fits[hdu]' (a detector position, which another file may share)

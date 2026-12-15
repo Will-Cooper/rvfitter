@@ -153,6 +153,31 @@ def test_mase_spectra_are_not_corrected_twice(tmp_path):
     assert (st.state, st.kms, st.frame) == ('corrected', 0., 'heliocentric')
 
 
+def test_resolving_power_recorded_or_documented_by_the_product(tmp_path):
+    """SDSS: from the per-pixel line width, weighted to where the star is bright; MASE: its FWHM; APOGEE: documented"""
+    loglam = 3.6 + 1e-4 * np.arange(3000)
+    r_true = np.where(loglam < 3.75, 1800., 2400.)
+    width = 1. / (2.354820045 * r_true * 1e-4 * np.log(10.))
+    width[:3] = 0.  # bad pixels have no width
+    flux = np.where(loglam < 3.75, 1e-6, 50.)  # a red star
+    cols = [fits.Column(name=n, format='E', array=a) for n, a in (
+        ('flux', flux), ('loglam', loglam), ('ivar', np.ones(3000)), ('wdisp', width), ('model', flux), ('and_mask', np.zeros(3000)))]
+    head = fits.Header({'TELESCOP': 'SDSS 2.5-M', 'FIBERID': 3, 'VERS2D': 'v5_3_12', 'SPEC_ID': '1', 'VACUUM': True})
+    path = tmp_path / 'spec-0266-51602-0003.fits'
+    fits.HDUList([fits.PrimaryHDU(header=head), fits.BinTableHDU.from_columns(cols, name='COADD')]).writeto(path)
+    spec = io.read_spectrum(path)
+    assert spec.resolution == pytest.approx(2400., rel=0.01) and spec.meta['resolution_source'] == 'header'
+    assert io.read_spectrum(path, resolution=2000.).resolution == 2000.
+    wcs = {'CRVAL1': 7000., 'CDELT1': 5., 'CRPIX1': 1.}
+    apogee = io.read_spectrum(_image(tmp_path / 'a.fits', {**wcs, 'FIBERID': 300, 'V_APRED': '0.17.16'}))
+    assert (apogee.resolution, apogee.meta['resolution_source']) == (22500., 'documented')
+    path = _image(tmp_path / 'mase.fits', {**wcs, 'RESVEL': 51.1841})
+    with fits.open(path, mode='update') as hdul:
+        hdul[0].header.add_comment('mage_pipe: v0.3')
+    mage = io.read_spectrum(path)
+    assert mage.resolution == pytest.approx(5857., abs=1.) and mage.meta['resolution_source'] == 'header'
+
+
 def test_combined_apogee_spectra_are_refused(tmp_path):
     path = _image(tmp_path / 'apStar.fits', {'CRVAL1': 4.179, 'CDELT1': 6e-6, 'CRPIX1': 1., 'CTYPE1': 'LOG-LINEAR',
                                              'NVISITS': 19, 'VSCATTER': 0.28, 'VHELIO': -40.3})
