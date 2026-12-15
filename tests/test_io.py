@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from rvfitter import io
+from rvfitter import barycentric, io
 from rvfitter.medium import air_to_vac
 
 WAVE = np.linspace(7000., 9000., 400)
@@ -122,6 +122,42 @@ def test_medium_of_survey_products_needs_no_setting(tmp_path, extra, medium, sou
     path = _image(tmp_path / 'i.fits', {'CRVAL1': 7000., 'CDELT1': 5., 'CRPIX1': 1., 'OBJECT': 'X', **extra})
     spec = io.read_spectrum(path)
     assert (spec.meta['medium_in'], spec.meta['medium_source']) == (medium, source)
+
+
+@pytest.mark.parametrize('extra, frame', [
+    ({'INSTRUME': 'DESI', 'TARGETID': 7}, 'barycentric'),
+    ({'TELESCOP': 'SDSS 2.5-M', 'FIBERID': 3, 'VERS2D': 'v5_3_12', 'SPEC_ID': '1', 'VACUUM': True}, 'heliocentric'),
+    ({'TELESCOP': 'SDSS 2.5-M', 'FIBERID': 3, 'BOSSVER': 'x', 'RUN2D': 'v5_13_2', 'VACUUM': True}, 'heliocentric'),
+    ({'INSTRUME': 'DESI', 'TARGETID': 7, 'SPECSYS': 'HELIOCEN'}, 'heliocentric'),  # a header statement wins
+    ({'FIBERID': 300, 'V_APRED': '0.17.16', 'TELESCOP': 'apo25m'}, None),  # visit spectra: observed frame
+])
+def test_velocity_frame_of_survey_products_is_their_documented_one(tmp_path, extra, frame):
+    path = _image(tmp_path / 'i.fits', {'CRVAL1': 7000., 'CDELT1': 5., 'CRPIX1': 1., 'OBJECT': 'X', **extra})
+    spec = io.read_spectrum(path)
+    assert spec.meta['frame_in'] == frame
+    assert barycentric.status(spec).state == ('unknown' if frame is None else 'corrected')
+
+
+def test_mase_spectra_are_not_corrected_twice(tmp_path):
+    """MASE (MagE) applies the heliocentric correction and marks its files only with 'mage_pipe:' comments"""
+    head = {'CRVAL1': 7000., 'CDELT1': 5., 'CRPIX1': 1., 'RA': '00:24:24.6', 'DEC': '-01:58:21.4', 'EXPTIME': 450.,
+            'DATE-OBS': '2009-08-27T07:56:31', 'SITELAT': -29.01423, 'SITELONG': -70.69242}
+    plain = io.read_spectrum(_image(tmp_path / 'plain.fits', head), medium='vacuum')
+    assert barycentric.status(plain).state == 'computed'
+    path = _image(tmp_path / 'mase.fits', head)
+    with fits.open(path, mode='update') as hdul:
+        hdul[0].header.add_comment('mage_pipe: v0.3, Build June 2009')
+    spec = io.read_spectrum(path)
+    assert (spec.meta['medium_in'], spec.meta['medium_source']) == ('vacuum', 'default:MASE')
+    st = barycentric.status(spec)
+    assert (st.state, st.kms, st.frame) == ('corrected', 0., 'heliocentric')
+
+
+def test_combined_apogee_spectra_are_refused(tmp_path):
+    path = _image(tmp_path / 'apStar.fits', {'CRVAL1': 4.179, 'CDELT1': 6e-6, 'CRPIX1': 1., 'CTYPE1': 'LOG-LINEAR',
+                                             'NVISITS': 19, 'VSCATTER': 0.28, 'VHELIO': -40.3})
+    with pytest.raises(ValueError, match='apVisit'):
+        io.read_spectrum(path, medium='vacuum')
 
 
 def _two_wave_table(path, ucds):

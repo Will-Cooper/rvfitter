@@ -46,8 +46,8 @@ def test_auto_skips_when_corrected(key):
     assert correction(_spec(**{key: value}, **FULL), 'auto') == (0., 'header')
 
 
-def test_frame_mismatch_warns(caplog):
-    with caplog.at_level(logging.WARNING):
+def test_frame_mismatch_is_noted(caplog):
+    with caplog.at_level(logging.INFO):
         assert correction(_spec(frame_in='heliocentric', **FULL), 'auto', 'barycentric') == (0., 'header')
     assert any('requested' in r.message for r in caplog.records)
 
@@ -202,7 +202,7 @@ def test_status_corrected_names_the_keyword_and_frame():
     from rvfitter.barycentric import status
     st = status(_spec(frame_in='heliocentric', frame_source='header:VEL_TYPE', **FULL))
     assert (st.state, st.kms, st.frame) == ('corrected', 0., 'heliocentric')
-    assert st.text == 'Header says heliocentric (VEL_TYPE): none applied'
+    assert st.text == 'Already heliocentric (VEL_TYPE): no correction applied'
 
 
 def test_status_computable_gives_the_value():

@@ -28,7 +28,7 @@ import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 from astropy.io import fits
@@ -88,9 +88,24 @@ SNR_USABLE_MIN = 3.
 #: correction from VELOSYS applied to all spectroscopic wavelengths; jwst-pipeline.readthedocs.io, assign_wcs), whether
 #: or not the file records SPECSYS (x1d files do not)
 JWST_MEDIUM = 'vacuum'
-#: Surveys whose spectra carry no medium keyword and are in vacuum by the survey's documented convention
-#: (DESI: confirmed on Hα emission of the validation spectra; APOGEE: the SDSS convention)
-SURVEY_MEDIUM = {'DESI': 'vacuum', 'APOGEE': 'vacuum'}
+
+
+class Convention(NamedTuple):
+    """The wavelength scale that a survey or pipeline documents, for what its headers leave out"""
+    medium: str
+    frame: str | None  # the frame the wavelengths are already corrected to; None: the observed frame
+    source: str
+
+
+_SDSS = Convention('vacuum', 'heliocentric', 'SDSS DR17 documentation: "heliocentric vacuum wavelengths"')
+#: `_product` → its documented wavelength scale; a header keyword always wins
+CONVENTIONS = {
+    'DESI': Convention('vacuum', 'barycentric', 'DESI DR1 documentation: "vacuum barycentric"'),
+    'SDSS': _SDSS, 'BOSS': _SDSS,
+    'APOGEE': Convention('vacuum', None, 'APOGEE visit spectra (apVisit): observed frame'),
+    'MASE': Convention('vacuum', 'heliocentric', 'MASE pipeline for MagE (Bochanski et al. 2009, arXiv:0910.1834): '
+                                                 'extracts in vacuum with the heliocentric correction applied'),
+}
 JWST_FRAME_SOURCE = 'JWST pipeline: assign_wcs applies the barycentric correction to all spectroscopic wavelengths'
 #: JWST data-quality bit DO_NOT_USE; in other DQ arrays any non-zero value marks a bad pixel
 JWST_DO_NOT_USE = 1
@@ -183,6 +198,8 @@ def _header_dict(*headers: fits.Header) -> dict[str, Any]:
     for hdr in headers:
         for card in hdr.cards:
             key = card.keyword.upper().strip()
+            if key == 'COMMENT' and str(card.value).startswith('mage_pipe:'):  # MASE's only mark on its spectra
+                out['RVF_PIPELINE'] = 'MASE'
             if key in ('', 'COMMENT', 'HISTORY', 'END'):
                 continue
             value = _clean_value(card.value)
@@ -337,8 +354,9 @@ def _meta_from_header(header: Mapping[str, Any]) -> dict[str, Any]:
     - site: ``OBSERVAT``, else ``TELESCOP`` (``telescope`` is always ``TELESCOP``); site_lat/site_lon: ``SITELAT``...
     - exptime: ``EXPTIME``, ``EXPOSURE`` or ``ITIME`` [s]; airmass: ``AIRMASS``, else the mean of ``AMSTART``/``AMEND``.
     - frame_in: ``VEL_TYPE``, else ``SPECSYS`` 'BARYCENT'/'HELIOCEN' (FITS WCS paper III), else 'barycentric' for
-      JWST (`JWST_FRAME_SOURCE`); ``frame_source`` records which. vel_corr: ``VEL_CORR`` (PypeIt's factor already
-      applied to the wavelengths) and ``vel_corr_kms``, the same as a velocity.
+      JWST (`JWST_FRAME_SOURCE`) or the survey's documented frame (`CONVENTIONS`); ``frame_source`` records which.
+      vel_corr: ``VEL_CORR`` (PypeIt's factor already applied to the wavelengths) and ``vel_corr_kms``, the same as a
+      velocity.
     - wave_rms: ``LAMRMS`` [nm] of ESO Phase 3 spectra (X-shooter) as Å: the RMS of the wavelength solution.
     """
     meta: dict[str, Any] = {}
@@ -385,10 +403,14 @@ def _meta_from_header(header: Mapping[str, Any]) -> dict[str, Any]:
     if frame is None:
         frame, key = {'BARYCENT': 'barycentric', 'HELIOCEN': 'heliocentric'}.get(
             str(header.get('SPECSYS', '')).strip().upper()), 'SPECSYS'
+    source = f'header:{key}'
+    convention = CONVENTIONS.get(_product(header))
     if frame is None and _is_jwst(header):
-        frame, key = 'barycentric', None
+        frame, source = 'barycentric', JWST_FRAME_SOURCE
+    elif frame is None and convention is not None and convention.frame is not None:
+        frame, source = convention.frame, convention.source
     meta['frame_in'] = None if frame is None else str(frame).strip().lower()
-    meta['frame_source'] = None if frame is None else f'header:{key}' if key else JWST_FRAME_SOURCE
+    meta['frame_source'] = None if frame is None else source
     f = _as_float(header.get('VEL_CORR'))
     meta['vel_corr'] = f
     meta['vel_corr_kms'] = None if f is None else vel_corr_to_kms(f)
@@ -464,6 +486,16 @@ def _fibre_instrument(header: Mapping[str, Any]) -> str | None:
             and header.get('RUN2D') is None and header.get('PLATETYP') is None:
         return 'SDSS'
     return None
+
+
+def _product(header: Mapping[str, Any]) -> str | None:
+    """The survey or pipeline that made the file, as a key of `CONVENTIONS`, else None"""
+    return _fibre_instrument(header) or header.get('RVF_PIPELINE')
+
+
+def _is_apstar(header: Mapping[str, Any]) -> bool:
+    """Whether this is a combined APOGEE spectrum (apStar, asStar, aspcapStar): shifted to the star's rest frame"""
+    return all(header.get(k) is not None for k in ('NVISITS', 'VSCATTER', 'VHELIO'))
 
 
 #: IGRINS TELESCOP values (as in RRISA headers) → the telescope of its ``data/instruments.csv`` row
@@ -1932,6 +1964,9 @@ def read_spectrum(path: str | Path, *, medium: str = 'auto', medium_method: str 
             errors.append(f'specutils: {exc}')
             raise ValueError(f"Could not read {path} as a spectrum ({'; '.join(errors)})") from exc
     log.debug('%s: read with %s', path.name, raw.reader)
+    if _is_apstar(raw.header):
+        raise ValueError(f"{path} is a combined APOGEE spectrum (apStar), already shifted to the star's rest frame, so "
+                         'it holds no radial velocity to measure. Use the visit spectra (apVisit files) instead.')
     try:
         wave, flux, sigma, sky = _clean_arrays(raw.wave, raw.flux, raw.sigma, raw.sky)
     except ValueError as exc:
@@ -1940,8 +1975,9 @@ def read_spectrum(path: str | Path, *, medium: str = 'auto', medium_method: str 
         raise ValueError(f'{path}: fewer than two valid pixels after removing non-finite values')
 
     # medium: explicit > header > documented default of the reader or the survey > error
-    survey = _fibre_instrument(raw.header)
-    default_medium = raw.default_medium or SURVEY_MEDIUM.get(survey)
+    product = _product(raw.header)
+    convention = CONVENTIONS.get(product)
+    default_medium = raw.default_medium or (convention.medium if convention else None)
     if medium != 'auto':
         medium_in, source = medium, 'user'
         if raw.medium and raw.medium != medium:
@@ -1950,7 +1986,7 @@ def read_spectrum(path: str | Path, *, medium: str = 'auto', medium_method: str 
     elif raw.medium:
         medium_in, source = raw.medium, raw.medium_source
     elif default_medium:
-        kind = raw.reader if raw.default_medium else survey
+        kind = raw.reader if raw.default_medium else product
         medium_in, source = default_medium, f'default:{kind}'
         log.info('%s: no medium keyword in the header; assuming %s, the documented default for %s files',
                  path.name, medium_in, kind)

@@ -46,6 +46,7 @@ SITES: dict[str, tuple[float, float, float]] = {
     'salt': (-32.3760, 20.8120, 1798.),
     'subaru': (19.8255, -155.4761, 4163.),
     'lbt': (32.7013, -109.8891, 3221.),
+    'apo': (32.7803, -105.8203, 2788.),  # Apache Point (SDSS 2.5 m, APOGEE-North)
     'ctio': (-30.1653, -70.8150, 2215.),  # Cerro Tololo (Blanco 4-m, ARCoIRIS): astropy EarthLocation.of_site('ctio')
 }
 # Lower-case substrings found in TELESCOP/OBSERVAT strings -> key of SITES (first match wins)
@@ -61,6 +62,7 @@ _ALIASES: tuple[tuple[str, str], ...] = (
     ('mcdonald', 'mcdonald'), ('palomar', 'palomar'), ('kitt peak', 'kitt_peak'), ('kpno', 'kitt_peak'),
     ('la silla', 'la_silla'), ('lasilla', 'la_silla'), ('salt', 'salt'), ('southern african large', 'salt'),
     ('subaru', 'subaru'), ('lbt', 'lbt'), ('large binocular', 'lbt'),
+    ('apo25m', 'apo'), ('lco25m', 'magellan'),  # TELESCOP of the APOGEE visit spectra
     ('ctio', 'ctio'), ('cerro tololo', 'ctio'), ('blanco', 'ctio'),
 )
 
@@ -227,7 +229,7 @@ class FrameStatus:
         """One plain line: what will happen and its size"""
         kms = f'{self.kms:+.1f}'.replace('-', '−')
         return {
-            'corrected': f'Header says {self.frame} ({self.detail}): none applied',
+            'corrected': f'Already {self.frame} ({self.detail}): no correction applied',
             'computed': f'Not corrected: rvfitter applies {kms} km/s ({self.detail})',
             'header_value': f'Not corrected: rvfitter applies {kms} km/s from the header ({self.detail})',
             'skip': f'You said already corrected ({self.frame}): none applied; if it is not, RVs are off by up to '
@@ -322,8 +324,8 @@ def correction(spectrum: Spectrum, mode: str = 'auto', frame: str = 'barycentric
         raise ValueError(f'Cannot compute the velocity correction for {name}: {st.detail} (supply them in '
                          'velocity_frame.overrides)')
     if st.state == 'corrected' and st.frame != frame:
-        log.warning('Spectrum is already corrected to the %s frame (%s) but %s was requested; the difference is up '
-                    'to ~0.02 km/s and is not corrected', st.frame, st.detail, frame)
+        log.info('%s: already corrected to the %s frame (%s) but %s was requested; the difference is up to '
+                 '~0.02 km/s and is not corrected', name, st.frame, st.detail, frame)
     elif st.header_says:
         log.warning("%s: velocity_frame.correction = 'apply' adds %+.3f km/s although the header says the spectrum "
                     'is already corrected (%s); if the header is right, the RVs are off by that amount', name, st.kms,
