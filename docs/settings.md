@@ -770,7 +770,7 @@ Alternatively, run groups of sources separately with different configs, untickin
 ### Stars (FGK and M dwarfs)
 
 rvfitter can measure stars, but its feature catalogue was built for ultracool dwarfs: its features cover Teff 400–3650 K and 6565–23 835 Å ([Features by band](#features-by-band)).
-For M dwarfs (2400–3650 K), use the defaults with `bt-settl-cifist` at solar metallicity (`bt-settl-agss2009` is ranked second there), or `sand` for metal-poor M subdwarfs (it varies [M/H] from −2.4 to +0.3 dex, with alpha enhancement), and free [`templates.met_range`](#templates-met_range) for those.
+For M dwarfs (2400–3650 K), use the defaults with `phoenix-newera` at solar metallicity (`bt-settl-cifist` is ranked second there), or `sand` for metal-poor M subdwarfs (it varies [M/H] from −2.4 to +0.3 dex, with alpha enhancement), and free [`templates.met_range`](#templates-met_range) for those.
 For FGK stars, no catalogue feature applies at their Teff, so line centring has no lines and the feature windows are empty.
 We therefore recommend `template_fit` and `ccf` with `regions.template_windows = "full"` (the setting advice gives `full` above 3650 K, the upper Teff limit of the well-modelled features), and `bt-settl-agss2009` (400–70 000 K, [M/H] −4 to +0.5 dex, [α/M] 0 to 0.4 dex) with a metallicity range, or `bt-settl-cifist` up to 7000 K for solar-metallicity stars.
 For a field dwarf of known gravity, `logg_range = 5.0` fits only that gravity and needs fewer templates.
@@ -845,14 +845,18 @@ The setting advice ranks the grids by Teff, using the Teff prior (or the best-fi
 | Teff [K] | Grids, best first |
 |---|---|
 | ≥ 4000 | `bt-settl-agss2009`, `bt-settl-cifist` |
-| 2000–4000 | `bt-settl-cifist`, `bt-settl-agss2009`, `sonora-diamondback`, `sand` |
+| 2000–4000 | `phoenix-newera` (from 2300 K), `bt-settl-cifist`, `bt-settl-agss2009`, `sonora-diamondback`, `sand` |
 | 1300–2000 | `bt-settl-cifist`, `sonora-diamondback`, `sonora-elfowl` |
 | < 1300 | `sonora-elfowl`, `sonora-bobcat`, `sonora-diamondback` |
 
 A [metallicity prior](#templates-met_prior) of −0.5 dex or lower puts `sand`, `lowz` and `bt-settl-agss2009` first.
 The reasons are those above.
 Above 4000 K the clouds and molecular bands that distinguish the other grids are absent, and only `bt-settl-agss2009` varies [M/H] and [α/M] there.
-Between 2000 and 4000 K the CIFIST grid is validated here on M and L dwarfs, and the others serve non-solar metallicity (`bt-settl-agss2009`, `sand`) or cloud comparison (`sonora-diamondback`).
+Between 2300 and 4000 K `phoenix-newera` comes first because of its water lines.
+BT-Settl's water lines are 2 to 8 km/s blue of those of NewEra and Sonora Diamondback in the H and K bands (the two agree with each other within 0.2 km/s), and the Sonora grids stop at 2400 K.
+For M7 to M8.5 dwarfs we measured median offsets from the literature of −0.3 km/s (APOGEE, 11 stars) and −0.8 km/s (IGRINS, 5 stars) with NewEra, against +3.2 and +3.4 km/s with BT-Settl.
+We recommend NewEra alone there rather than listed with a BT-Settl grid: offered both, the fit chose BT-Settl for 3 of the 11 APOGEE stars, whose RVs moved by +2 to +7 km/s.
+Below 2300 K the CIFIST grid comes first, and the others serve non-solar metallicity (`bt-settl-agss2009`, `sand`) or cloud comparison (`sonora-diamondback`).
 Between 1300 and 2000 K, in the L dwarfs, clouds shape the spectrum, so the cloudy grids come first.
 Below 1300 K, in the T dwarfs, CH4, CO and NH3 are out of equilibrium and clouds matter less, so the cloud-free disequilibrium grid `sonora-elfowl` comes first.
 

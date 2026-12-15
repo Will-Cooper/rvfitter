@@ -73,11 +73,13 @@ def test_advice_paths_are_fixed_settings():
 
 @pytest.mark.parametrize('teff, met, grids', [
     (5800., None, ['bt-settl-agss2009', 'bt-settl-cifist']),
-    (3200., None, ['bt-settl-cifist', 'bt-settl-agss2009', 'sand']),
+    (3200., None, ['phoenix-newera', 'bt-settl-cifist', 'bt-settl-agss2009', 'sand']),
+    (2400., None, ['phoenix-newera', 'bt-settl-cifist', 'bt-settl-agss2009', 'sonora-diamondback', 'sand']),
+    (2200., None, ['bt-settl-cifist', 'bt-settl-agss2009', 'sonora-diamondback', 'sand']),  # below NewEra
     (1500., None, ['bt-settl-cifist', 'sonora-diamondback', 'sonora-elfowl']),
     (1000., None, ['sonora-elfowl', 'sonora-bobcat', 'sonora-diamondback']),
     (300., None, ['sonora-elfowl', 'sonora-bobcat']),
-    (3000., -1., ['sand', 'bt-settl-agss2009', 'bt-settl-cifist']),
+    (3000., -1., ['sand', 'bt-settl-agss2009', 'phoenix-newera', 'bt-settl-cifist']),
     (1000., -1., ['sand', 'lowz', 'bt-settl-agss2009', 'sonora-elfowl', 'sonora-bobcat', 'sonora-diamondback']),
     (100., None, []),
 ])
