@@ -11,10 +11,10 @@ Conventions applied whatever the reader:
 * Non-finite or non-positive wavelengths and non-finite fluxes are dropped, the rest is sorted and duplicate
   wavelengths removed (first kept).
 * The wavelength medium is never guessed silently: ``medium='auto'`` reads it from the header (``AIRORVAC``,
-  ``VACUUM``, ``WAVE_MED``, ``WAVETYPE``, ``CTYPE1``, or a table's ``TUCDn`` 'em.wl;obs.atmos', as in ESO Phase 3
-  spectra); PypeIt, JWST, DESI and APOGEE products are documented to be vacuum (``meta['medium_source']``, with
-  an INFO line); anything else raises `ValueError`. Wavelengths are then converted to vacuum with
-  `rvfitter.medium`.
+  ``VACUUM``, ``WAVE_MED``, ``WAVETYPE``, ``CTYPE1``, or the ``TUCDn`` 'em.wl;obs.atmos' of the wavelength column
+  that is read, as in ESO Phase 3 spectra); PypeIt, JWST, DESI and APOGEE products are documented to be vacuum
+  (``meta['medium_source']``, with an INFO line); anything else raises `ValueError`. Wavelengths are then converted
+  to vacuum with `rvfitter.medium`.
 
 The header keywords behind each `Spectrum.meta` entry are listed in `_meta_from_header` and `_slit_meta`.
 ``meta['velocity_keywords']`` holds any velocity-correction keywords found (``VHELIO``, ``BCV``, ``BERV``,
@@ -285,10 +285,6 @@ def _medium_from_header(header: Mapping[str, Any]) -> tuple[str | None, str]:
                 return 'air', f'header:{key}'
             if code == 'WAVE':
                 return 'vacuum', f'header:{key}'
-    for key, value in header.items():  # a table's wavelength column (ESO Phase 3: TUCD1 'em.wl;obs.atmos' in air)
-        ucd = str(value).strip().lower()
-        if key.startswith('TUCD') and ucd.startswith('em.wl') and 'obs.atmos' in ucd:
-            return 'air', f'header:{key}'
     return None, ''
 
 
@@ -824,6 +820,16 @@ def _to_flambda(wave: np.ndarray, flux: np.ndarray, sigma: np.ndarray, unit: Any
 def _table_columns(hdu_obj: Any) -> list[str]:
     cols = getattr(hdu_obj, 'columns', None)
     return [] if cols is None else list(cols.names)
+
+
+def _ucd_medium(hdu_obj: Any, column: int) -> tuple[str | None, str]:
+    """
+    ('air', source) when the UCD of table column ``column`` (0-based), the wavelength column that is read, says its
+    wavelengths are in air ('em.wl;obs.atmos', as in ESO Phase 3 spectra), else (None, ''): 'em.wl' alone says nothing
+    """
+    key = f'TUCD{column + 1}'
+    ucd = str(hdu_obj.header.get(key, '')).strip().lower()
+    return ('air', f'header:{key}') if ucd.startswith('em.wl') and 'obs.atmos' in ucd else (None, '')
 
 
 def _table_wave_unit(hdu_obj: Any, name: str) -> str | None:
@@ -1489,6 +1495,7 @@ def _image_unit(header: Mapping[str, Any]) -> str | None:
 def _read_fits_generic(path: Path, hdu: int | str | None = None, columns: Any = None) -> RawSpectrum:
     with fits.open(path, memmap=False) as hdul:
         found = _generic_hdu(hdul, hdu, columns)
+        ucd: tuple[str | None, str] = (None, '')
         if found is None:
             raise ValueError('no table with wave/flux columns, 1D image with CRVAL1 or 2×N/3×N image found')
         idx, kind = found
@@ -1510,6 +1517,7 @@ def _read_fits_generic(path: Path, hdu: int | str | None = None, columns: Any = 
             sky = get(roles['sky']) if 'sky' in roles else None
             unit = _table_wave_unit(ext, names[roles['wave']])
             flux_unit = _table_wave_unit(ext, names[roles['flux']])
+            ucd = _ucd_medium(ext, roles['wave'])
             if 'DQ' in names:  # JWST x1d
                 flux = np.where(_dq_bad(data['DQ'], header).ravel(), np.nan, flux)
             if _clean_value(ext.header.get('SRCNAME')):  # JWST: one extension per source
@@ -1550,9 +1558,10 @@ def _read_fits_generic(path: Path, hdu: int | str | None = None, columns: Any = 
     wave = _wave_to_angstrom(wave, unit, path.name)
     flux, sigma, note = _to_flambda(wave, flux, sigma, flux_unit, header, path.name)
     medium, source = _medium_from_header(header)
+    if medium is None:
+        medium, source = ucd
     jwst = _is_jwst(header)
-    default = JWST_MEDIUM if jwst else SURVEY_MEDIUM.get(_fibre_instrument(header))
-    return RawSpectrum(wave, flux, sigma, header, medium, source, default,
+    return RawSpectrum(wave, flux, sigma, header, medium, source, JWST_MEDIUM if jwst else None,
                        _header_resolution(header), 'jwst' if jwst else 'fits_generic', sky, note)
 
 
@@ -1930,7 +1939,9 @@ def read_spectrum(path: str | Path, *, medium: str = 'auto', medium_method: str 
     if len(wave) < 2:
         raise ValueError(f'{path}: fewer than two valid pixels after removing non-finite values')
 
-    # medium: explicit > header > documented reader default > error
+    # medium: explicit > header > documented default of the reader or the survey > error
+    survey = _fibre_instrument(raw.header)
+    default_medium = raw.default_medium or SURVEY_MEDIUM.get(survey)
     if medium != 'auto':
         medium_in, source = medium, 'user'
         if raw.medium and raw.medium != medium:
@@ -1938,9 +1949,9 @@ def read_spectrum(path: str | Path, *, medium: str = 'auto', medium_method: str 
                         path.name, medium, raw.medium_source, raw.medium, medium)
     elif raw.medium:
         medium_in, source = raw.medium, raw.medium_source
-    elif raw.default_medium:
-        kind = _fibre_instrument(raw.header) or raw.reader
-        medium_in, source = raw.default_medium, f'default:{kind}'
+    elif default_medium:
+        kind = raw.reader if raw.default_medium else survey
+        medium_in, source = default_medium, f'default:{kind}'
         log.info('%s: no medium keyword in the header; assuming %s, the documented default for %s files',
                  path.name, medium_in, kind)
     else:

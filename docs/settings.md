@@ -63,7 +63,7 @@ It is not used in the GUI, where spectra are opened or dropped instead.
 ### `input.medium`
 
 The medium of the wavelengths in the files: `auto`, `air` or `vacuum`; default `auto`, which reads each header.
-`auto` reads the keywords `AIRORVAC`, `VACUUM`, `WAVE_MED`, `WAVETYPE` and `CTYPE1`, and a table's wavelength-column `TUCD` (`em.wl;obs.atmos` is air, as in ESO Phase 3 spectra such as X-shooter and UVES); PypeIt, JWST, DESI and APOGEE files, which carry no keyword, are vacuum by their documented convention (logged). Any other file without a keyword stops with an error asking for the medium.
+`auto` reads the keywords `AIRORVAC`, `VACUUM`, `WAVE_MED`, `WAVETYPE` and `CTYPE1`, and, in a table, the `TUCD` of the wavelength column that is read (`em.wl;obs.atmos` is air, as in ESO Phase 3 spectra such as X-shooter and UVES); PypeIt, JWST, DESI and APOGEE files, which carry no keyword, are vacuum by their documented convention (logged). Any other file without a keyword stops with an error asking for the medium.
 Setting `air` or `vacuum` forces it, and a conflict with the header is logged.
 Change it when a header has no medium keyword or states the wrong one.
 This matters because the air–vacuum difference is (n − 1)c ≈ 82 km/s in the optical and near-infrared: a spectrum read in the wrong medium is shifted by about that much against the vacuum laboratory wavelengths and templates.
