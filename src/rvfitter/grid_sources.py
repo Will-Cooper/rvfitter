@@ -406,13 +406,15 @@ def read_newera(path: str | Path) -> tuple[np.ndarray, np.ndarray]:
 
 
 def download_newera(want: Mapping[str, tuple[float, float]], directory: Path, *, axes: tuple[str, ...],
-                    write: Callable) -> list[Path]:
+                    write: Callable, cached: frozenset[str] = frozenset()) -> list[Path]:
     """
     Download the NewEra models within `want` ({axis: (min, max)}) into `directory`: as `download_zenodo`, with each
-    model's file streamed to a temporary file and checked against the index's MD5 before it is converted
+    model's file streamed to a temporary file and checked against the index's MD5 before it is converted. A model
+    whose index checksum ('md5:...') is in `cached` is already in the directory and is not fetched again.
     """
     stage = _Staging()
     written: list[Path] = []
+    found = False
 
     def one(f: dict, params: dict) -> Path:
         # a folder, so that the file is closed before h5py opens it (Windows cannot reopen an open temporary file)
@@ -437,9 +439,13 @@ def download_newera(want: Mapping[str, tuple[float, float]], directory: Path, *,
             params = parse_newera(f['key'])
             if params is None or not _wanted(params, want, axes):
                 continue
+            found = True
+            if f'md5:{f["checksum"]}' in cached:
+                log.debug('NewEra: %s cached', f['key'])
+                continue
             log.info('NewEra: %s (%.0f MB)', f['key'], f['size'] / 1e6)
             written.append(_retry(lambda f=f, params=params: one(f, params), f'Downloading {f["key"]}'))
-        if not written:
+        if not found:
             raise FileNotFoundError(f'no {NEWERA} models in the index within {dict(want)}')
     except BaseException:
         stage.rollback()

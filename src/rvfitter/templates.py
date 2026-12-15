@@ -887,8 +887,10 @@ def _download_converted(meta: GridMeta, want: dict, directory: Path, verify: boo
     manifest_path, manifest = _manifest(directory)
     media = set()
     write = _generic_writer(meta, directory, manifest, media)
-    if meta.name == grid_sources.NEWERA:
-        paths = grid_sources.download_newera(want, directory, axes=meta.axes, write=write)
+    if meta.name == grid_sources.NEWERA:  # one file per model: those the manifest already vouches for are kept
+        cached = frozenset(e['checksum'] for name, e in manifest.items() if (directory / name).is_file()
+                           and hashlib.sha256((directory / name).read_bytes()).hexdigest() == e['sha256'])
+        paths = grid_sources.download_newera(want, directory, axes=meta.axes, write=write, cached=cached)
     else:
         paths = grid_sources.download_zenodo(meta.name, want, directory, axes=meta.axes, write=write)
     log.info('%s: %d models downloaded to %s', meta.name, len(paths), directory)

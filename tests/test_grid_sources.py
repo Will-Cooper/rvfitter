@@ -570,6 +570,19 @@ def test_newera_download(fake_newera, tmp_path, caplog):
         T.download('phoenix-newera', (5000., 5100.), (5.0, 5.0), directory=tmp_path / 'none')
 
 
+def test_newera_cached_models_are_not_fetched_again(fake_newera, tmp_path, monkeypatch):
+    out, opened = tmp_path / 'ne', []
+    stream = G._open_stream
+    monkeypatch.setattr(G, '_open_stream', lambda url: opened.append(url) or stream(url))
+    T.download('phoenix-newera', (2600., 2700.), (5.0, 5.0), directory=out)
+    assert len(opened) == 2
+    tg = T.download('phoenix-newera', (2600., 2800.), (5.0, 5.0), directory=out)  # a wider range: one new model
+    assert len(opened) == 3 and '02800' in opened[-1] and len(tg.files) == 3
+    (out / 't2600_g5.00_m+0.00_a+0.00.txt').write_text('1 1\n2 1\n')  # no longer what the manifest recorded
+    T.download('phoenix-newera', (2600., 2600.), (5.0, 5.0), directory=out, verify=False)
+    assert len(opened) == 4 and '02600' in opened[-1]
+
+
 def test_newera_bad_checksum_or_index_writes_nothing(fake_newera, tmp_path):
     url = next(u for u in fake_newera if '02700-5.00+0.0.PHOENIX' in u)
     fake_newera[url].write_bytes(fake_newera[url].read_bytes()[:-1] + b'x')  # the second model is corrupted

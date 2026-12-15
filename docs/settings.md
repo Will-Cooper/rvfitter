@@ -736,7 +736,7 @@ JWST wavelengths are vacuum and already barycentric (the pipeline's `assign_wcs`
 A cube has no slit, so the slit-centring term, the DAR and the star − sky constant are not computed.
 JWST files record no arc RMS and no instrument in `data/instruments.csv` has a typical calibration accuracy, so without [`calibration.wave_rms_kms`](#calibration-wave_rms_kms) `sys_wavezp`, and so `rv_total_err`, is NaN (flag `total_err_undefined`); we recommend setting it to your own estimate of the NIRSpec wavelength-calibration accuracy (e.g. from the JWST documentation), which we have not sourced.
 The catalogue has no feature at 2.9–5 µm ([Features by band](#features-by-band)), so the template methods fall back to the full spans (WARNING) and line centring has no lines.
-VHS 1256 b is an L/T object at about 1100–1400 K, where the grid advice ranks `sonora-elfowl` first below 1300 K and `bt-settl-cifist` first above it; all the Sonora grids reach 4.1 µm.
+VHS 1256 b is an L/T object at about 1100–1400 K, where the grid advice ranks `sonora-elfowl` first below 1300 K and `sonora-diamondback` first above it; all the Sonora grids reach 4.1 µm.
 We recommend `sonora-elfowl` for such an object; our example run used `sonora-bobcat` at 1000–1400 K only because that download was already in our cache, and its best template sat at the 1400 K edge, so we would extend the range upwards before trusting the result.
 The resolving power is not in the headers, so rvfitter estimates it from the pixel spacing (R ≈ 2090 for this cube, assuming 2.5 pixels per resolution element; flag `resolution_estimated`) and checks it against the documented range of the grating in `data/instruments.csv` (Jakobsen et al. 2022: PRISM 30–330, the M gratings 500–1340, the H gratings 1320–3600), widened by a factor 1.5.
 For G395H our only sourced value is that range, R 1320–3600 for the H gratings as a whole (the abstract of Jakobsen et al. 2022), which does not give R at 2.9–4.1 µm; the estimate of 2090 lies within it even without the widening.
@@ -770,7 +770,7 @@ Alternatively, run groups of sources separately with different configs, untickin
 ### Stars (FGK and M dwarfs)
 
 rvfitter can measure stars, but its feature catalogue was built for ultracool dwarfs: its features cover Teff 400–3650 K and 6565–23 835 Å ([Features by band](#features-by-band)).
-For M dwarfs (2400–3650 K), use the defaults with `bt-settl-cifist` at solar metallicity (`bt-settl-agss2009` is ranked second there), or `sand` for metal-poor M subdwarfs (it varies [M/H] from −2.4 to +0.3 dex, with alpha enhancement), and free [`templates.met_range`](#templates-met_range) for those.
+For M dwarfs (2400–3650 K), use `phoenix-newera` at solar metallicity, or `sand` for metal-poor M subdwarfs (it varies [M/H] from −2.4 to +0.3 dex, with alpha enhancement), and free [`templates.met_range`](#templates-met_range) for those.
 For FGK stars, no catalogue feature applies at their Teff, so line centring has no lines and the feature windows are empty.
 We therefore recommend `template_fit` and `ccf` with `regions.template_windows = "full"` (the setting advice gives `full` above 3650 K, the upper Teff limit of the well-modelled features), and `bt-settl-agss2009` (400–70 000 K, [M/H] −4 to +0.5 dex, [α/M] 0 to 0.4 dex) with a metallicity range, or `bt-settl-cifist` up to 7000 K for solar-metallicity stars.
 For a field dwarf of known gravity, `logg_range = 5.0` fits only that gravity and needs fewer templates.
@@ -845,15 +845,19 @@ The setting advice ranks the grids by Teff, using the Teff prior (or the best-fi
 | Teff [K] | Grids, best first |
 |---|---|
 | ≥ 4000 | `bt-settl-agss2009`, `bt-settl-cifist` |
-| 2000–4000 | `bt-settl-cifist`, `bt-settl-agss2009`, `sonora-diamondback`, `sand` |
-| 1300–2000 | `bt-settl-cifist`, `sonora-diamondback`, `sonora-elfowl` |
+| 2000–4000 | `phoenix-newera` (from 2300 K), `sonora-diamondback` (to 2400 K) |
+| 1300–2000 | `sonora-diamondback`, `sonora-elfowl` |
 | < 1300 | `sonora-elfowl`, `sonora-bobcat`, `sonora-diamondback` |
 
 A [metallicity prior](#templates-met_prior) of −0.5 dex or lower puts `sand`, `lowz` and `bt-settl-agss2009` first.
 The reasons are those above.
 Above 4000 K the clouds and molecular bands that distinguish the other grids are absent, and only `bt-settl-agss2009` varies [M/H] and [α/M] there.
-Between 2000 and 4000 K the CIFIST grid is validated here on M and L dwarfs, and the others serve non-solar metallicity (`bt-settl-agss2009`, `sand`) or cloud comparison (`sonora-diamondback`).
-Between 1300 and 2000 K, in the L dwarfs, clouds shape the spectrum, so the cloudy grids come first.
+Below 4000 K no BT-Settl grid is advised, because of its water lines.
+They are 2 to 8 km/s blue of those of NewEra and Sonora Diamondback in the H and K bands, while those two grids agree with each other within 0.2 km/s; the CO band and the atomic lines of the same BT-Settl spectra agree with them, so it is the water line list and not a wavelength zero point.
+For M7 to M8.5 dwarfs we measured median offsets from the literature of −0.3 km/s (APOGEE, 11 stars) and −0.8 km/s (IGRINS, 5 stars) with NewEra, against +3.2 and +3.4 km/s with BT-Settl.
+We do not recommend listing a BT-Settl grid with another one there: offered both, the fit chose BT-Settl for 3 of the 11 APOGEE stars, whose RVs moved by +2 to +7 km/s.
+The `sand` grid has the same blue water lines as BT-Settl, so it is advised only for metal-poor objects.
+`phoenix-newera` serves the M dwarfs from 2300 K, and `sonora-diamondback`, whose clouds shape the L dwarfs, takes over below (the two overlap at 2300–2400 K).
 Below 1300 K, in the T dwarfs, CH4, CO and NH3 are out of equilibrium and clouds matter less, so the cloud-free disequilibrium grid `sonora-elfowl` comes first.
 
 When in doubt, list two grids in [`templates.grid`](#templates-grid): the best-fitting one is used, and the spread of their RVs is reported as a diagnostic.
