@@ -77,7 +77,7 @@ LEGACY = {'TELESCOP': 'SDSS 2.5-M', 'FIBERID': 312, 'VERS2D': 'v5_3_12', 'SPEC_I
 
 def test_legacy_sdss():
     assert 'SDSS' in io._slit_meta(LEGACY)['instrument_names']
-    assert slit.instrument(None, 'SDSS').wave_rms_kms == 2
+    assert slit.instrument(None, 'SDSS').wave_rms_kms == 1  # '2 km/s or better', an upper bound: 2 sigma
 
 
 def test_boss_is_not_sdss():

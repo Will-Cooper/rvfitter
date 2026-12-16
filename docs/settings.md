@@ -501,7 +501,8 @@ Set it to the seeing of your night: a better seeing (smaller F) gives a larger s
 ### `calibration.wave_rms_kms`
 
 The wavelength-calibration accuracy assumed when the file records no arc RMS, in km/s; default unset (flag `wave_rms_assumed` when used).
-Unset, the instrument's typical value from `data/instruments.csv` is used, but no instrument has a documented typical value yet, so the arc term is unknown for files without an arc RMS.
+Unset, the instrument's typical value from `data/instruments.csv` is used where its documentation gives one (MagE, the SDSS, BOSS, DESI and APOGEE spectrographs, the UVES red arm; IGRINS by a rule of thumb); other instruments have no arc term for files without an arc RMS.
+The value is one standard deviation. A documented upper bound (SDSS 'typical errors of 2 km/s or better', BOSS '< 5 km/s', DESI 'at maximum 3 km/s') counts as 2σ, so half of it is used: 1, 2.5 and 1.5 km/s.
 `sys_wavezp` is the larger of the arc term and the zero-point term of a measured sky or telluric curve, so it, and `rv_total_err`, is NaN (flag `total_err_undefined`) only when both are unknown.
 For `PypeIt` files (e.g. GTC/OSIRIS), rvfitter reads the arc RMS from the `WaveCalib` file in the spectrum's folder or up to three parents (each also as `Calibrations/`); without it, a measured sky curve still gives the zero-point term.
 Spextool and JWST files record neither an arc RMS nor a sky, so they need this setting for a total error.
