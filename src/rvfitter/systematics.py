@@ -134,6 +134,8 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
     if not regs:
         return out
     seeds = rng.spawn(3)
+    given = cfg.methods.options.get(method) or {}  # the method's RV search range [km/s] (the default is the widest)
+    search = tuple(given.get(k, C.TEMPLATE_DEFAULTS[k]) for k in ('rv_min', 'rv_max'))
 
     errors = {}  # a failed variant's key: the reason
 
@@ -153,7 +155,7 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
         # the candidates the main fit can choose from (a grid without a window's line is not one), so the Teff-step
         # reference is never a template that fitted fewer windows
         _, cands = C.covered_regions(method, regs, C.candidates(cfg, {'teff_window': 300.}),
-                                     C.resolution_of(spectrum, cfg, {}), C.mask_resel(cfg))
+                                     C.resolution_of(spectrum, cfg, {}), C.mask_resel(cfg), search)
         if widened:  # the union range holds points of the other grids that the main fit never scored
             cands = [c for c in cands if c.grid.name in teff_searched and teff_searched[c.grid.name][0] - 1e-6
                      <= c.param_dict['teff'] <= teff_searched[c.grid.name][1] + 1e-6]
@@ -210,7 +212,7 @@ def template_spread_details(spectrum: Spectrum, regions: dict[str, list[Region]]
     # the model physics; the line-to-line spread is already tau_line
     grids = grid_names(cfg.templates)
     if len(grids) > 1:
-        shared = C.shared_regions(regs, grids, C.resolution_of(spectrum, cfg, {}), C.mask_resel(cfg))
+        shared = C.shared_regions(regs, grids, C.resolution_of(spectrum, cfg, {}), C.mask_resel(cfg), search)
         for grid, seed in zip(grids, seeds[1].spawn(len(grids)), strict=True):
             out['grids'][grid] = rv(run(_pinned(cfg, grid=grid), shared, seed))
     # (3) the other window mode

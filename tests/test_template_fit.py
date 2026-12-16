@@ -188,7 +188,7 @@ def test_covered_regions_skips_species_a_grid_lacks():
     na = Region('BAND Na I 8185+Na I 8197', 'band', 8178., 8204., 8191.)
     db = C.Candidate('db', grid=Grid('sonora-diamondback'), params=(2000.,))
     ci = C.Candidate('ci', grid=Grid('bt-settl-cifist'), params=(2000.,))
-    cover = dict(resolution=5000., half_resel=10.)  # masks of ±16 Å at 7800 Å
+    cover = dict(resolution=5000., half_resel=10., rv_range=(-100., 100.))  # 7800 Å: ±16 Å + ±2.6 Å
     regs, cands = C.covered_regions('template_fit', [rb, na], [db], **cover)
     assert [r for r in regs if r.kind != 'unmodelled'] == [na] and cands == [db]
     assert not [r for r in regs if r.kind == 'unmodelled']  # a mask outside every kept window is not kept
@@ -201,7 +201,8 @@ def test_covered_regions_skips_species_a_grid_lacks():
     regs, cands = C.covered_regions('template_fit', [span], [db], **cover)
     masks = [r for r in regs if r.kind == 'unmodelled']
     assert regs[0] == span and cands == [db] and {m.name.rsplit(' ', 1)[0] for m in masks} == {'Rb I', 'Cs I'}
-    assert all(m.wmax - m.wmin == pytest.approx(4e-3 * m.centre) for m in masks)  # ±10 resolution elements
+    w = [(m.wmax - m.wmin) / m.centre for m in masks]  # every shift of ±100 km/s, and ±10 resolution elements
+    assert w == pytest.approx([4e-3 + 2 * 100. / 299792.458] * len(masks), rel=1e-3)
     assert C.split_regions(regs) == ([span], masks)  # the fits mask them like telluric bands
     # a window split across a gap keeps its name: species are per piece, so the K I piece stays
     k = Region('BAND K I 7701+Rb I 7802', 'band', 7690., 7712., 7701.)

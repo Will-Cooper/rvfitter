@@ -30,6 +30,7 @@ def _toy(tmp_path):
 
 def test_template_spread_components(tmp_path):
     spec, cfg = _toy(tmp_path)
+    cfg.methods.options['template_fit'] = {'poly_degree': 2}  # an option only template_fit has is not refused
     sel = regions.select(spec, teff=1900., methods=['template_fit'])
     out = systematics.template_spread_details(spec, sel, cfg, rng=np.random.default_rng(1))
     assert len(out['templates']) == 6 and all(np.isfinite(v) for v in out['templates'].values())
@@ -246,3 +247,4 @@ def test_common_windows_keeps_a_smooth_sub_resolution_slope():
     out = systematics.common_window_rvs([best, _res([15., 25., 35.]), _res([5., 15., 25.])], 3000., 'template_fit')
     assert out['n_dropped'] == 0 and out['rvs'] == pytest.approx([20., 25., 15.]) and \
         systematics._sd(out['rvs']) == pytest.approx(5.)
+

@@ -221,7 +221,8 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     resolution = C.resolution_of(spectrum, cfg, opts)
     C.check_resolution(METHOD, resolution)
     cands = C.candidates(cfg, opts)
-    regions, cands = C.covered_regions(METHOD, regions, cands, resolution, C.mask_resel(cfg))
+    regions, cands = C.covered_regions(METHOD, regions, cands, resolution, C.mask_resel(cfg),
+                                         (opts['rv_min'], opts['rv_max']))
     windows, masks = C.split_regions(regions)
     windows = C.segment(windows, resolution, opts['segment_res'])  # each segment has its own polynomial
     datas = []
