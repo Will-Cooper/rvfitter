@@ -168,7 +168,8 @@ def test_windows_outside_the_template_are_dropped(method, caplog):
 
 
 def test_covered_regions_skips_species_a_grid_lacks():
-    """Diamondback has no Rb I/Cs I opacity: alone it loses those windows; with another grid it leaves the choice"""
+    """Diamondback has no Rb I/Cs I opacity: alone, those lines are masked (a window holding little else is
+    dropped); with another grid it leaves the choice"""
     from rvfitter.types import Region
 
     class Grid:
@@ -187,20 +188,32 @@ def test_covered_regions_skips_species_a_grid_lacks():
     na = Region('BAND Na I 8185+Na I 8197', 'band', 8178., 8204., 8191.)
     db = C.Candidate('db', grid=Grid('sonora-diamondback'), params=(2000.,))
     ci = C.Candidate('ci', grid=Grid('bt-settl-cifist'), params=(2000.,))
-    regs, cands = C.covered_regions('template_fit', [rb, na], [db])
-    assert regs == [na] and cands == [db]
-    regs, cands = C.covered_regions('template_fit', [rb, na], [db, ci])
+    cover = dict(resolution=5000., half_resel=10., rv_range=(-100., 100.))  # 7800 Å: ±16 Å + ±2.6 Å
+    regs, cands = C.covered_regions('template_fit', [rb, na], [db], **cover)
+    assert [r for r in regs if r.kind != 'unmodelled'] == [na] and cands == [db]
+    assert not [r for r in regs if r.kind == 'unmodelled']  # a mask outside every kept window is not kept
+    regs, cands = C.covered_regions('template_fit', [rb, na], [db, ci], **cover)
     assert regs == [rb, na] and [c.label for c in cands] == ['ci']
     with pytest.raises(ValueError, match='no template grid models'):
-        C.covered_regions('template_fit', [rb], [db])
+        C.covered_regions('template_fit', [rb], [db], **cover)
+    # a full span (from R 4500) keeps everything but the unmodelled lines, so Diamondback alone still fits it
+    span = Region('BAND 7702-8952', 'band', 7702., 8952.)
+    regs, cands = C.covered_regions('template_fit', [span], [db], **cover)
+    masks = [r for r in regs if r.kind == 'unmodelled']
+    assert regs[0] == span and cands == [db] and {m.name.rsplit(' ', 1)[0] for m in masks} == {'Rb I', 'Cs I'}
+    w = [(m.wmax - m.wmin) / m.centre for m in masks]  # every shift of ±100 km/s, and ±10 resolution elements
+    assert w == pytest.approx([4e-3 + 2 * 100. / 299792.458] * len(masks), rel=1e-3)
+    assert C.split_regions(regs) == ([span], masks)  # the fits mask them like telluric bands
     # a window split across a gap keeps its name: species are per piece, so the K I piece stays
     k = Region('BAND K I 7701+Rb I 7802', 'band', 7690., 7712., 7701.)
     r = Region('BAND K I 7701+Rb I 7802', 'band', 7795., 7810., 7802.)
-    assert C.covered_regions('template_fit', [k, r], [db])[0] == [k]
-    assert C.covered_regions('template_fit', [r, k], [db])[0] == [k]
+    assert C.covered_regions('template_fit', [k, r], [db], **cover)[0] == [k]
+    assert C.covered_regions('template_fit', [r, k], [db], **cover)[0] == [k]
     # the grids SD compares like with like: every grid on the windows they all model
-    assert C.shared_regions([rb, na], ['bt-settl-cifist', 'sonora-diamondback']) == [na]
-    assert C.shared_regions([rb, na], ['bt-settl-cifist']) == [rb, na]
+    assert C.shared_regions([rb, na], ['bt-settl-cifist', 'sonora-diamondback'], **cover) == [na]
+    assert C.shared_regions([rb, na], ['bt-settl-cifist'], **cover) == [rb, na]
+    shared = C.shared_regions([span], ['bt-settl-cifist', 'sonora-diamondback'], **cover)
+    assert shared[0] == span and {r.kind for r in shared[1:]} == {'unmodelled'}
 
 
 @pytest.mark.parametrize('method', ['ccf', 'template_fit'])

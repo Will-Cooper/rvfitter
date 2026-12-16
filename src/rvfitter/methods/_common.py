@@ -16,6 +16,7 @@ import numpy as np
 
 from .. import broadening
 from .. import features as _features
+from .. import regions as _regions
 from .. import templates as T
 from ..combine import combine_regions
 from ..constants import C_KMS
@@ -39,8 +40,8 @@ SERIOUS = FLAG_EDGE | FLAG_FIT_FAILED | FLAG_FEW_PIXELS
 JOINT_RESEL = 3.  # segments are refined within ± this many resolution elements of their joint velocity
 JOINT_MIN_SIGMA = 5.  # a joint velocity must beat the best one elsewhere by this much, √(2 Δln L)
 
-MASK_KINDS = ('telluric',)
-SKIP_KINDS = ('telluric', 'continuum')
+MASK_KINDS = ('telluric', 'unmodelled')  # masked out of the fitting windows
+SKIP_KINDS = ('telluric', 'continuum', 'unmodelled')
 
 #: options shared by the template methods (ccf, template_fit)
 TEFF_STEP = 100.  # [K], the spacing of the model grids
@@ -287,27 +288,72 @@ def _absent(cand: Candidate) -> set[str]:
     return set(T.ABSENT_SPECIES.get(cand.grid.name, ())) if cand.grid is not None else set()
 
 
-def _line_species(window: Region) -> set[str]:
-    return {f.species for f in _features.features() if f.kind == 'line' and window.wmin <= f.wave_vac <= window.wmax}
+def _lines(window: Region, masks: Sequence[Region] = ()) -> list[_features.Feature]:
+    """The catalogue lines inside `window` and outside every mask"""
+    return [f for f in _features.features() if f.kind == 'line' and window.wmin <= f.wave_vac <= window.wmax
+            and not any(m.wmin <= f.wave_vac <= m.wmax for m in masks)]
 
 
-def shared_regions(regions: Sequence[Region], grids: Iterable[str]) -> list[Region]:
-    """The regions without the fitting windows holding a line that any of `grids` has no opacity for"""
-    absent = set().union(*(T.ABSENT_SPECIES.get(g, ()) for g in grids))
+def _line_species(window: Region, masks: Sequence[Region] = ()) -> set[str]:
+    return {f.species for f in _lines(window, masks)}
+
+
+def _resel_left(window: Region, masks: Sequence[Region], resolution: float) -> float:
+    """Resolution elements of `window` outside the masks"""
+    cuts = sorted((max(m.wmin, window.wmin), min(m.wmax, window.wmax)) for m in masks
+                  if m.wmax > window.wmin and m.wmin < window.wmax)
+    left, start = 0., window.wmin
+    for a, b in cuts:
+        left += np.log(a / start) if a > start else 0.
+        start = max(start, b)
+    return resolution * (left + (np.log(window.wmax / start) if window.wmax > start else 0.))
+
+
+def mask_unmodelled(regions: Sequence[Region], absent: set[str], resolution: float, half_resel: float,
+                    rv_range: tuple[float, float]) -> tuple[list[Region], list[Region]]:
+    """
+    A template has no opacity for the lines of `absent` species, so they must not take part in its fit: each is
+    masked ('unmodelled' regions, `MASK_KINDS`) wherever it can fall, i.e. shifted to any velocity of `rv_range`
+    [km/s] (the search range) and ± `half_resel` resolution elements beyond (the half-width of a feature window).
+    A window a mask cuts into is dropped if fewer than `half_resel` resolution elements (half a feature window)
+    are left.
+
+    Returns (regions without the dropped windows, with the masks added; the dropped windows).
+    """
     windows, _ = split_regions(regions)
-    return [r for r in regions if not (r in windows and _line_species(r) & absent)]
+    h = half_resel / resolution
+    shift = broadening.doppler_factor(np.asarray(rv_range, dtype=float))
+    masks = {f.name: Region(f.name, 'unmodelled', f.wave_vac * shift[0] * (1. - h), f.wave_vac * shift[1] * (1. + h),
+                            f.wave_vac, (),
+                            f'{f.species}: not modelled by the template grid')
+             for w in windows for f in _lines(w) if f.species in absent}
+    def overlap(m, w):
+        return m.wmax > w.wmin and m.wmin < w.wmax
+
+    hit = [w for w in windows if any(overlap(m, w) for m in masks.values())]  # others are left as they are
+    dropped = [w for w in hit if _resel_left(w, list(masks.values()), resolution) < half_resel]
+    used = [m for m in masks.values() if any(overlap(m, w) for w in hit if w not in dropped)]
+    return [r for r in regions if r not in dropped] + used, dropped
 
 
-def covered_regions(method: str, regions: Sequence[Region],
-                    cands: Sequence[Candidate]) -> tuple[list[Region], list[Candidate]]:
+def shared_regions(regions: Sequence[Region], grids: Iterable[str], resolution: float, half_resel: float,
+                   rv_range: tuple[float, float]) -> list[Region]:
+    """The regions with the lines that any of `grids` has no opacity for masked (`mask_unmodelled`)"""
+    absent = set().union(*(T.ABSENT_SPECIES.get(g, ()) for g in grids))
+    return mask_unmodelled(regions, absent, resolution, half_resel, rv_range)[0]
+
+
+def covered_regions(method: str, regions: Sequence[Region], cands: Sequence[Candidate], resolution: float,
+                    half_resel: float, rv_range: tuple[float, float]) -> tuple[list[Region], list[Candidate]]:
     """
     The regions and candidates a template method can use:
 
     - fitting windows not wholly inside every candidate template's wavelength range are dropped (WARNING; e.g. NIR
       data with an optical grid);
-    - a template cannot measure an RV from a line its grid has no opacity for (`templates.ABSENT_SPECIES`): windows
-      holding a line that no candidate models are dropped, then the candidates whose grid lacks a line of a kept
-      window (WARNING for each).
+    - a template cannot measure an RV from a line its grid has no opacity for (`templates.ABSENT_SPECIES`): the
+      lines no candidate models are masked over `rv_range` [km/s] (`mask_unmodelled`; a window left too short
+      is dropped), then the
+      candidates whose grid lacks a line of the windows are left out (WARNING for each).
 
     ValueError when no window or no candidate remains.
     """
@@ -320,23 +366,30 @@ def covered_regions(method: str, regions: Sequence[Region],
         if len(dropped) == len(windows):
             raise ValueError(f'{method}: the templates cover {lo:.0f}-{hi:.0f} Å, which contains no window: {names}')
         log.warning('%s: the templates cover %.0f-%.0f Å: dropping %s', method, lo, hi, names)
-    windows = [r for r in windows if r not in dropped]
-    species = [_line_species(r) for r in windows]  # per region: a split window's pieces share its name
-    gone = [all(s & _absent(c) for c in cands) for s in species]
-    unmodelled = [r for r, g in zip(windows, gone, strict=True) if g]
+    regions = [r for r in regions if r not in dropped]
+    nowhere = set.intersection(*(_absent(c) for c in cands))
+    regions, unmodelled = mask_unmodelled(regions, nowhere, resolution, half_resel, rv_range)
+    masks = [r for r in regions if r.kind == 'unmodelled']
+    if masks:
+        log.info('%s: masking %s: no template grid models them', method, ', '.join(m.name for m in masks))
+    windows, _ = split_regions(regions)
     if unmodelled:
         names = ', '.join(r.name for r in unmodelled)
-        if len(unmodelled) == len(windows):
+        if not windows:
             raise ValueError(f'{method}: no template grid models the lines of any window ({names})')
         log.warning('%s: no template grid models the lines of %s: dropping them', method, names)
-        dropped += unmodelled
-    needed = set().union(*(s for s, g in zip(species, gone, strict=True) if not g))
+    needed = set().union(*(_line_species(w, masks) for w in windows))
     kept = [c for c in cands if not needed & _absent(c)]
     left_out = sorted({c.grid.name for c in cands if needed & _absent(c)})
     if left_out:
         log.warning('%s: %s left out of the template choice: no opacity for %s', method, ', '.join(left_out),
                     ', '.join(sorted(needed & set().union(*(_absent(c) for c in cands)))))
-    return [r for r in regions if r not in dropped], kept
+    return regions, kept
+
+
+def mask_resel(cfg: Any) -> float:
+    """Half-width [resolution elements] of the mask around a line no template models: a feature window's"""
+    return _regions.options_for(cfg).template_window_resel
 
 
 def candidates(cfg: Any, opts: Mapping[str, Any]) -> list[Candidate]:
