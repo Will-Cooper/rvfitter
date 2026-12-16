@@ -9,7 +9,12 @@ from typing import Any
 
 import numpy as np
 
-__all__ = ['Spectrum', 'Region', 'Measurement', 'MethodResult', 'ObjectResult']
+__all__ = ['NoVelocityError', 'Spectrum', 'Region', 'Measurement', 'MethodResult', 'ObjectResult']
+
+
+class NoVelocityError(ValueError):
+    """A method searched the spectrum and no velocity stands out: a verdict on the data, not on whether the method
+    applies (a grid that does not cover the spectrum, or no regions in its range, raise plain ValueError)"""
 
 
 @dataclass(frozen=True)

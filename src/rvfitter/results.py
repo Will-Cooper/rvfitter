@@ -58,6 +58,10 @@ FLAGS: dict[str, int] = {
 EXCLUDE_FLAGS = FLAGS['fit_failed'] | FLAGS['few_regions'] | FLAGS['not_converged'] | FLAGS['outlier']
 #: With fewer usable regions than this a method's RV is kept, and the user is told (`few_regions_note`)
 MIN_CHECKED_REGIONS = 3
+#: Methods whose velocities differ by more than this many resolution elements (c/R) give no adopted RV: on the
+#: validation (1004 public spectra), 761 adopted RVs whose methods agreed within one element were 1.7 km/s (median)
+#: from the literature, 13 whose methods differed by more than three were 68 km/s
+METHOD_AGREEMENT_RESEL = 3.
 
 _FORMATS = {f'.{f}': f for f in OUTPUT_FORMATS} | {'.htm': 'html'}
 _NAN = float('nan')
