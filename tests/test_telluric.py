@@ -312,6 +312,16 @@ def test_telluric_curve_measured_from_an_uncorrected_input_without_sky():
     assert systematics.wavelength_zero_point(spec) > wcorr.arc_kms(spec)
 
 
+@pytest.mark.parametrize('offset, warned', [(15., True), (0., False)])
+def test_unapplied_telluric_offset_warns(offset, warned, caplog):
+    raw = _observed(dv_func=lambda w: np.full_like(w, offset))
+    raw = Spectrum(raw.wave, raw.flux, raw.sigma, None, {**raw.meta, 'telluric_corrected': False}, 'synthetic', None)
+    _, info = wcorr.measure(raw, raw, _arc_cfg(), 'X')
+    assert abs(info['zp_tell_kms'] - offset) < 3. * info['zp_tell_err'] + 1.
+    hits = [r for r in caplog.records if r.levelname == 'WARNING' and 'telluric lines say' in r.message]
+    assert bool(hits) == warned
+
+
 @pytest.mark.parametrize('corrected', [True, None])
 def test_telluric_not_measured_when_corrected_or_unknown(corrected, caplog):
     caplog.set_level('INFO')
