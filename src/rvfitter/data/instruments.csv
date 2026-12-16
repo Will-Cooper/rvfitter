@@ -4,7 +4,8 @@
 #   pixscale_spat_arcsec: unbinned scale along the slit; pixscale_disp_arcsec: along the dispersion, empty = same
 #     (square pixels). The binned scale is this times the header binning (PypeIt BINNING 'spectral,spatial').
 #   default_binning: binning when the header has none (the NIR arrays are read out unbinned).
-#   wave_rms_kms: typical wavelength-calibration accuracy [km/s], used only when the file records no arc RMS and
+#   wave_rms_kms: typical wavelength-calibration accuracy [km/s], one standard deviation (a documented upper bound
+#     counts as 2 sigma, so half of it is entered; the source says so), used only when the file records no arc RMS and
 #     calibration.wave_rms_kms is unset (WARNING, zp flag wave_rms_assumed). Km/s, not pixels, because merged
 #     cross-dispersed orders have no single dispersion. Where the file records the RMS (ESO LAMRMS of X-shooter, PypeIt arcs) it wins.
 #     Filled only where a paper quotes a typical or maximum accuracy (MagE, BOSS, SDSS, DESI, APOGEE, see wave_rms_source); the
@@ -56,9 +57,9 @@ JWST_NIRSPEC_G395H,,,,,,,1320,3600,"Jakobsen et al. 2022, A&A 661, A80 (abstract
 XSHOOTER_VIS,0.158,,,,"ESO X-shooter instrument page https://www.eso.org/sci/facilities/paranal/instruments/xshooter/inst.html (VIS 0.158 arcsec/pix); key = INSTRUME_DISPELEM of ESO Phase 3 products",,,,,,
 UVES_RED,0.16,,,0.05,"ESO UVES instrument page https://www.eso.org/sci/facilities/paranal/instruments/uves/inst/ (red arm 15 micron pixels, 0.16 arcsec/pix); key = INSTRUME_'ESO INS PATH'","UVES User Manual ESO-514367, Doc. Version 3 (P117/P118, 2026-06-03), Sect. 1: 'accurate calibration of the wavelength scale down to an accuracy of at least 50 m/s' (documentation value, approximate: a design goal, not a measured RMS)",,,,,
 MagE,0.30,,,3.14,"Marshall et al. 2008, SPIE 7014 (arXiv:0807.3774): plate scale 0.3 arcsec per pixel","Marshall et al. 2008: 'Typical wavelength solutions give an RMS of 0.06 A for 500 arc lines'; as a velocity at 5725 A, the median wavelength of the validation spectra (0.06/5725 c)",,,,,
-BOSS,,,,5,,"SDSS DR17 spectro basics https://www.sdss4.org/dr17/spectro/spectro_basics/: wavelength calibration '< 5 km/s' (one value for the SDSS and BOSS spectrographs; an upper bound)",,,,,
-SDSS,,,,2,,"Abazajian et al. 2009, ApJS 182, 543 (arXiv:0812.0649), Sect. 6.2: 'The spectroscopic wavelength calibration is done quite accurately in SDSS, with typical errors of 2 km s-1 or better' (original SDSS-I/II spectrographs; documentation value, an upper bound)",,,,,
-DESI,,,,3,,"Guy et al. 2023, AJ 165, 144 (arXiv:2209.14482): wavelength-calibration systematic error 'at maximum 3 km/s' (an upper bound)",,,,,
+BOSS,,,,2.5,,"SDSS DR17 spectro basics https://www.sdss4.org/dr17/spectro/spectro_basics/: wavelength calibration '< 5 km/s' (one value for the SDSS and BOSS spectrographs; an upper bound, taken as 2 sigma)",,,,,
+SDSS,,,,1,,"Abazajian et al. 2009, ApJS 182, 543 (arXiv:0812.0649), Sect. 6.2: 'The spectroscopic wavelength calibration is done quite accurately in SDSS, with typical errors of 2 km s-1 or better' (original SDSS-I/II spectrographs; documentation value, an upper bound, taken as 2 sigma)",,,,,
+DESI,,,,1.5,,"Guy et al. 2023, AJ 165, 144 (arXiv:2209.14482): wavelength-calibration systematic error 'at maximum 3 km/s' (an upper bound, taken as 2 sigma)",,,,,
 APOGEE,,,,0.52,,"Nidever et al. 2015, AJ 150, 173 (arXiv:1501.03742): global rms of the line residuals 0.028 A; as a velocity at 16150 A, the median wavelength of an apVisit (0.028/16150 c)",,,,,
 IGRINS,,,,0.3,,"Rule of thumb, not published: 0.04 of a resolution element (c/R, R = 45000)",,,,,
 IGRINS_HJST,,0.303,1,0.3,"Derived: the slit is one resolution element (c/45000 = 6.66 km/s), 3.30 pixels at the 2.02 km/s per pixel of the RRISA wavelength grid, so 1.0/3.30 arcsec per pixel along the dispersion; slit width from RRISA, arXiv:2503.05867","Rule of thumb, not published: 0.04 of a resolution element (c/R, R = 45000)",,,"Slit: RRISA, arXiv:2503.05867: '1.′′0 x 14.′′8 on HJST, 0.′′63 x 9.′′3 at LDT, and 0.′′32 x 4.′′9 at Gemini South'",1.0,14.8
