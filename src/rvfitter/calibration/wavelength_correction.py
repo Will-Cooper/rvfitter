@@ -92,6 +92,14 @@ def _assume_arc(spec: Spectrum, cfg: Any, name: str, info: dict) -> Spectrum:
     return replace(spec, meta={**spec.meta, 'wave_rms_kms': value, 'wave_rms_source': source})
 
 
+def _warn_unapplied(name: str, what: str, zp_kms: float, zp_err: float, span: tuple[float, float]) -> None:
+    """WARNING for a measured zero point beyond 3σ: rvfitter leaves it in the wavelengths and out of the errors"""
+    if abs(zp_kms) > 3. * zp_err:
+        log.warning('%s: the %s say the wavelength solution is offset by %+.1f ± %.1f km/s (%.0f-%.0f Å); rvfitter '
+                    'does not change wavelengths and that offset is not in the errors (correct it in the reduction)',
+                    name, what, zp_kms, zp_err, *span)
+
+
 def _read_source(path: str, cfg: Any, resolution: float, hdu: int | None = None) -> Spectrum:
     """Read a calibration file the user named (sky_source, telluric_source) at the science spectrum's
     ``resolution`` (same exposure: no second header lookup or estimate); a failure raises"""
@@ -338,10 +346,10 @@ def measure(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '') -> tuple[Sp
             spec = replace(spec, meta={**spec.meta, 'star_minus_sky': ss})
     log.info('%s: wavelengths unchanged%s', name,
              "; only the measured curve's uncertainty (not its value) is counted in sys_wavezp" if zp or tzp else '')
-    if zp is not None and abs(zp.zp_kms) > 3. * zp.zp_err:
-        log.warning('%s: the OH sky lines say the wavelength solution is offset by %+.1f ± %.1f km/s (%.0f-%.0f Å); '
-                    'rvfitter does not change wavelengths and that offset is not in the errors (correct it in the '
-                    'reduction)', name, zp.zp_kms, zp.zp_err, *zp.main_span)
+    if zp is not None:
+        _warn_unapplied(name, 'OH sky lines', zp.zp_kms, zp.zp_err, zp.main_span)
+    if tzp is not None:
+        _warn_unapplied(name, 'telluric lines', tzp.zp_kms, tzp.zp_err, (tzp.node_wave.min(), tzp.node_wave.max()))
     if np.isfinite(info['zp_star_sky']) and not _star_sky_done(spec, cfg, name, info):
         log.info('%s: the measured star - sky offset %+.1f ± %.1f km/s (%d nodes) is not applied: its value is not '
                  'an error; the slit-centring prior is used instead', name, info['zp_star_sky'],
