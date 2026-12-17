@@ -394,7 +394,8 @@ def _result(method, rv=np.nan, *, no_velocity=False, measured=None):
     """A method's result: a velocity, or none (searched and found none, or could not run)"""
     if np.isfinite(rv):
         return MethodResult(method, rv, 1., 1, [Measurement(method, 'r', rv, 1.)])
-    meas = (Measurement(method, 'r', measured, 1., results.FLAGS['not_converged']) if measured is not None else
+    meas = (Measurement(method, 'r', measured, 1., results.FLAGS['not_converged'] | results.FLAGS['fit_failed'])
+            if measured is not None else
             Measurement(method, '', np.nan, np.nan, results.FLAGS['fit_failed'], {'no_velocity': no_velocity}))
     return MethodResult(method, np.nan, np.nan, 0, [meas])
 
@@ -404,6 +405,7 @@ def _result(method, rv=np.nan, *, no_velocity=False, measured=None):
     ({'ccf': _result('ccf', 10.), 'template_fit': _result('template_fit', 10. + 3.1 * 59.96)}, 'disagree'),
     ({'ccf': _result('ccf', no_velocity=True), 'template_fit': _result('template_fit', 467.)}, 'found none'),
     ({'ccf': _result('ccf', 10.), 'template_fit': _result('template_fit', measured=480.)}, 'found none'),
+    ({'ccf': _result('ccf', 10.), 'template_fit': _result('template_fit', measured=np.nan)}, 'found none'),
     ({'linecentre': _result('linecentre', 10.), 'template_fit': _result('template_fit')}, None),  # could not run
     ({'ccf': _result('ccf', 10.)}, None),
 ])
@@ -412,8 +414,11 @@ def test_methods_verdict(res, refused):
     adopted when another searched the same data and found none"""
     verdict = pipeline.methods_verdict(res, 5000.)
     assert verdict is None if refused is None else refused in verdict
-    with pytest.raises(ValueError, match='resolution must be positive'):
-        pipeline.methods_verdict(res, np.nan)
+    if sum(np.isfinite(r.rv) for r in res.values()) > 1:  # R is needed only to compare velocities
+        with pytest.raises(ValueError, match='resolution must be positive'):
+            pipeline.methods_verdict(res, np.nan)
+    else:
+        assert pipeline.methods_verdict(res, np.nan) == verdict
 
 
 def test_disagreeing_methods_give_no_adopted_rv(fakes, monkeypatch, caplog):
