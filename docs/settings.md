@@ -431,6 +431,13 @@ This is because the region-to-region scatter is usually well above the formal er
 Before that, each method's regions must agree with each other.
 With three or more, a region more than 5 times the robust scatter of the others (and its own error) from their median is flagged `outlier` and left out.
 With two, nothing says which is right, so if they differ by more than 5 times their combined error both are flagged and the method gives no RV.
+The methods must then agree with each other, or there is no adopted RV (the methods' own RVs are still reported, and the failure says why):
+- if their RVs differ by more than 3 resolution elements (c/R), at least one is a chance match;
+- if only one method finds a velocity while another searched the same data and found none (no velocity stands out above the others, or every region it measured failed), nothing supports that velocity.
+
+A method that could not run on the spectrum at all (no template grid covers it, or none of its regions is in range) says nothing either way: the other method's RV is kept, with a WARNING that no method checks it.
+On the validation (1004 public spectra), the 761 adopted RVs whose methods agreed within one resolution element were 1.7 km/s (median) from the literature; the 13 whose methods differed by more than three, and the 24 that rested on one method, were 68 and 440 km/s from it.
+
 Fewer than three usable regions is no cut-off: the RV is kept, and a WARNING after the object (and a line next to the result in the GUI) says, e.g., `template_fit and ccf: based on only one region (Na I 8185+Na I 8197).` Such a method's regions cannot check each other, and with one region its error has no region-to-region scatter in it.
 
 <a id="combine-tau_scale"></a>

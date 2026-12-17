@@ -21,7 +21,7 @@ from .. import templates as T
 from ..combine import combine_regions
 from ..constants import C_KMS
 from ..results import FLAGS as _FLAGS
-from ..types import Measurement, MethodResult, Region, Spectrum
+from ..types import Measurement, MethodResult, NoVelocityError, Region, Spectrum
 from .guidance import grid_names, template_summary
 
 log = logging.getLogger(__name__)
@@ -700,7 +700,7 @@ def joint_velocity(method: str, rv: np.ndarray, chi2s: Sequence[np.ndarray], n_p
     chance match. Each segment's χ² over the grid `rv` (up to a constant factor) gives ln L = −(n/2) ln χ², its noise
     level profiled out (Zucker 2003, MNRAS 342, 1291), and the velocity maximises the sum; a segment without flux
     (χ² = 0) says nothing. The range is ±JOINT_RESEL resolution elements. With `check`, a maximum less than
-    JOINT_MIN_SIGMA = √(2 Δln L) above the best velocity elsewhere raises ValueError: segments confined to a chance
+    JOINT_MIN_SIGMA = √(2 Δln L) above the best velocity elsewhere raises NoVelocityError: segments confined to a chance
     velocity would agree on it.
     """
     half = JOINT_RESEL * C_KMS / resolution
@@ -714,8 +714,8 @@ def joint_velocity(method: str, rv: np.ndarray, chi2s: Sequence[np.ndarray], n_p
         sigma = float(np.sqrt(2. * (total.max() - total[np.abs(rv - v) > half].max())))
         log.info('%s: %d segments together give %.1f km/s (%.1f σ above the runner-up)', method, len(chi2s), v, sigma)
         if not sigma >= JOINT_MIN_SIGMA:
-            raise ValueError(f'no velocity stands out from the {len(chi2s)} segments together: the best, {v:.1f} km/s, '
-                             f'is {sigma:.1f} σ (< {JOINT_MIN_SIGMA:g}) above the runner-up')
+            raise NoVelocityError(f'no velocity stands out from the {len(chi2s)} segments together: the best, '
+                                  f'{v:.1f} km/s, is {sigma:.1f} σ (< {JOINT_MIN_SIGMA:g}) above the runner-up')
     return max(v - half, float(rv[0])), min(v + half, float(rv[-1]))
 
 

@@ -20,11 +20,12 @@ import numpy as np
 from . import __version__, archives, barycentric, combine, regions, resolution, systematics
 from .calibration import wavelength_correction as wcorr
 from .config import resolution_too_low
+from .constants import C_KMS
 from .methods import REGISTRY, binary, forward
-from .methods._common import check_grid_coverage
+from .methods._common import check_grid_coverage, resolution_of
 from .refit import apply_patch, config_for_object, object_seed, plain
-from .results import EXCLUDE_FLAGS, FLAGS, few_regions_note, total_err
-from .types import Measurement, MethodResult, ObjectResult, Spectrum
+from .results import EXCLUDE_FLAGS, FLAGS, METHOD_AGREEMENT_RESEL, few_regions_note, total_err
+from .types import Measurement, MethodResult, NoVelocityError, ObjectResult, Spectrum
 
 __all__ = ['run', 'measure_object', 'refit_object', 'enabled_methods', 'region_selector', 'NoMethodsError']
 
@@ -75,8 +76,37 @@ def needs_templates(cfg: Any, names: Sequence[str] | None = None) -> bool:
 
 def _failed(method: str, exc: Exception) -> MethodResult:
     meas = Measurement(method, '', float('nan'), float('nan'), FLAGS['fit_failed'],
-                       {'error': f'{type(exc).__name__}: {exc}'})
+                       {'error': f'{type(exc).__name__}: {exc}', 'no_velocity': isinstance(exc, NoVelocityError)})
     return MethodResult(method, float('nan'), float('nan'), 0, [meas])
+
+
+def _found_none(res: MethodResult) -> bool:
+    """Whether a method without a velocity searched the data and found none (NoVelocityError, or every region it
+    measured failed or was excluded), as opposed to one that could not run on it (`_failed`: no region)"""
+    return any(m.diagnostics.get('no_velocity') or m.region for m in res.measurements)
+
+
+def methods_verdict(results: dict[str, MethodResult], resolution: float) -> str | None:
+    """
+    `resolution` (the lowest R the methods used) is needed only when two or more methods give a velocity.
+    Why the methods' velocities do not make an RV, else None. Methods that disagree by more than
+    METHOD_AGREEMENT_RESEL resolution elements (c/R) measure different things, so at least one is a chance match;
+    one method's velocity alone is not adopted when another method searched the same data and found none. A method
+    that could not run on the spectrum (no grid coverage, no regions) says nothing either way.
+    """
+    found = {m: r.rv for m, r in results.items() if np.isfinite(r.rv)}
+    if len(found) > 1 and not (np.isfinite(resolution) and resolution > 0):
+        raise ValueError(f'resolution must be positive, not {resolution}')
+    resel = C_KMS / resolution if len(found) > 1 else np.nan
+    if len(found) > 1 and (spread := max(found.values()) - min(found.values())) > METHOD_AGREEMENT_RESEL * resel:
+        return (f'the methods disagree by {spread:.0f} km/s, {spread / resel:.1f} resolution elements of '
+                f'{resel:.1f} km/s (at most {METHOD_AGREEMENT_RESEL:g}): '
+                + ', '.join(f'{m} {v:+.1f}' for m, v in found.items()))
+    none = [m for m, r in results.items() if m not in found and _found_none(r)]
+    if len(found) == 1 and none:
+        (m, v), = found.items()
+        return f'only {m} finds a velocity ({v:+.1f} km/s); {", ".join(none)} searched the same data and found none'
+    return None
 
 
 def _barycentric(spectra: Sequence[Spectrum], cfg: Any, mode: str, name: str) -> tuple[list[Spectrum], dict]:
@@ -282,6 +312,16 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
             log.info('%s: no result', m)
 
     good = {m: r for m, r in results.items() if np.isfinite(r.rv)}
+    # the R the velocities were measured at, from each method's own options; needed only to compare two or more
+    r_used = (min(resolution_of(s, cfg, cfg.methods.options.get(m) or {}) for s in corrected for m in good)
+              if len(good) > 1 else np.nan)
+    verdict = methods_verdict(results, r_used)
+    if verdict:
+        failures.append((f'{name} adopted RV', f'NoVelocityError: {verdict}'))
+        good = {}
+    elif len(good) == 1 and len(results) > 1:
+        log.warning('%s: only %s gives a velocity (%s could not run on this spectrum), so no other method checks it',
+                    name, *good, ', '.join(m for m in results if m not in good))
     adopted: dict[str, Any] = {}
     if good and epoch_info:
         adopted = combine.adopted_over_epochs(epoch_info, cfg.combine.tau_scale, name)
@@ -294,7 +334,7 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
     if adopted:
         log.info('%s: adopted RV %.2f ± %.2f km/s', name, adopted['median'], adopted['err'])
     else:
-        log.warning('%s: no adopted RV', name)
+        log.warning('%s: no adopted RV%s', name, f': {verdict}' if verdict else '')
 
     binary_info = _binary(corrected, cfg, name, failures) if cfg.methods.binary else {}
     sysd = wcorr.combine_epochs(zp_epochs)

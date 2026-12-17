@@ -388,3 +388,49 @@ def test_failed_template_neighbour_flags(fakes, monkeypatch):
                                              window_modes=dict(full=1., features=1.)))
     res = pipeline.run(config.loads(config.dumps(CFG)), INPUTS[:1], n_procs=1, failures=[])
     assert res[0].barycentric['zp_flags'] & wcorr.ZP_FLAGS['template_neighbour_failed']
+
+
+def _result(method, rv=np.nan, *, no_velocity=False, measured=None):
+    """A method's result: a velocity, or none (searched and found none, or could not run)"""
+    if np.isfinite(rv):
+        return MethodResult(method, rv, 1., 1, [Measurement(method, 'r', rv, 1.)])
+    meas = (Measurement(method, 'r', measured, 1., results.FLAGS['not_converged'] | results.FLAGS['fit_failed'])
+            if measured is not None else
+            Measurement(method, '', np.nan, np.nan, results.FLAGS['fit_failed'], {'no_velocity': no_velocity}))
+    return MethodResult(method, np.nan, np.nan, 0, [meas])
+
+
+@pytest.mark.parametrize('res, refused', [
+    ({'ccf': _result('ccf', 10.), 'template_fit': _result('template_fit', 12.)}, None),
+    ({'ccf': _result('ccf', 10.), 'template_fit': _result('template_fit', 10. + 3.1 * 59.96)}, 'disagree'),
+    ({'ccf': _result('ccf', no_velocity=True), 'template_fit': _result('template_fit', 467.)}, 'found none'),
+    ({'ccf': _result('ccf', 10.), 'template_fit': _result('template_fit', measured=480.)}, 'found none'),
+    ({'ccf': _result('ccf', 10.), 'template_fit': _result('template_fit', measured=np.nan)}, 'found none'),
+    ({'linecentre': _result('linecentre', 10.), 'template_fit': _result('template_fit')}, None),  # could not run
+    ({'ccf': _result('ccf', 10.)}, None),
+])
+def test_methods_verdict(res, refused):
+    """R = 5000 (60 km/s per element): methods must agree within three elements, and one method's velocity is not
+    adopted when another searched the same data and found none"""
+    verdict = pipeline.methods_verdict(res, 5000.)
+    assert verdict is None if refused is None else refused in verdict
+    if sum(np.isfinite(r.rv) for r in res.values()) > 1:  # R is needed only to compare velocities
+        with pytest.raises(ValueError, match='resolution must be positive'):
+            pipeline.methods_verdict(res, np.nan)
+    else:
+        assert pipeline.methods_verdict(res, np.nan) == verdict
+
+
+def test_disagreeing_methods_give_no_adopted_rv(fakes, monkeypatch, caplog):
+    """The methods' own RVs stay in the results; the adopted RV is withheld and the failure says why"""
+    class Fixed(FakeMethod):
+        def __call__(self, spectrum, regs, cfg, *, executor, rng):
+            return MethodResult(self.name, 400., 1., 1, [Measurement(self.name, 'r', 400., 1.)])
+
+    monkeypatch.setitem(pipeline.REGISTRY, 'template_fit', Fixed('template_fit'))
+    failures = []
+    res = pipeline.run(CFG, INPUTS, n_procs=1, failures=failures)
+    assert all(not r.adopted and r.methods['template_fit'].rv == 400. and np.isfinite(r.methods['ccf'].rv)
+               for r in res)
+    assert [f[0] for f in failures if f[0].endswith('adopted RV')] == ['A adopted RV', 'B adopted RV', 'C adopted RV']
+    assert any('no adopted RV: the methods disagree' in r.getMessage() for r in caplog.records)
