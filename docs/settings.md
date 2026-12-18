@@ -722,6 +722,9 @@ rvfitter treats every Spextool file as not velocity-corrected, because no Spexto
 ### Mid and high R (R ≳ 4500), echelle and fibre data
 
 Above R 4500 vsini is resolved, so `template_fit` fits it (`fit_vsini = true`, set by the regime defaults), and from R 4500 up the full non-telluric spans are used, because many resolved lines average down the mismatch of individual bands.
+Each candidate template is then scored with its own best vsini, by the same fit the measurement makes.
+Scored without rotation, a rotating dwarf's broad lines chose the template with the broadest lines, the highest gravity: in our public-spectra validation log g 5.5 was the commonest fit at high R, though it is rare among field dwarfs.
+On the APOGEE spectrum of 2MASS J1524+2925 (vsini 18 km/s) log g went from 5.5 to 4.5, and the RV from −13.8 to −15.0 km/s against −15.15 ± 0.21 km/s (Hsu et al. 2024).
 Above R 20 000 we recommend `telluric_ref` for spectra that are not telluric-corrected, since the telluric lines tie the RV to the atmosphere rather than to the arc solution and the slit position; build the telluric model first (`rvfitter templates telluric --build`).
 At high R, `forward_mcmc` (several epochs fitted together) and `lsd` (RV and vsini from the mean line profile) become worthwhile.
 Echelle orders must be merged into one 1D spectrum first (see above).
