@@ -259,6 +259,7 @@ Restrict it to 4.5–5.5 dex for field brown dwarfs, or lower for young, low-gra
 Give one value when the gravity is known (e.g. `logg_range = 5.0` for a field dwarf): only that log g is downloaded and fitted, which gives fewer templates and a faster run, and it is saved as [5.0, 5.0].
 If no grid point equals the value, the run stops with an error naming the nearest values (for local grids and SVO; a Zenodo download does not list them), so that a typing error does not silently select another gravity.
 At low R, log g and the template's RV are only weakly correlated, so this mainly saves time and keeps the chosen template physical.
+A best fit at the end of the log g (or [M/H]) range is not flagged: most grids end at log g 5.5, a plausible gravity for an old field dwarf, and only a Teff at the edge (flag `template_param_edge`) means the right template may lie outside what was searched.
 
 <a id="templates-met_range"></a>
 ### `templates.met_range`

@@ -34,7 +34,7 @@ FLAG_EDGE = _FLAGS['not_converged']  # optimum at the edge of the search range
 FLAG_POOR_FIT = _FLAGS['poor_fit']  # reduced χ² > 3 (the error is scaled; check the template)
 FLAG_OUTLIER = _FLAGS['outlier']  # gross outlier among the method's regions (excluded)
 FLAG_GRID_HOLE = _FLAGS['template_grid_hole']  # template in a hole of the grid (missing corner): nearest used
-FLAG_PARAM_EDGE = _FLAGS['template_param_edge']  # best template at the edge of the searched parameters
+FLAG_PARAM_EDGE = _FLAGS['template_param_edge']  # best template's Teff at the edge of the Teff searched
 SERIOUS = FLAG_EDGE | FLAG_FIT_FAILED | FLAG_FEW_PIXELS
 
 JOINT_RESEL = 3.  # segments are refined within ± this many resolution elements of their joint velocity
@@ -592,7 +592,7 @@ def choose_template(method: str, cands: list[Candidate], score: Callable[[Candid
                     executor: Executor | None, vsini: float = 0.) -> tuple[Template, int, dict]:
     """
     The candidate with the lowest `score` (χ²; scored only when there are several), broadened; its grid flags
-    (outside the grid, in a hole, at a parameter edge) and the template diagnostics shared by every window. A Teff
+    (outside the grid, in a hole, at a Teff edge) and the template diagnostics shared by every window. A Teff
     window that came from the prior is widened first, while the best candidate sits at its edge (`_widen_teff`)
     """
     if len(cands) > 1:
