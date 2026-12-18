@@ -24,8 +24,9 @@ log = logging.getLogger(__name__)
 #: error_floor (the error was raised to a floor), template_grid_edge (template requested outside the grid; the
 #: nearest point was used), telluric_contaminated, not_converged (optimum at the edge of the search range or an
 #: unconverged sampler), poor_fit (reduced χ² > 3; the error has been scaled by √(χ²/ν), but check the
-#: template), outlier (a gross outlier among the method's regions) and template_param_edge (the best template is
-#: at the edge of the searched parameter range or of the grid; see the logged guidance), template_grid_hole (a
+#: template), outlier (a gross outlier among the method's regions) and template_param_edge (the best template's Teff is
+#: at the edge of the Teff searched, which is the end of the grid or of a set templates.teff_range; log g and [M/H]
+#: may end at the best fit; see the logged guidance), template_grid_hole (a
 #: requested template lies in a hole of the grid, i.e. a missing corner file: the nearest point was used),
 #: resolution_estimated (no R in the header or config: R was estimated from the pixel spacing) and
 #: resolution_implausible (that estimate is outside the instrument's documented range; the spectrum may be rebinned)

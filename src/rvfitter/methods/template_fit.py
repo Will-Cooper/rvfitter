@@ -5,6 +5,7 @@ T is the template broadened to the data resolution, D the relativistic Doppler f
 degree `poly_degree` in the scaled wavelength, solved exactly for every trial (variable projection), so only v
 (and vsini) are searched: a coarse RV scan, then bounded refinement. Errors come from the χ² curvature
 (covariance 2H⁻¹) scaled by √max(1, χ²/ν), or from a pixel bootstrap. `measure_resolution` profiles χ² over R.
+With vsini free, each candidate template is scored with its own best vsini (`_score_candidate`).
 """
 import copy
 import logging
@@ -204,12 +205,20 @@ def _bootstrap_chunk(args) -> list[float]:
 
 
 def _score_candidate(cand: C.Candidate, datas, resolution, wave_range, opts, rv_grid, joint) -> float:
-    tpl = C.build_template(cand, resolution, wave_range, vsini=opts['vsini'], pad_kms=opts['pad_kms'])
+    """
+    Summed χ² of the windows' fits with this template, the fits the measurement makes: with vsini free, each
+    candidate has its own best vsini. vsini belongs to the star, not the template; scored without it, a rotating
+    star's broad lines chose the template whose lines are broadest, the highest log g. On the APOGEE spectrum of
+    2MASS J1524+2925 (R 21000, vsini 18 km/s) log g went from 5.5 to 4.5, and the RV from −13.8 to −15.0 km/s
+    (Hsu et al. 2024: −15.15 ± 0.21).
+    """
+    tpl = C.build_template(cand, resolution, wave_range, pad_kms=opts['pad_kms'])
     total = 0.
     models = [_Model(d, tpl, opts['poly_degree'], opts['epsilon'], opts['pad_kms']) for d in datas]
-    scans, near = _scans(models, rv_grid, 0., resolution, joint, check=False)
+    scans, near = _scans(models, rv_grid, opts['vsini'], resolution, joint, check=False)
     for model, scan in zip(models, scans, strict=True):
-        f = fit_window(model, rv_grid, fit_vsini=False, vsini0=0., vsini_max=opts['vsini_max'], scan=scan, near=near)
+        f = fit_window(model, rv_grid, fit_vsini=opts['fit_vsini'], vsini0=opts['vsini'],
+                       vsini_max=opts['vsini_max'], scan=scan, near=near)
         if not f['ok']:
             return np.inf
         total += f['chi2']

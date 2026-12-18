@@ -102,37 +102,36 @@ def _cands(grid, **ranges):
 
 def test_edge_guidance_widen(tmp_path, caplog):
     grid = T.TemplateGrid(_grid4(tmp_path / 'g'))
-    cands = _cands(grid, teff_range=(1800., 2000.), met_range=(-0.5, 0.))
+    cands = _cands(grid, teff_range=(1800., 1900.), met_range=(-0.5, 0.))
     best = next(c for c in cands if c.param_dict == dict(teff=1900., logg=5.0, met=-0.5, alpha=0.))
     scores = [10. if c is best else 50. for c in cands]
-    tcfg = config.TemplatesConfig(grid='toy4', met_range=(-0.5, 0.))
-    s = C.template_summary('template_fit', cands, scores, best, 1000, tcfg)
+    s = C.template_summary('template_fit', cands, scores, best, 1000, config.TemplatesConfig(grid='toy4'))
     assert s['template_at_edge'] and s['template_met'] == -0.5 and s['template_teff'] == 1900.
     assert not np.isnan(s['template_alpha'])  # alpha is encoded in the generic names
-    (edge,) = s['edges']
-    assert edge['axis'] == 'met' and edge['direction'] == 'low' and edge['action'] == 'widen'
-    assert edge['cfg_patch'] == {'templates': {'met_range': [-1.0, 0.0]}}
-    assert 'widen templates.met_range to [-1, 0]' in edge['message']
-    assert 'met' in caplog.text and 'edge' in caplog.text
-    assert s['estimate']['met'][0] == pytest.approx(-0.5, abs=1e-6)
+    (edge,) = s['edges']  # [M/H] -0.5 ends the [M/H] searched too: only Teff counts
+    assert edge['axis'] == 'teff' and edge['direction'] == 'high' and edge['action'] == 'widen'
+    assert edge['cfg_patch'] == {'templates': {'teff_range': [1800.0, 2000.0]}}
+    assert 'widen templates.teff_range to [1800, 2000]' in edge['message']
+    assert 'Teff' in caplog.text and 'edge' in caplog.text
+    assert s['estimate']['teff'][0] == pytest.approx(1900., abs=1e-3)
 
 
 def test_edge_guidance_download(tmp_path):
     grid = T.TemplateGrid(_grid4(tmp_path / 'g'))
-    cands = _cands(grid, teff_range=(1800., 2000.), met_range=(-1., 0.))
-    best = next(c for c in cands if c.param_dict == dict(teff=1900., logg=5.0, met=-1., alpha=0.))
+    cands = _cands(grid, teff_range=(1800., 2000.))
+    best = next(c for c in cands if c.param_dict == dict(teff=1800., logg=5.0, met=0., alpha=0.))
     scores = [10. if c is best else 50. for c in cands]
     s = C.template_summary('ccf', cands, scores, best, 1000, config.TemplatesConfig(grid='toy4'))
     (edge,) = s['edges']
-    assert edge['action'] == 'download'
+    assert edge['axis'] == 'teff' and edge['direction'] == 'low' and edge['action'] == 'download'
     grid_name = edge['download']['grid']
     meta = T.KNOWN_GRIDS[grid_name]
-    assert meta.coverage['met'][0] < -1.
-    assert edge['command'].startswith(f'rvfitter templates download --grid {grid_name} ')
-    assert '--met' in edge['command']
+    assert meta.coverage['teff'][0] < 1800. and meta.coverage['logg'][0] <= 5. <= meta.coverage['logg'][1]
+    assert edge['command'].startswith(f'rvfitter templates download --grid {grid_name} --teff ')
+    assert '--logg 4.5 5.5' in edge['command']
     assert edge['cfg_patch']['templates']['grid'] == ['toy4', grid_name]
-    lo, hi = edge['cfg_patch']['templates']['met_range']
-    assert lo < -1. and hi == 0.
+    lo, hi = edge['cfg_patch']['templates']['teff_range']
+    assert lo < 1800. and hi == 2000.
     assert f'templates.grid = {["toy4", grid_name]}' in edge['message']
 
 
@@ -140,14 +139,26 @@ def test_edge_guidance_offers_more_of_a_partly_downloaded_grid(tmp_path, monkeyp
     """At the end of the files on disk, the same grid comes first when its published coverage goes on"""
     grid = T.TemplateGrid(_grid4(tmp_path / 'g'))
     monkeypatch.setitem(T.KNOWN_GRIDS, 'toy4', T.GridMeta('toy4', 'air', reference='toy', coverage={
-        'teff': (1800., 2000.), 'logg': (4.5, 5.5), 'met': (-2.5, 0.), 'alpha': (0., 0.2)}))
-    cands = _cands(grid, teff_range=(1800., 2000.), met_range=(-1., 0.))
-    best = next(c for c in cands if c.param_dict == dict(teff=1900., logg=5.0, met=-1., alpha=0.))
+        'teff': (1500., 2000.), 'logg': (4.5, 5.5), 'met': (-1., 0.), 'alpha': (0., 0.2)}))
+    cands = _cands(grid, teff_range=(1800., 2000.))
+    best = next(c for c in cands if c.param_dict == dict(teff=1800., logg=5.0, met=0., alpha=0.))
     s = C.template_summary('ccf', cands, [10. if c is best else 50. for c in cands], best, 1000,
                            config.TemplatesConfig(grid='toy4'))
     (edge,) = s['edges']
     assert edge['action'] == 'download' and edge['download']['grid'] == 'toy4'
-    assert edge['cfg_patch']['templates']['grid'] == ['toy4'] and 'on disk' in edge['message']
+    assert edge['download']['teff_range'] == (1500., 1800.)
+    assert edge['cfg_patch']['templates'] == {'grid': ['toy4'], 'teff_range': [1500., 2000.]}
+    assert 'on disk' in edge['message']
+
+
+def test_logg_and_met_at_the_grid_end_are_no_edge(tmp_path):
+    """log g 5.5 and [M/H] -1 end this grid, but only a Teff edge casts doubt on the best fit"""
+    grid = T.TemplateGrid(_grid4(tmp_path / 'g'))
+    cands = _cands(grid, teff_range=(1800., 2000.), met_range=(-1., 0.))
+    best = next(c for c in cands if c.param_dict == dict(teff=1900., logg=5.5, met=-1., alpha=0.))
+    s = C.template_summary('ccf', cands, [10. if c is best else 50. for c in cands], best, 1000)
+    assert s['edges'] == [] and not s['template_at_edge']
+    assert (s['template_logg'], s['template_met']) == (5.5, -1.)
 
 
 def test_no_edge_inside(tmp_path):

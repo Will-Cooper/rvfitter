@@ -290,3 +290,38 @@ def test_segment_fits_on_worker_processes_match_the_serial_ones():
     assert [m.rv for m in par.measurements] == [m.rv for m in serial.measurements]
     assert [m.diagnostics['vsini'] for m in par.measurements] == [m.diagnostics['vsini'] for m in serial.measurements]
     assert (par.rv, par.rv_err) == (serial.rv, serial.rv_err)
+
+
+def test_templates_are_compared_at_the_stars_vsini(tmp_path):
+    """Scored without rotation, a rotating star's broad lines choose a template with broader lines (here a higher
+    log g: the line width grows with it, and the alternate lines' strengths change, which rotation cannot mimic).
+    With vsini free, each template is scored with its own best vsini, and the star's template is found."""
+    from rvfitter import templates as T
+    from rvfitter.medium import vac_to_air
+    from rvfitter.types import Region, Spectrum
+    wave = np.arange(7500., 9100., 0.02)
+    for logg, width in ((4.5, 0.15), (5.0, 0.35), (5.5, 0.55)):  # Gaussian σ of the lines [Å]
+        flux = np.ones_like(wave)
+        for i, (_, lam) in enumerate(T.medium_check_lines()):
+            ew = 0.075 * (1. + (-1) ** i * 0.3 * (logg - 4.5))  # equivalent width / √(2π) [Å]
+            flux *= 1. - ew / width * np.exp(-0.5 * ((wave - float(vac_to_air(lam))) / width) ** 2)
+        np.savetxt(tmp_path / T._generic_name(dict(teff=2000., logg=logg, met=0., alpha=0.)), np.c_[wave, flux])
+    T.write_metadata(tmp_path, T.GridMeta('toyrot', 'air', pattern=T.GENERIC_PATTERN, teff_scale=1., coverage={
+        'teff': (2000., 2000.), 'logg': (4.5, 5.5), 'met': (0., 0.), 'alpha': (0., 0.)}))
+    grid = T.TemplateGrid(tmp_path)
+    truth = C.build_template(C.Candidate('truth', grid=grid, params=(2000., 4.5, 0., 0.)), 20000., (7600., 9000.),
+                             vsini=40.)
+    obs = np.exp(np.arange(np.log(7650.), np.log(8950.), 1. / 20000. / 2.5))
+    flux = truth.at(obs, 12.)
+    sigma = flux / 100.
+    spec = Spectrum(obs, flux + np.random.default_rng(0).normal(0., 1., len(obs)) * sigma, sigma, 20000., {}, 's')
+
+    def chosen(**opts):
+        cfg = injection.cfg_of({'templates': {'local_dir': str(tmp_path), 'grid': 'toyrot'},
+                                'methods': {'options': {'template_fit': {'segment_res': 0, **opts}}}})
+        res = template_fit.measure(spec, [Region('all', 'band', 7700., 8900.)], cfg, rng=np.random.default_rng(1))
+        return res.measurements[0].diagnostics['template_logg'], res
+
+    assert chosen(fit_vsini=False)[0] > 4.5  # no rotation: broader lines win
+    logg, res = chosen(fit_vsini=True)
+    assert logg == 4.5 and abs(res.measurements[0].diagnostics['vsini'] - 40.) < 3. and abs(res.rv - 12.) < 1.
