@@ -611,7 +611,8 @@ def test_two_row_image_with_wcs_is_flux_and_sigma_bands(tmp_path):
     ({'DATE-OBS': '2009-01-11'}, 54842., True),
     ({'MJD': 51602}, 51602., True),  # SDSS: the night
     ({'MJD': 57238., 'DATE-OBS': '2015-08-04T00:32:33'}, 57238.022604, False),
-    ({'MJD-OBS': 55216.05069781, 'DATE-OBS': '2010-01-20'}, 55216.0506978, False)])
+    ({'MJD-OBS': 55216.05069781, 'DATE-OBS': '2010-01-20'}, 55216.0506978, False),
+    ({'MJD-OBS': 55216., 'EXPTIME': 864.}, 55216.005, False)])  # began at exactly 0 h UT
 def test_date_without_time_of_day(header, mjd, day_only):
     meta = io._meta_from_header(header)
     assert meta['mjd_mid'] == pytest.approx(mjd, abs=1e-5) and meta['mjd_day_only'] is day_only

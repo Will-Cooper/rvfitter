@@ -387,7 +387,8 @@ def _meta_from_header(header: Mapping[str, Any]) -> dict[str, Any]:
     else:
         start, key = _first(header, ('MJD-OBS', 'MJD_OBS', 'MJD'))
         start = _as_float(start)
-        day_only = start is not None and start.is_integer()  # a date, not an exposure that began at 0 h UT
+        # a whole-number MJD (e.g. SDSS) is the night; MJD-OBS is defined as the start time, so 0 h UT there is one
+        day_only = key == 'MJD' and start is not None and start.is_integer()
         if start is None or day_only:
             dated, dated_day_only = _date_to_mjd(header)
             if dated is not None and (start is None or not dated_day_only):
