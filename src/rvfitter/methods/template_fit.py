@@ -154,12 +154,19 @@ def fit_window(model: _Model, rv_grid: np.ndarray, *, fit_vsini: bool, vsini0: f
 
 
 def _hessian_errors(model: _Model, fit: dict, fit_vsini: bool, resolution: float) -> np.ndarray:
-    """1σ errors on (v[, vsini]) from the χ² curvature: covariance = 2 H⁻¹"""
+    """
+    1σ errors on (v[, vsini]) from the χ² curvature: covariance = 2 H⁻¹
+
+    Where the data do not constrain vsini (the curvature matrix is not positive definite: the star rotates too slowly
+    to broaden the lines, so χ² is flat in vsini near 0), the vsini error is NaN and the RV error is that at the
+    fitted vsini; the window's RV is still measured.
+    """
     hv = 0.02 * C_KMS / resolution
+    f0 = model.chi2(fit['rv'], fit['vsini'])
+    h = (model.chi2(fit['rv'] + hv, fit['vsini']) - 2 * f0 + model.chi2(fit['rv'] - hv, fit['vsini'])) / hv ** 2
+    err_v = np.sqrt(2. / h) if h > 0 else np.nan
     if not fit_vsini:
-        f0 = model.chi2(fit['rv'], fit['vsini'])
-        h = (model.chi2(fit['rv'] + hv, fit['vsini']) - 2 * f0 + model.chi2(fit['rv'] - hv, fit['vsini'])) / hv ** 2
-        return np.array([np.sqrt(2. / h) if h > 0 else np.nan])
+        return np.array([err_v])
     hs = max(0.5, 0.05 * fit['vsini'])
     p0 = np.array([fit['rv'], max(fit['vsini'], hs * 1.01)])
     steps = np.array([hv, hs])
@@ -173,12 +180,9 @@ def _hessian_errors(model: _Model, fit: dict, fit_vsini: bool, resolution: float
             ei, ej = np.eye(2)[i] * steps[i], np.eye(2)[j] * steps[j]
             num = f(p0 + ei + ej) - f(p0 + ei - ej) - f(p0 - ei + ej) + f(p0 - ei - ej)
             hess[i, j] = num / (4 * steps[i] * steps[j])
-    try:
-        cov = 2. * np.linalg.inv(hess)
-    except np.linalg.LinAlgError:
-        return np.array([np.nan, np.nan])
-    diag = np.diag(cov)
-    return np.where(diag > 0, np.sqrt(np.abs(diag)), np.nan)
+    if not (hess[0, 0] > 0 and np.linalg.det(hess) > 0):
+        return np.array([err_v, np.nan])
+    return np.sqrt(np.diag(2. * np.linalg.inv(hess)))
 
 
 def _fit_and_errors(model_scan: tuple[_Model, np.ndarray], rv_grid: np.ndarray, near: tuple[float, float] | None,

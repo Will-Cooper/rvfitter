@@ -325,3 +325,20 @@ def test_templates_are_compared_at_the_stars_vsini(tmp_path):
     assert chosen(fit_vsini=False)[0] > 4.5  # no rotation: broader lines win
     logg, res = chosen(fit_vsini=True)
     assert logg == 4.5 and abs(res.measurements[0].diagnostics['vsini'] - 40.) < 3. and abs(res.rv - 12.) < 1.
+
+
+def test_a_slow_rotator_keeps_its_windows_and_errors():
+    """With vsini free, a star too slow to broaden the lines is best fitted at vsini ≈ 0, where χ² does not constrain
+    it: the RV is measured all the same, with the error its scatter shows (no window lost as a failed fit)"""
+    pulls, no_vsini = [], 0
+    for k in range(40):
+        spec, truth = synth.make_spectrum(rv=12., resolution=9000., snr=25., wave_range=(8100., 8300.),
+                                          rng=np.random.default_rng(100 + k))
+        res = template_fit.measure(spec, injection.full_region(spec), _cfg(truth['template'], fit_vsini=True),
+                                   rng=np.random.default_rng(0))
+        m = res.measurements[0]
+        assert C.usable(m), (k, m.flag)
+        pulls.append((m.rv - 12.) / m.rv_err)
+        no_vsini += not np.isfinite(m.diagnostics['vsini_err'])
+    assert no_vsini > 5  # the case under test occurs
+    assert 0.7 < np.std(pulls) < 1.35 and abs(np.mean(pulls)) < 0.5
