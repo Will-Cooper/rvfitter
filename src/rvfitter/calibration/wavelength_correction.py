@@ -15,7 +15,7 @@ import numpy as np
 from astropy.io import fits
 from scipy.ndimage import median_filter
 
-from .. import io
+from .. import barycentric, io
 from ..config import HEADER_PREFIX
 from ..constants import C_KMS
 from ..features import features
@@ -47,10 +47,11 @@ ZP_FLAGS: dict[str, int] = {
     'dar_unknown': 8192,  # no zenith distance or plate scale: the DAR across the slit is not modelled
     'sky_window_fallback': 16384,  # a region's own sky window failed: the sky curve is used there instead
     'seeing_assumed': 32768,  # no trace FWHM: the slit prior uses calibration.seeing_fwhm
+    'frame_shift_unknown': 8388608,  # corrected wavelengths, by an unknown velocity: sky and tellurics not measured
     'wave_rms_assumed': 131072,  # no arc RMS in the file: calibration.wave_rms_kms or the instrument-typical value
     'frame_unknown': 262144,  # velocity_frame.correction auto could not tell the input frame: nothing applied
     'seeing_header': 4194304,  # no trace FWHM: the slit prior uses the header's seeing (TEL IA FWHM or TEL AMBI FWHM)
-    'wavezp_arc_only': 524288,  # no sky, telluric_source or uncorrected-input evidence: sys_wavezp is only the arc RMS
+    'wavezp_arc_only': 524288,  # neither the sky nor the tellurics can be measured: sys_wavezp is only the arc RMS
     'template_windows_none': 1048576,  # no window usable at all three templates: sys_template is NaN
     'template_neighbour_failed': 2097152,  # a Teff neighbour of the best template could not be fitted: sys_template NaN
     'total_err_undefined': 65536,  # a term of rv_total_err is NaN (unknown), so the total is NaN (results.to_table)
@@ -103,8 +104,19 @@ def _warn_unapplied(name: str, what: str, zp_kms: float, zp_err: float, span: tu
 def _read_source(path: str, cfg: Any, resolution: float, hdu: int | None = None) -> Spectrum:
     """Read a calibration file the user named (sky_source, telluric_source) at the science spectrum's
     ``resolution`` (same exposure: no second header lookup or estimate); a failure raises"""
-    return io.read_spectrum(path, medium=cfg.input.medium, medium_method=cfg.input.medium_method, hdu=hdu,
+    spec = io.read_spectrum(path, medium=cfg.input.medium, medium_method=cfg.input.medium_method, hdu=hdu,
                             resolution=resolution)
+    return barycentric.settle_shift(spec, 'auto', cfg.velocity_frame.frame, cfg.velocity_frame.overrides, path)
+
+
+def _shift_known(spec: Spectrum, what: str, name: str, info: dict) -> bool:
+    """Whether `spec` can be taken back to the observatory frame, where `what` is at rest (else WARNING and flag)"""
+    why = barycentric.unknown_shift(spec.meta)
+    if why:
+        info['zp_flags'] |= ZP_FLAGS['frame_shift_unknown']
+        log.warning('%s: the %s zero point is not measured, because %s; give it in velocity_frame.overrides', name,
+                    what, why)
+    return not why
 
 
 def _object_tables(spec: Spectrum, cfg: Any) -> list[tuple[int, Spectrum]]:
@@ -289,7 +301,7 @@ def measure(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '') -> tuple[Sp
             _check_sky_source(raw, other, name, cal.sky_source)
             src = other
     if src is not None:
-        zp = _measure_sky(src, cfg, name, raw)
+        zp = _measure_sky(src, cfg, name, raw) if _shift_known(src, 'sky', name, info) else None
     else:
         info['zp_flags'] |= ZP_FLAGS['no_sky']
         log.info('%s: no sky spectrum: the sky zero point is not measured', name)
@@ -319,7 +331,10 @@ def measure(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '') -> tuple[Sp
             if source:
                 tsrc = matching_object(source, raw, cfg, name)
                 _check_sky_source(raw, tsrc, name, source)
-            tzp = _telluric_zeropoint(tsrc, cfg, name)
+            if _shift_known(tsrc, 'telluric', name, info):
+                tzp = _telluric_zeropoint(tsrc, cfg, name)
+            elif zp is None:
+                info['zp_flags'] |= ZP_FLAGS['wavezp_arc_only']
     # inputs of the slit-centring prior and of the DAR (always reported when available): the target's own spec1d
     # table first (the telluric match, else the sky_source object matching the input), then the input
     cands = [tsrc, raw]

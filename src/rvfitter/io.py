@@ -328,21 +328,24 @@ def _parse_coord(value: Any, is_ra: bool) -> float | None:
     return number
 
 
-def _date_to_mjd(header: Mapping[str, Any]) -> float | None:
+def _date_to_mjd(header: Mapping[str, Any]) -> tuple[float | None, bool]:
+    """The MJD of ``DATE-OBS`` (+ a time card), and whether the header gives only the date (so 0 h UT)"""
     date, _ = _first(header, ('DATE-OBS', 'DATE_OBS', 'DATEOBS'))
     if date is None:
-        return None
+        return None, False
     date = str(date)
+    day_only = False
     if 'T' not in date and ':' not in date:
-        clock, _ = _first(header, ('TIME-OBS', 'TIME_OBS', 'UT', 'UTSTART'))
+        clock, _ = _first(header, ('TIME-OBS', 'TIME_OBS', 'UT', 'UTSTART', 'UT-TIME'))
+        day_only = clock is None
         if clock is not None:
             date = f'{date}T{clock}'
     try:
         from astropy.time import Time
-        return float(Time(date, format='isot', scale='utc').mjd)
+        return float(Time(date, format='isot', scale='utc').mjd), day_only
     except ValueError:
         log.warning('Ignoring unparseable DATE-OBS %r', date)
-        return None
+        return None, False
 
 
 def _meta_from_header(header: Mapping[str, Any]) -> dict[str, Any]:
@@ -354,8 +357,10 @@ def _meta_from_header(header: Mapping[str, Any]) -> dict[str, Any]:
     - ra, dec: ``RA``/``DEC`` (or ``OBJRA``/``OBJDEC``, ``TELRA``/``TELDEC``, ``TCS_RA``/``TCS_DEC``, JWST
       ``TARG_RA``/``TARG_DEC``); floats are degrees, sexagesimal strings hours (RA) and degrees (Dec).
     - mjd_mid: ``MJD_MID``/``MJD-MID``/JWST ``EXPMID`` (already mid-exposure), else ``MJD``, ``MJD-OBS`` or
-      ``DATE-OBS`` (+ ``TIME-OBS``), which mean the exposure start, plus ``EXPTIME``/2; ``mjd_source`` records
-      which (a reader that sets ``MJD_MID`` names its origin in ``RVF_MJD_SOURCE``).
+      ``DATE-OBS`` (+ ``TIME-OBS``, MagE ``UT-TIME``), which mean the exposure start, plus ``EXPTIME``/2;
+      ``mjd_source`` records which (a reader that sets ``MJD_MID`` names its origin in ``RVF_MJD_SOURCE``).
+      mjd_day_only: the header gives the date but no time of day (e.g. the whole-number ``MJD`` of SDSS), so the
+      time is not used for velocities or the airmass.
     - site: ``OBSERVAT``, else ``TELESCOP`` (``telescope`` is always ``TELESCOP``); site_lat/site_lon: ``SITELAT``...
     - exptime: ``EXPTIME``, ``EXPOSURE`` or ``ITIME`` [s]; airmass: ``AIRMASS``, else the mean of ``AMSTART``/``AMEND``.
     - frame_in: ``VEL_TYPE``, else ``SPECSYS`` 'BARYCENT'/'HELIOCEN' (FITS WCS paper III), else 'barycentric' for
@@ -375,21 +380,26 @@ def _meta_from_header(header: Mapping[str, Any]) -> dict[str, Any]:
     exptime = _as_float(_first(header, ('EXPTIME', 'EXPOSURE', 'ITIME'))[0])
     meta['exptime'] = exptime
     # mid-exposure time
-    mjd_mid, source = None, None
+    mjd_mid, source, day_only = None, None, False
     mid, key = _first(header, ('MJD_MID', 'MJD-MID', 'MJDMID', 'EXPMID'))
     if _as_float(mid) is not None:
         mjd_mid, source = _as_float(mid), header.get('RVF_MJD_SOURCE', key)
     else:
         start, key = _first(header, ('MJD-OBS', 'MJD_OBS', 'MJD'))
         start = _as_float(start)
-        if start is None:
-            start, key = _date_to_mjd(header), 'DATE-OBS'
+        # a whole-number MJD (e.g. SDSS) is the night; MJD-OBS is defined as the start time, so 0 h UT there is one
+        day_only = key == 'MJD' and start is not None and start.is_integer()
+        if start is None or day_only:
+            dated, dated_day_only = _date_to_mjd(header)
+            if dated is not None and (start is None or not dated_day_only):
+                start, key, day_only = dated, 'DATE-OBS', dated_day_only
         if start is not None:
             half = (exptime or 0.) / 2. / 86400.
             mjd_mid = start + half
             source = f'{key}(start)' + ('+EXPTIME/2' if exptime else ' (EXPTIME unknown; start time used)')
     meta['mjd_mid'] = mjd_mid
     meta['mjd_source'] = source
+    meta['mjd_day_only'] = day_only
     site, _ = _first(header, ('OBSERVAT', 'TELESCOP', 'SITENAME'))
     meta['site'] = None if site is None else str(site)
     telescope, _ = _first(header, ('TELESCOP',))
