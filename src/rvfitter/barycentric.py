@@ -24,7 +24,7 @@ from .constants import C_KMS
 from .types import Spectrum
 
 __all__ = ['SITES', 'lookup_site', 'status', 'FrameStatus', 'correction', 'apply', 'vel_corr_to_kms',
-           'EARTH_ORBIT_KMS', 'settle_airmass']
+           'EARTH_ORBIT_KMS', 'settle_airmass', 'settle_shift', 'unknown_shift']
 
 log = logging.getLogger(__name__)
 
@@ -126,6 +126,23 @@ def _meta_get(meta: Mapping[str, Any], *keys: str) -> Any:
     return None
 
 
+def _merged(spectrum: Spectrum, overrides: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The spectrum's meta with ``overrides`` on top, lower-case keys; an overriding time is a full time"""
+    over = {str(k).lower(): v for k, v in (overrides or {}).items()}
+    meta = {str(k).lower(): v for k, v in spectrum.meta.items()} | over
+    if 'mjd_mid' in over:
+        meta['mjd_day_only'] = False
+    return meta
+
+
+def _mid_time(meta: Mapping[str, Any]) -> float | None:
+    """The mid-exposure MJD, or None if unknown or only the date is known"""
+    v = _meta_get(meta, 'mjd')
+    if v is None and not meta.get('mjd_day_only'):
+        v = _meta_get(meta, 'mjd_mid')
+    return None if v is None else float(v)
+
+
 def _finite(v: Any) -> float | None:
     try:
         return float(v) if v is not None and np.isfinite(float(v)) else None
@@ -192,11 +209,12 @@ def _coord(meta: Mapping[str, Any]):
 def _compute(meta: Mapping[str, Any], frame: str) -> tuple[float | None, list[str]]:
     """Compute the correction [km/s]; return (None, missing items) if inputs are incomplete"""
     from astropy.time import Time
-    coord, loc, mjd = _coord(meta), _location(meta), _meta_get(meta, 'mjd', 'mjd_mid')
-    missing = [n for n, v in (('ra/dec', coord), ('mjd_mid', mjd), ('site (or lat/lon/alt)', loc)) if v is None]
+    coord, loc, mjd = _coord(meta), _location(meta), _mid_time(meta)
+    when = 'mjd_mid (the header gives the date but no time)' if meta.get('mjd_day_only') else 'mjd_mid'
+    missing = [n for n, v in (('ra/dec', coord), (when, mjd), ('site (or lat/lon/alt)', loc)) if v is None]
     if missing:
         return None, missing
-    obstime = Time(float(mjd), format='mjd', scale='utc')
+    obstime = Time(mjd, format='mjd', scale='utc')
     return float(coord.radial_velocity_correction(kind=frame, obstime=obstime, location=loc).to('km/s').value), []
 
 
@@ -258,18 +276,60 @@ def settle_airmass(spectrum: Spectrum, overrides: Mapping[str, Any] | None, name
     am = spectrum.meta.get('airmass')
     if am is not None and not (_finite(am) is not None and _finite(am) < 1.):
         return spectrum  # valid, or malformed/NaN (`regions.meta_airmass` raises on those)
-    meta = {str(k).lower(): v for k, v in {**spectrum.meta, **(overrides or {})}.items()}
-    coord, loc, mjd = _coord(meta), _location(meta), _meta_get(meta, 'mjd', 'mjd_mid')
+    meta = _merged(spectrum, overrides)
+    coord, loc, mjd = _coord(meta), _location(meta), _mid_time(meta)
     if coord is None or loc is None or mjd is None:
         return spectrum
-    altaz = coord.transform_to(AltAz(obstime=Time(float(mjd), format='mjd', scale='utc'), location=loc))
+    altaz = coord.transform_to(AltAz(obstime=Time(mjd, format='mjd', scale='utc'), location=loc))
     if altaz.alt.deg <= 0.:
-        raise ValueError(f'{name}: the star is {altaz.alt.deg:.1f} deg below the horizon at MJD {float(mjd):.5f}: '
+        raise ValueError(f'{name}: the star is {altaz.alt.deg:.1f} deg below the horizon at MJD {mjd:.5f}: '
                          'the RA/Dec, time or site is wrong')
     x = float(altaz.secz)
     log.info('%s: header airmass %r; using %.3f computed from RA/Dec, mid-exposure time and site', name,
                 spectrum.meta.get('airmass'), x)
     return dataclasses.replace(spectrum, meta={**spectrum.meta, 'airmass': x, 'airmass_source': 'computed'})
+
+
+def settle_shift(spectrum: Spectrum, mode: str, frame: str, overrides: Mapping[str, Any] | None,
+                 name: str) -> Spectrum:
+    """
+    The spectrum with meta ``vel_corr_kms``, the velocity already in its wavelengths, so that the sky and telluric
+    lines, which are at rest in the observatory frame, can be measured (`calibration.sky_zeropoint.frame_factor`)
+
+    Needed when the wavelengths are already corrected (a header keyword or the product's convention says so, or
+    ``mode`` 'skip', whose documented meaning is that) but no VEL_CORR records by how much, e.g. MagE spectra
+    reduced with MASE: computed from RA/Dec, mid-exposure time and site (``overrides`` as in `status`). When it
+    cannot be, meta ``vel_corr_missing`` says why (`unknown_shift`). ``mode`` 'apply' says they are not corrected.
+    """
+    if spectrum.meta.get('vel_corr') is not None or spectrum.meta.get('vel_corr_kms') is not None:
+        return spectrum
+    meta, mode = _merged(spectrum, overrides), mode.lower()
+    done = _already_corrected(meta)
+    if mode == 'apply':
+        return dataclasses.replace(spectrum, meta={**spectrum.meta, 'vel_corr_kms': 0.}) if done else spectrum
+    if not done and mode == 'auto':
+        return spectrum
+    into = done[1] if done else frame
+    new = {**spectrum.meta, 'frame_in': into}
+    kms, missing = _compute(meta, into)
+    if kms is None:
+        new['vel_corr_missing'] = ', '.join(missing)
+    else:
+        new['vel_corr_kms'] = kms
+        log.info('%s: the wavelengths are already %s; the correction in them, computed from RA/Dec, time and site, is '
+                 '%+.3f km/s', name, into, kms)
+    return dataclasses.replace(spectrum, meta=new)
+
+
+def unknown_shift(meta: Mapping[str, Any]) -> str:
+    """Why the velocity already in the wavelengths is unknown ('' if it is known, or none was applied)"""
+    if meta.get('vel_corr') is not None or meta.get('vel_corr_kms') is not None:
+        return ''
+    done = _already_corrected({str(k).lower(): v for k, v in meta.items()})
+    if not done:
+        return ''
+    return (f'the wavelengths are already {done[1]} ({done[0]}), but the file does not record the velocity applied, '
+            f'and it was not computed (missing: {meta.get("vel_corr_missing") or "barycentric.settle_shift"})')
 
 
 def status(spectrum: Spectrum, mode: str = 'auto', frame: str = 'barycentric',
@@ -285,7 +345,7 @@ def status(spectrum: Spectrum, mode: str = 'auto', frame: str = 'barycentric',
     mode = mode.lower()
     if mode not in ('auto', 'apply', 'skip'):
         raise ValueError(f"mode must be 'auto', 'apply' or 'skip', not {mode!r}")
-    meta = {str(k).lower(): v for k, v in {**spectrum.meta, **(overrides or {})}.items()}
+    meta = _merged(spectrum, overrides)
     bound = _bound(meta)
     if mode == 'skip':
         return FrameStatus('skip', 0., 'velocity_frame.correction = skip', bound, frame)

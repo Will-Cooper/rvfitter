@@ -8,7 +8,16 @@ import pytest
 from astropy.coordinates import EarthLocation, SkyCoord
 from astropy.time import Time
 
-from rvfitter.barycentric import SITES, apply, correction, lookup_site, settle_airmass, vel_corr_to_kms
+from rvfitter.barycentric import (
+    SITES,
+    apply,
+    correction,
+    lookup_site,
+    settle_airmass,
+    settle_shift,
+    unknown_shift,
+    vel_corr_to_kms,
+)
 from rvfitter.constants import C_KMS
 from rvfitter.types import Spectrum
 
@@ -264,3 +273,42 @@ def test_airmass_from_overrides_and_below_horizon_raises():
     assert abs(out.meta['airmass'] - 1.) < 1e-3
     with pytest.raises(ValueError, match='below the horizon'):
         settle_airmass(_zenith_spec(-1., dec_offset=-100.), None, 'X')
+
+
+CORRECTED = dict(FULL, frame_in='heliocentric')
+
+
+@pytest.mark.parametrize('meta, mode, known', [
+    (CORRECTED, 'auto', True),
+    (CORRECTED, 'skip', True),
+    (FULL, 'skip', True),  # skip: a pipeline corrected them without recording it
+    (dict(CORRECTED, site=None), 'auto', False),
+    (dict(CORRECTED, mjd_day_only=True), 'skip', False)])
+def test_shift_already_in_the_wavelengths(meta, mode, known):
+    spec = settle_shift(_spec(**meta), mode, 'heliocentric', None, 'X')
+    if known:
+        expected = correction(_spec(**FULL), 'apply', 'heliocentric')[0]
+        assert spec.meta['vel_corr_kms'] == pytest.approx(expected) and abs(expected) > 20.
+        assert unknown_shift(spec.meta) == ''
+    else:
+        assert spec.meta.get('vel_corr_kms') is None
+        assert ('site' if meta['site'] is None else 'no time') in unknown_shift(spec.meta)
+
+
+def test_no_shift_where_none_was_applied():
+    raw = _spec(**FULL)
+    assert settle_shift(raw, 'auto', 'barycentric', None, 'X') is raw and unknown_shift(raw.meta) == ''
+    said_uncorrected = settle_shift(_spec(**CORRECTED), 'apply', 'barycentric', None, 'X')
+    assert said_uncorrected.meta['vel_corr_kms'] == 0.
+    recorded = _spec(**CORRECTED, vel_corr=1.00005)
+    assert settle_shift(recorded, 'auto', 'barycentric', None, 'X') is recorded
+    assert 'does not record' in unknown_shift(CORRECTED)  # never settled
+
+
+def test_a_date_without_a_time_is_no_time():
+    day = dict(FULL, mjd_day_only=True)
+    with pytest.raises(ValueError, match='no time'):
+        correction(_spec(**day), 'apply')
+    assert settle_airmass(_spec(**day), None, 'X').meta.get('airmass') is None
+    kms, _ = correction(_spec(**day), 'apply', overrides={'mjd_mid': FULL['mjd_mid']})
+    assert kms == correction(_spec(**FULL), 'apply')[0]

@@ -45,7 +45,7 @@ import numpy as np
 import pandas as pd
 from scipy.ndimage import percentile_filter
 
-from .. import broadening
+from .. import barycentric, broadening
 from ..constants import C_KMS
 from ..numerics import parabola_vertex
 from ..types import Spectrum
@@ -95,7 +95,8 @@ def observatory_frame_factor(meta: Any) -> float:
     """
     The factor f that a header-declared velocity correction multiplied into the wavelengths (1 if none).
 
-    PypeIt records it as VEL_CORR (`meta['vel_corr']`); `meta['vel_corr_kms']` is used if only that exists.
+    PypeIt records it as VEL_CORR (`meta['vel_corr']`); else `meta['vel_corr_kms']`, which
+    `barycentric.settle_shift` computes for a corrected file that does not record it.
     A non-finite or non-positive value raises: a corrupt header must not pass as "no correction".
     """
     meta = meta or {}
@@ -413,11 +414,14 @@ def measure(spectrum: Spectrum, *, seg_width: float = 250.,
 
     `seg_width` [Å] is the maximum segment width. Segments centred outside `valid_range` (wmin, wmax) [Å,
     observatory frame], where the wavelength solution is constrained (e.g. the arc lines), are not used, so the
-    curve is never anchored by an extrapolation of the solution.
+    curve is never anchored by an extrapolation of the solution. Raises if the wavelengths are already corrected
+    by an unknown velocity (`barycentric.unknown_shift`), as the sky lines are at rest in the observatory frame.
     """
     from ..features import features
     if spectrum.sky is None:
         return None
+    if why := barycentric.unknown_shift(spectrum.meta):
+        raise ValueError(f'the sky zero point cannot be measured: {why}')
     ff = observatory_frame_factor(spectrum.meta)
     w_all, d_all, width_pix = _prepare(spectrum)
     # the sky FWHM maximising the correlation peak over lags (a zero-point shift does not bias it)

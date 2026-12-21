@@ -248,8 +248,11 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
     failures = [] if failures is None else failures
     name = name or str(spectra[0].meta.get('object', Path(spectra[0].source).stem))
     spectra = [barycentric.settle_airmass(s, cfg.velocity_frame.overrides, name) for s in spectra]  # R needs it
+    mode = bary or cfg.velocity_frame.correction
+    spectra = [barycentric.settle_shift(s, mode, cfg.velocity_frame.frame, cfg.velocity_frame.overrides, name)
+               for s in spectra]  # the telluric and sky lines are measured in the observatory frame
     spectra = [resolution.settle(s, cfg, name) for s in spectra]  # before any template is broadened to R
-    corrected, bary_info = _barycentric(spectra, cfg, bary or cfg.velocity_frame.correction, name)
+    corrected, bary_info = _barycentric(spectra, cfg, mode, name)
     bary_info.update(resolution=spectra[0].resolution, resolution_source=';'.join(
         s.meta.get('resolution_source', '') for s in spectra))
     select = region_selector(cfg, names)

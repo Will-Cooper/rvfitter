@@ -322,6 +322,28 @@ def test_unapplied_telluric_offset_warns(offset, warned, caplog):
     assert bool(hits) == warned
 
 
+def test_tellurics_of_a_corrected_spectrum_are_measured_in_the_observatory_frame(caplog):
+    """The heliocentric correction in the wavelengths is not a wavelength error (MagE spectra reduced with MASE)"""
+    from rvfitter import barycentric
+    where = dict(ra=10.68, dec=41.27, mjd_mid=57798., site='Keck', frame_in='heliocentric', telluric_corrected=False)
+    raw = _observed(dv_func=lambda w: np.full_like(w, 5.))
+    kms = barycentric.correction(raw, 'apply', 'heliocentric', overrides=where)[0]
+    raw = Spectrum(raw.wave, raw.flux, raw.sigma, None, {**raw.meta, **where}, 'synthetic', None)
+    raw = barycentric.apply(raw, kms)
+    assert abs(kms) > 20.
+    settled = barycentric.settle_shift(raw, 'auto', 'heliocentric', None, 'X')
+    _, info = wcorr.measure(settled, settled, _arc_cfg(), 'X')
+    assert abs(info['zp_tell_kms'] - 5.) < 3. * info['zp_tell_err'] + 1.
+    lost = barycentric.settle_shift(Spectrum(raw.wave, raw.flux, raw.sigma, None, {**raw.meta, 'site': None},
+                                             'synthetic', None), 'auto', 'heliocentric', None, 'X')
+    spec, info = wcorr.measure(lost, lost, _arc_cfg(), 'X')
+    assert np.isnan(info['zp_tell_kms']) and systematics.wavelength_zero_point(spec) == wcorr.arc_kms(spec)
+    assert {'frame_shift_unknown', 'wavezp_arc_only'} <= set(wcorr.zp_flag_names(info['zp_flags']))
+    assert 'telluric zero point is not measured' in caplog.text and 'site' in caplog.text
+    with pytest.raises(ValueError, match='cannot be measured'):
+        TZ.measure(lost)
+
+
 @pytest.mark.parametrize('corrected', [True, None])
 def test_telluric_not_measured_when_corrected_or_unknown(corrected, caplog):
     caplog.set_level('INFO')

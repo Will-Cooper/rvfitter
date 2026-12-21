@@ -26,7 +26,7 @@ import numpy as np
 from numpy.polynomial import legendre
 from scipy.optimize import minimize
 
-from .. import broadening
+from .. import barycentric, broadening
 from ..constants import C_KMS
 from ..numerics import parabola_vertex, weighted_mean_chi2
 from ..types import Region, Spectrum
@@ -479,13 +479,16 @@ def measure(spectrum: Spectrum, regions: Sequence[Region] | None = None, *, reso
     reference at `teff` [K] are skipped. Each used segment is refitted with every template in `spread_templates`,
     and the standard deviation of Δv over the templates is added in quadrature to its error (`err_template`).
     With `joint_star`, the star is first searched for in all segments together (`_joint_star_range`).
-    Returns None (logged) if no segment is usable or the telluric model is not built.
+    Returns None (logged) if no segment is usable or the telluric model is not built. Raises if the wavelengths are
+    already corrected by an unknown velocity (`barycentric.unknown_shift`).
     """
     if not telluric.available():
         log.warning('Telluric zero point not measured: %s', telluric.unavailable_message())
         return None
     if template is not None and resolution is None and not spectrum.resolution:
         raise ValueError('a stellar template needs a known resolution')
+    if why := barycentric.unknown_shift(spectrum.meta):
+        raise ValueError(f'the telluric zero point cannot be measured: {why}')
     ff, airmass, pwv, segs, meta_segs, usable = _segments(spectrum, regions, resolution, seg_width, degree,
                                                           max_lag_kms, template, teff)
     if not usable:

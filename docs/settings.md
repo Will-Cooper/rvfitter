@@ -177,6 +177,10 @@ The barycentric correction: `auto`, `apply` or `skip`; default `auto`.
 The bound is the Earth's orbital speed, 29.8 km/s, times the cosine of the target's ecliptic latitude (±30 km/s without coordinates).
 `apply` always computes it, and `skip` never corrects.
 We recommend `auto`.
+Sky and telluric lines are at rest in the observatory frame, so to measure them in spectra that are already corrected (by a header keyword, by convention or with `skip`) rvfitter must know the velocity applied.
+It uses `VEL_CORR` if the file has it, else computes the velocity from the coordinates, mid-exposure time and site.
+If it cannot (a header with the date but no time of day does not count as a time), the sky and telluric zero points are not measured (WARNING, `zp_flags` bit `frame_shift_unknown`); give the missing values in [`velocity_frame.overrides`](#velocity_frame-overrides).
+The RVs themselves do not depend on this.
 Set `skip` for spectra that a pipeline has corrected without recording it, because applying the correction twice shifts the RV by up to 30 km/s; we note that no Spextool velocity keyword could be verified, so SpeX spectra are treated as uncorrected.
 
 <a id="velocity_frame-frame"></a>

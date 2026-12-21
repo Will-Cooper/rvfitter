@@ -604,3 +604,14 @@ def test_two_row_image_with_wcs_is_flux_and_sigma_bands(tmp_path):
                     header=fits.Header({'CRVAL1': 3.8, 'CDELT1': 2e-5, 'AIRORVAC': 'vac'})).writeto(r)
     s = io.read_spectrum(r)
     assert 7000. <= s.wave[0] and s.wave[-1] <= 9000. and np.allclose(s.sigma, 0.05)
+
+
+@pytest.mark.parametrize('header, mjd, day_only', [
+    ({'DATE-OBS': '2009-01-11', 'UT-TIME': '01:02:48'}, 54842.04361, False),  # MagE
+    ({'DATE-OBS': '2009-01-11'}, 54842., True),
+    ({'MJD': 51602}, 51602., True),  # SDSS: the night
+    ({'MJD': 57238., 'DATE-OBS': '2015-08-04T00:32:33'}, 57238.022604, False),
+    ({'MJD-OBS': 55216.05069781, 'DATE-OBS': '2010-01-20'}, 55216.0506978, False)])
+def test_date_without_time_of_day(header, mjd, day_only):
+    meta = io._meta_from_header(header)
+    assert meta['mjd_mid'] == pytest.approx(mjd, abs=1e-5) and meta['mjd_day_only'] is day_only
