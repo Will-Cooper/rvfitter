@@ -50,7 +50,7 @@ def spectra(template: Spectrum, wave: np.ndarray, resolution: float, snr: float,
             raise ValueError(f'the template does not cover the pixels at {rv} km/s')
         sigma = np.sqrt(np.clip(clean, 0., None) * np.median(clean)) / snr
         for k in range(n):
-            meta = {'object': f'inject rv={rv:g} #{k}', 'medium_in': 'vacuum'}
+            meta = {'object': f'inject rv={rv:g} #{k}', 'medium_in': 'vacuum', 'resolution_source': 'injected'}
             if airmass is not None:
                 meta['airmass'] = airmass
             out.append((float(rv), Spectrum(wave, clean + rng.normal(0., 1., len(wave)) * sigma, sigma, resolution,
