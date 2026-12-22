@@ -16,6 +16,7 @@ from rvfitter.types import Region
 
 pytestmark = pytest.mark.usefixtures('clear_template_cache')
 log = logging.getLogger(__name__)
+N_PROCS = min(os.cpu_count() or 1, 4)  # each worker takes up to 1 GB
 TEFFS = (1900., 2000., 2100.)
 FAST = dict(n_walkers=12, n_burn=30, n_steps=60, segment_res=0.)
 
@@ -122,7 +123,7 @@ def test_injection_recovery_bt_settl():
     """BT-Settl 2000/5.0 at R 2500, SNR 30, default chains: the posterior covers the truth (40 seeds)"""
     if not os.environ.get('RVFITTER_TESTDATA'):
         pytest.skip('RVFITTER_TESTDATA not set')
-    with ProcessPoolExecutor(min(os.cpu_count() or 1, 20), mp_context=multiprocessing.get_context('spawn')) as ex:
+    with ProcessPoolExecutor(N_PROCS, mp_context=multiprocessing.get_context('spawn')) as ex:
         rvs, errs, conv = map(np.array, zip(*ex.map(_bt_settl_trial, range(40)), strict=True))
     pull = (rvs - 23.4) / errs
     log.info('pull width %.2f, mean %.2f; converged %d/40', np.std(pull, ddof=1), np.mean(pull), conv.sum())
@@ -148,7 +149,7 @@ def test_j1745(caplog):
     c.velocity_frame.frame = 'heliocentric'
     c.methods.enabled = ['forward_mcmc']
     c.calibration.sky_source = str(next(sci.glob('spec1d_*.fits')))
-    obj = pipeline.run(c, [str(sci / 'DENISJ174534.6-164053_tellcorr.fits')], n_procs=min(os.cpu_count(), 20))[0]
+    obj = pipeline.run(c, [str(sci / 'DENISJ174534.6-164053_tellcorr.fits')], n_procs=N_PROCS)[0]
     res = obj.methods['forward_mcmc']
     for m in res.measurements:
         d = m.diagnostics
