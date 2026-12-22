@@ -9,7 +9,7 @@
 - `telluric.py`, `telluric_build.py`: the HITRAN transmission model, built by the user with `rvfitter templates telluric --build`.
 
 ## Decisions and reasons
-- **Measured, never applied.** On the GTC sample the sky correction failed its pre-set physical test (`docs/methods.md`, "Sky correction on the GTC sample"). A reduction which ties its wavelengths to the sky declares it with `calibration.star_sky_applied` or `zero_point_tied`.
+- **Measured, never applied.** On the GTC sample the sky correction failed its pre-set physical test (`docs/methods.md`, "Sky correction on the GTC sample"). A reduction declares what it did with two separate settings, and may need both: `calibration.zero_point_tied` gives the error of a tie of the wavelengths to the sky and becomes `sys_wavezp` (replacing the measured sky-curve and arc terms); `calibration.star_sky_applied` says the star − sky offset was already applied, so the measured constant is only a check and `sys_star_sky` is `calibration.slit_prior`.
 - **A measured offset's value never enters the error, only its uncertainty does.** An offset is a known shift, not a scatter. One beyond 3σ raises a WARNING.
 - **Work in the observatory frame.** Sky and telluric lines are at rest there, so any velocity correction already in the wavelengths is undone first. If the input is corrected but the amount is unknown, the measurement is refused with a flag.
 - **`sys_wavezp` is the larger of the arc RMS and the zero-point term.** The arc RMS stays the per-line RMS: dividing by √N gives far too small an error, because a self-consistent arc fit hides a distortion of the whole solution.

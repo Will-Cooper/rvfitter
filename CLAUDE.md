@@ -22,7 +22,7 @@ Python package, command line and Qt GUI that measure radial velocities of ultrac
 
 ## Rules
 - Wavelengths are vacuum Å and velocities km/s everywhere inside the package; convert only through `medium.py`.
-- The barycentric (or heliocentric) correction is the only change ever made to the input wavelengths. Zero points are measured, reported and fed to the error; correcting them belongs to the reduction.
+- Readers convert air wavelengths to vacuum through `medium.py` on input; after that, the barycentric (or heliocentric) correction is the only change ever made to the wavelengths. Zero points are measured, reported and fed to the error; correcting them belongs to the reduction.
 - Error terms are physical quantities (a grid step, a slit offset, an arc RMS), not statistical tuning. No method is tuned towards a literature RV.
 - New physics works from the data and headers with no extra required setting; prefer a plain-words message after the run to a question before it. The user knows an instrument and a rough spectral type, nothing more.
 - Fail loudly on bad input or an unknown option. A method that fails is recorded and the object carries on; an undefined error term stays NaN and is never replaced by a guess.
