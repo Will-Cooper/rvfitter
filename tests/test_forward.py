@@ -16,7 +16,7 @@ from rvfitter.types import Region
 
 pytestmark = pytest.mark.usefixtures('clear_template_cache')
 log = logging.getLogger(__name__)
-N_PROCS = 4  # each worker takes up to 1 GB
+N_PROCS = min(os.cpu_count() or 1, 4)  # each worker takes up to 1 GB
 TEFFS = (1900., 2000., 2100.)
 FAST = dict(n_walkers=12, n_burn=30, n_steps=60, segment_res=0.)
 
