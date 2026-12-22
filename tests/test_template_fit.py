@@ -342,3 +342,29 @@ def test_a_slow_rotator_keeps_its_windows_and_errors():
         no_vsini += not np.isfinite(m.diagnostics['vsini_err'])
     assert no_vsini > 5  # the case under test occurs
     assert 0.7 < np.std(pulls) < 1.35 and abs(np.mean(pulls)) < 0.5
+
+
+def _fast_rotator(seed, vsini=75.):
+    tpl = synth.make_template((8000., 8300.), n_random=900, rng=np.random.default_rng(5))
+    spec, _ = synth.make_spectrum(rv=12., resolution=30000., snr=40., vsini=vsini, wave_range=(8000., 8300.),
+                                  template=tpl, rng=np.random.default_rng(seed))
+    return spec, dict(template=tpl, rv_min=-300., rv_max=300., segment_res=150.)
+
+
+def test_a_fast_rotator_finds_its_velocity_with_rotated_lines():
+    """The segments' joint velocity is found with the star's rotation: with an unrotated template it is wrong for a
+    fast rotator, and the segments confined near it scatter by km/s"""
+    for seed in range(3):
+        spec, opts = _fast_rotator(seed)
+        cfg = _cfg(opts.pop('template'), fit_vsini=True, **opts)
+        res = template_fit.measure(spec, injection.full_region(spec), cfg, rng=np.random.default_rng(0))
+        assert res.n_regions == len(res.measurements)  # none lost
+        assert abs(res.rv - 12.) < 0.6 and res.rv_err < 0.25, (seed, res.rv, res.rv_err)
+        assert template_fit.rotation(res) == pytest.approx(75., abs=5.)
+
+
+def test_an_unresolved_rotation_is_zero():
+    spec, opts = _fast_rotator(0, vsini=0.)
+    res = template_fit.measure(spec, injection.full_region(spec), _cfg(opts.pop('template'), fit_vsini=True, **opts),
+                               rng=np.random.default_rng(0))
+    assert template_fit.rotation(res) == 0.

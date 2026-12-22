@@ -28,7 +28,8 @@ class FakeMethod:
             raise RuntimeError('boom')
         extra = executor.submit(_work, 3).result() if executor is not None else _work(3)
         rv = 10.0 + rng.normal() + extra
-        return MethodResult(self.name, rv, 1.0, 1, [Measurement(self.name, 'r', rv, 1.0)])
+        diagnostics = dict(vsini=0., resolution=2500., vsini_max=150.)  # of template_fit, without a rotation
+        return MethodResult(self.name, rv, 1.0, 1, [Measurement(self.name, 'r', rv, 1.0, diagnostics=diagnostics)])
 
 
 def fresh_spectra():
@@ -137,6 +138,31 @@ def test_config_overrides_passed(fakes):
     df = results.to_table(res)
     expect = np.sqrt(df.loc[0, 'rv_adopted_err'] ** 2 + 0.5**2 + 0.4**2 + 0.2**2)
     assert df.loc[0, 'rv_total_err'] == pytest.approx(expect)
+
+
+@pytest.mark.parametrize('vsini, options, expected', [
+    (75., {}, 75.), (75., {'ccf': {'vsini': 20.}}, 20.),
+    (5., {}, None), (150., {}, None)])  # not measured: below c/R; at the fit's upper limit
+def test_the_template_fits_rotation_reaches_the_ccf(monkeypatch, vsini, options, expected):
+    """Whatever the order of the methods; the user's own vsini wins; the run's configuration is left alone"""
+    seen, order = {}, []
+
+    def method(name):
+        def measure(spectrum, regs, cfg, *, executor, rng):
+            order.append(name)
+            seen[name] = cfg.methods.options.get(name, {}).get('vsini')
+            return MethodResult(name, 1., 1., 1, [Measurement(name, 'r', 1., 1., diagnostics=dict(
+                vsini=vsini, resolution=30000., vsini_max=150.))])
+        return measure
+
+    monkeypatch.setattr(pipeline, 'REGISTRY', {m: method(m) for m in ('ccf', 'template_fit')})
+    cfg = config.Config()
+    cfg.methods.options = options
+    before = repr(cfg)
+    out = pipeline._run_methods(spec('A', 0), {'ccf': ['r'], 'template_fit': ['r']}, ['ccf', 'template_fit'], cfg, None,
+                                dict.fromkeys(('ccf', 'template_fit')), 'A', None, [])
+    assert order == ['template_fit', 'ccf'] and list(out) == ['ccf', 'template_fit']
+    assert seen['ccf'] == expected and repr(cfg) == before
 
 
 def test_on_object_callback(fakes):
@@ -425,7 +451,8 @@ def test_disagreeing_methods_give_no_adopted_rv(fakes, monkeypatch, caplog):
     """The methods' own RVs stay in the results; the adopted RV is withheld and the failure says why"""
     class Fixed(FakeMethod):
         def __call__(self, spectrum, regs, cfg, *, executor, rng):
-            return MethodResult(self.name, 400., 1., 1, [Measurement(self.name, 'r', 400., 1.)])
+            return MethodResult(self.name, 400., 1., 1, [Measurement(self.name, 'r', 400., 1., diagnostics=dict(
+                vsini=0., resolution=2500., vsini_max=150.))])
 
     monkeypatch.setitem(pipeline.REGISTRY, 'template_fit', Fixed('template_fit'))
     failures = []

@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 METHOD = 'telluric_ref'
 DEFAULTS: dict[str, Any] = dict(
     resolution=None,  # override the data's R
+    vsini=0.,  # rotational broadening of the star model [km/s]
     template=None, templates=None, teff_window=300.,  # as for the other template methods
     seg_width=250.,  # maximum telluric segment width [Å]
     degree=2,  # Legendre continuum degree per segment
@@ -38,13 +39,13 @@ DEFAULTS: dict[str, Any] = dict(
 )
 
 
-def prior_template(cfg: Any, resolution: float, wave_range: tuple[float, float], opts: dict | None = None
-                   ) -> C.Template:
+def prior_template(cfg: Any, resolution: float, wave_range: tuple[float, float], opts: dict | None = None,
+                   vsini: float = 0.) -> C.Template:
     """
-    The template nearest the configured priors (teff_prior, logg_prior; 5.0 dex if unset) at `resolution`,
+    The template nearest the configured priors (teff_prior, logg_prior; 5.0 dex if unset) at `resolution` (and vsini),
     covering wave_range ± 1500 km/s; ValueError if none is available
     """
-    return C.build_template(prior_candidate(cfg, opts), resolution, wave_range)
+    return C.build_template(prior_candidate(cfg, opts), resolution, wave_range, vsini=vsini)
 
 
 def prior_candidate(cfg: Any, opts: dict | None = None) -> C.Candidate:
@@ -116,7 +117,8 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     tell = [r for r in regions if r.kind == 'telluric']
     if not tell:
         log.info('telluric_ref: no telluric regions selected; using the catalogue telluric bands in the coverage')
-    template = prior_template(cfg, resolution, (float(spectrum.wave[0]), float(spectrum.wave[-1])), opts)
+    template = prior_template(cfg, resolution, (float(spectrum.wave[0]), float(spectrum.wave[-1])), opts,
+                              vsini=opts['vsini'])
     zp = telluric_zeropoint.measure(spectrum, tell or None, resolution=resolution, template=template,
                                     seg_width=opts['seg_width'], degree=opts['degree'], min_depth=opts['min_depth'],
                                     max_lag_kms=opts['max_lag_kms'],
