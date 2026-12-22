@@ -102,14 +102,6 @@ def _scan(model: _Model, rv_grid: np.ndarray, vsini: float, idx: np.ndarray | No
     return np.array([model.chi2(v, vsini, idx) for v in rv_grid])
 
 
-def _scans(models: Sequence[_Model], rv_grid: np.ndarray, vsini: float, resolution: float, joint: bool,
-           check: bool = True, executor: Executor | None = None) -> tuple[list[np.ndarray], tuple[float, float] | None]:
-    """The windows' χ² scans and, for the segments of a spectrum (`joint`), the range around their joint velocity"""
-    scans = C.pmap(partial(_scan, rv_grid=rv_grid, vsini=vsini), models, executor)
-    return scans, C.joint_velocity(METHOD, rv_grid, scans, [len(m.data.wave) for m in models], resolution,
-                                   check) if joint else None
-
-
 def fit_window(model: _Model, rv_grid: np.ndarray, *, fit_vsini: bool, vsini0: float, vsini_max: float,
                idx: np.ndarray | None = None, v_start: float | None = None, scan: np.ndarray | None = None,
                near: tuple[float, float] | None = None) -> dict:
@@ -185,14 +177,57 @@ def _hessian_errors(model: _Model, fit: dict, fit_vsini: bool, resolution: float
     return np.sqrt(np.diag(2. * np.linalg.inv(hess)))
 
 
-def _fit_and_errors(model_scan: tuple[_Model, np.ndarray], rv_grid: np.ndarray, near: tuple[float, float] | None,
-                    opts: dict, resolution: float) -> tuple[dict, np.ndarray]:
-    """One window's fit (`fit_window`) and its curvature errors (`_hessian_errors`), as a task for an executor"""
+def _fit_task(model_scan: tuple[_Model, np.ndarray], rv_grid: np.ndarray, near: tuple[float, float] | None,
+              vsini: float, opts: dict) -> dict:
+    """One window's fit (`fit_window`), starting at `vsini`, as a task for an executor"""
     model, scan = model_scan
-    fit = fit_window(model, rv_grid, fit_vsini=opts['fit_vsini'], vsini0=opts['vsini'], vsini_max=opts['vsini_max'],
-                     scan=scan, near=near)
-    errs = _hessian_errors(model, fit, opts['fit_vsini'], resolution) if fit['ok'] else np.array([np.nan] * 2)
-    return fit, errs
+    return fit_window(model, rv_grid, fit_vsini=opts['fit_vsini'], vsini0=vsini, vsini_max=opts['vsini_max'],
+                      scan=scan, near=near)
+
+
+def _resolved_vsini(vsinis: Sequence[float], resolution: float, vsini_max: float) -> float:
+    """
+    The rotation [km/s] the windows' fits agree on: their median, or 0 unless it is a measurement, i.e. median ±
+    robust scatter lies between what the resolution can show (c/R) and the fit's upper limit (faint spectra run to it)
+    """
+    if not len(vsinis):
+        return 0.
+    v = float(np.median(vsinis))
+    scatter = 1.4826 * float(np.median(np.abs(np.asarray(vsinis) - v)))
+    return v if v - scatter > C_KMS / resolution and v + scatter < 0.99 * vsini_max else 0.
+
+
+def _fit_windows(models: Sequence[_Model], rv_grid: np.ndarray, opts: dict, resolution: float, joint: bool,
+                 check: bool = True, executor: Executor | None = None) -> list[dict]:
+    """
+    The windows' fits; the segments of a spectrum (`joint`) are fitted near the velocity they share
+
+    That velocity needs a template as broad as the star's lines: unbroadened lines slide freely inside the blends of a
+    fast rotator, and each window then stays near a wrong velocity. With vsini free, where the first fits resolve a
+    rotation (`_resolved_vsini`), the velocity is found again with it. On IGRINS H of 2MASS J1807+5015
+    (73.6 km/s, RV −0.4) this moved the fit from −11 to −2 km/s.
+    """
+    n_pix = [len(m.data.wave) for m in models]
+
+    def fits(vsini: float) -> tuple[list[np.ndarray], list[dict]]:
+        scans = C.pmap(partial(_scan, rv_grid=rv_grid, vsini=vsini), models, executor)
+        near = C.joint_velocity(METHOD, rv_grid, scans, n_pix, resolution, check=False) if joint else None
+        return scans, C.pmap(partial(_fit_task, rv_grid=rv_grid, near=near, vsini=vsini, opts=opts),
+                             list(zip(models, scans, strict=True)), executor)
+
+    scans, found = fits(opts['vsini'])
+    if joint and opts['fit_vsini']:
+        if vsini := _resolved_vsini([f['vsini'] for f in found if f['ok']], resolution, opts['vsini_max']):
+            scans, found = fits(vsini)
+    if joint and check:
+        C.joint_velocity(METHOD, rv_grid, scans, n_pix, resolution)  # raises if no velocity stands out
+    return found
+
+
+def _errors(model_fit: tuple[_Model, dict], fit_vsini: bool, resolution: float) -> np.ndarray:
+    """`_hessian_errors` of one window's fit (NaN for a failed one), as a task for an executor"""
+    model, fit = model_fit
+    return _hessian_errors(model, fit, fit_vsini, resolution) if fit['ok'] else np.array([np.nan] * 2)
 
 
 def _bootstrap_chunk(args) -> list[float]:
@@ -217,16 +252,15 @@ def _score_candidate(cand: C.Candidate, datas, resolution, wave_range, opts, rv_
     (Hsu et al. 2024: −15.15 ± 0.21).
     """
     tpl = C.build_template(cand, resolution, wave_range, pad_kms=opts['pad_kms'])
-    total = 0.
     models = [_Model(d, tpl, opts['poly_degree'], opts['epsilon'], opts['pad_kms']) for d in datas]
-    scans, near = _scans(models, rv_grid, opts['vsini'], resolution, joint, check=False)
-    for model, scan in zip(models, scans, strict=True):
-        f = fit_window(model, rv_grid, fit_vsini=opts['fit_vsini'], vsini0=opts['vsini'],
-                       vsini_max=opts['vsini_max'], scan=scan, near=near)
-        if not f['ok']:
-            return np.inf
-        total += f['chi2']
-    return total
+    fits = _fit_windows(models, rv_grid, opts, resolution, joint, check=False)
+    return sum(f['chi2'] for f in fits) if all(f['ok'] for f in fits) else np.inf
+
+
+def rotation(result: MethodResult) -> float:
+    """The star's vsini [km/s] in a `measure` result, 0 where it is not resolved (`_resolved_vsini`)"""
+    diags = [m.diagnostics for m in result.measurements if C.usable(m)]
+    return _resolved_vsini([d['vsini'] for d in diags], diags[0]['resolution'], diags[0]['vsini_max']) if diags else 0.
 
 
 def _prepare(spectrum, regions, opts, resolution=None):
@@ -284,10 +318,10 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     seeds = C.child_seeds(rng, len(datas) * n_chunks)
     measurements = []
     models = [_Model(d, tpl, opts['poly_degree'], opts['epsilon'], opts['pad_kms']) for d in datas]
-    scans, near = _scans(models, rv_grid, opts['vsini'], resolution, joint, executor=executor)
-    fits = C.pmap(partial(_fit_and_errors, rv_grid=rv_grid, near=near, opts=opts, resolution=resolution),
-                  list(zip(models, scans, strict=True)), executor)
-    for k, (d, window, model, (fit, errs)) in enumerate(zip(datas, kept, models, fits, strict=True)):
+    fits = _fit_windows(models, rv_grid, opts, resolution, joint, executor=executor)
+    all_errs = C.pmap(partial(_errors, fit_vsini=opts['fit_vsini'], resolution=resolution),
+                      list(zip(models, fits, strict=True)), executor)
+    for k, (d, window, model, fit, errs) in enumerate(zip(datas, kept, models, fits, all_errs, strict=True)):
         flag = flag_grid | (C.FLAG_EDGE if fit['edge'] else 0) | (0 if fit['ok'] else C.FLAG_FIT_FAILED)
         nfree = opts['poly_degree'] + 1 + 1 + int(opts['fit_vsini'])
         dof = max(len(d.wave) - nfree, 1)
@@ -305,7 +339,7 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
             err = C.bound_error(err, float(rv_grid[0]), float(rv_grid[-1]))
         _, coef, best_model = model.solve(fit['rv'], fit['vsini']) if fit['ok'] else (None, None, None)
         diag = dict(tdiag, chi2=fit['chi2'], dof=dof, chi2_red=chi2_red, err_cov=cov_err, err_bootstrap=boot_std,
-                    bootstrap_rvs=boot, vsini=fit['vsini'],
+                    bootstrap_rvs=boot, vsini=fit['vsini'], vsini_max=opts['vsini_max'],
                     vsini_err=float(errs[1] * scale) if opts['fit_vsini'] and len(errs) > 1 else np.nan,
                     rv_grid=rv_grid, chi2_scan=fit['scan'], poly_coef=coef, resolution=resolution,
                     wave=d.wave, data=d.flux, model=best_model, weights=d.w)

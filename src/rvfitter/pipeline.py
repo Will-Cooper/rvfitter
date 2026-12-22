@@ -4,6 +4,7 @@ Orchestration of an analysis: objects, methods, combination and output.
 Objects are processed sequentially; parallelism is used inside an object (a process pool passed down to the
 methods), so results do not depend on ``n_procs``.
 """
+import copy
 import logging
 import multiprocessing
 import os
@@ -21,7 +22,7 @@ from . import __version__, archives, barycentric, combine, regions, resolution, 
 from .calibration import wavelength_correction as wcorr
 from .config import resolution_too_low
 from .constants import C_KMS
-from .methods import REGISTRY, binary, forward
+from .methods import REGISTRY, binary, forward, template_fit
 from .methods._common import check_grid_coverage, resolution_of
 from .refit import apply_patch, config_for_object, object_seed, plain
 from .results import EXCLUDE_FLAGS, FLAGS, METHOD_AGREEMENT_RESEL, few_regions_note, total_err
@@ -137,22 +138,33 @@ def region_selector(cfg: Any, names: list[str], overrides: bool = True) -> Calla
 def _run_methods(spec: Spectrum, sel: dict, names: list[str], cfg: Any, executor: Executor | None,
                  rngs: dict[str, np.random.Generator], name: str, cancel: threading.Event | None,
                  failures: Failures, on_step: StepCallback | None = None) -> dict[str, MethodResult]:
+    """
+    Each method's result. template_fit runs first: the rotation it resolves broadens the templates of ccf and
+    telluric_ref, unless their own `vsini` option is set. With an unrotated template the ccf locked on to a wrong
+    velocity for a fast rotator (2MASS J1807+5015, 73.6 km/s, IGRINS: 10 km/s off)
+    """
     def run(m: str) -> MethodResult:
+        cfg_m = cfg
+        if m in ('ccf', 'telluric_ref') and 'template_fit' in out and 'vsini' not in cfg.methods.options.get(m, {}):
+            if vsini := template_fit.rotation(out['template_fit']):
+                log.info('%s: %s uses the vsini of the template fit, %.0f km/s', name, m, vsini)
+                cfg_m = copy.deepcopy(cfg)
+                cfg_m.methods.options.setdefault(m, {})['vsini'] = vsini
         regs = sel.get(m, [])
         if not regs:
             given = dict(teff=cfg.templates.teff_prior, method=m, options=regions.options_for(cfg))
             if why := regions.signal_refusal(spec, **given) or regions.prior_refusal(spec, **given):
                 raise ValueError(why)
-        return REGISTRY[m](spec, regs, cfg, executor=executor, rng=rngs[m])
+        return REGISTRY[m](spec, regs, cfg_m, executor=executor, rng=rngs[m])
 
-    out = {}
-    for m in names:
+    out: dict[str, MethodResult] = {}
+    for m in sorted(names, key=lambda m: m != 'template_fit'):
         if cancel is not None and cancel.is_set():
             raise _Cancelled
         if on_step is not None:
             on_step(name, m)
         out[m] = _guarded(lambda m=m: run(m), m, name, failures)
-    return out
+    return {m: out[m] for m in names}
 
 
 def _binary(spectra: list[Spectrum], cfg: Any, name: str, failures: Failures) -> dict:

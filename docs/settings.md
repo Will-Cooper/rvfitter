@@ -350,12 +350,14 @@ The options most worth knowing are:
 - `template_fit`: `fit_vsini` (default false at low R, true above R 4500, as set by the regime defaults), `vsini_max` (150 km/s), `poly_degree` (3), `bootstrap` (0, covariance errors);
 - `ccf`, `template_fit`, `forward_mcmc`: `rv_min`, `rv_max` (the search range, −500 to +500 km/s), `teff_window` (300 K), `resolution` (an R for this method only);
 - `ccf`, `template_fit`: `segment_res` (150), the longest window in resolution elements; longer ones are cut into segments, each a separate measurement (0: never cut);
+- `ccf`, `telluric_ref`: `vsini`, the rotation the template is broadened by; unset, it is the one `template_fit` measures when that runs and resolves it, else 0;
 - `linecentre`: `profile` (`voigt`, `gaussian` or `lorentzian`; default `voigt`), `joint` (one RV for every line; default false), `shape_correction` (default false);
 - `lsd`: `mask` (`template` or `catalogue`);
 - `forward_mcmc`: `n_walkers` (32), `n_burn` (1000), `n_steps` (4000), `telluric` (false).
 
 A short segment of a high-R spectrum holds few lines, so on its own it often takes a chance match far from the star's velocity.
 When `ccf` or `template_fit` cuts a window, or `telluric_ref` fits several telluric segments, we therefore first find the one velocity that all the segments support together, and then refine each segment within ±3 resolution elements of it.
+That velocity needs a template as broad as the star's lines, so where the template fit resolves a rotation (its windows agree on a vsini above c/R) it finds the velocity again with it, and `ccf` and `telluric_ref` use the same rotation.
 Below R ≈ 7200 (for the default search range) that would cover more than a quarter of the search range, so each segment is searched on its own.
 The scatter between the segments still sets the error.
 If that velocity is not better than every other one in the search range by 5σ (Δχ² = 25), the method fails with an error, because segments confined to a chance velocity would agree on it.
