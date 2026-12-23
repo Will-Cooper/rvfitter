@@ -23,11 +23,7 @@ frame = "heliocentric"
 [velocity_frame.overrides]
 
 [templates]
-grid = [
-    "bt-settl-cifist",
-    "sonora-diamondback",
-    "sonora-elfowl",
-]
+grid = "bt-settl-cifist"
 teff_prior = 1700.0
 
 [templates.ranges]

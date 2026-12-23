@@ -785,12 +785,17 @@ GRID_PHYSICS = {
     'phoenix-newera': 'PHOENIX with the ExoMol line lists, from M dwarfs to hot stars',
 }
 # grid preference by Teff band [K] (the first lower edge the Teff reaches); `grid_advice` keeps the grids covering it.
-# No BT-Settl below 4000 K: its water lines (BT2 list) are 2 to 8 km/s blue of NewEra's and Sonora's in H and K, and
-# a fit offered both sometimes takes it. NewEra starts at 2300 K and Diamondback ends at 2400 K
+# No BT-Settl below 4000 K (but see LOW_R_OPTICAL_L): its water lines (BT2 list) are 2 to 8 km/s blue of NewEra's and
+# Sonora's in H and K, and a fit offered both sometimes takes it. NewEra starts at 2300 K and Diamondback ends at 2400 K
 GRID_ORDER = ((4000., ('bt-settl-agss2009', 'bt-settl-cifist')),
               (2000., ('phoenix-newera', 'sonora-diamondback')),
               (1300., ('sonora-diamondback', 'sonora-elfowl')),
               (0., ('sonora-elfowl', 'sonora-bobcat', 'sonora-diamondback')))
+# ... except for the L dwarfs (Teff prior from, to [K]) in optical spectra below REGIME_EDGES[0]. Their windows are
+# mostly Rb I and Cs I lines: Diamondback has none, and the cloud-free Elf Owl fits them too hot, often at its 2400 K
+# edge. BT-Settl fitted all of 30 GTC/OSIRIS L dwarfs better (median chi2 ratio 0.39), without its Na I window
+# (`templates.BLENDED_LINES`).
+LOW_R_OPTICAL_L = (1500., 2300.)
 METAL_POOR = -0.5  # [dex]; a templates.met_prior at or below this ranks the metal-poor grids first
 METAL_POOR_GRIDS = ('sand', 'lowz', 'bt-settl-agss2009')
 REGIME_GRID = {'low': 'bt-settl-cifist', 'mid': 'bt-settl-cifist', 'high': 'bt-settl-agss2009'}  # no Teff known
@@ -803,34 +808,44 @@ class SettingAdvice(NamedTuple):
     reason: str
 
 
-def grid_advice(teff: float, met: float | None = None) -> list[tuple[str, str]]:
+def is_l_dwarf(teff: float | None) -> bool:
+    """Whether a Teff prior [K] is in `LOW_R_OPTICAL_L`"""
+    return teff is not None and LOW_R_OPTICAL_L[0] <= teff < LOW_R_OPTICAL_L[1]
+
+
+def grid_advice(teff: float, met: float | None = None, *, regime: str | None,
+                band: str | None) -> list[tuple[str, str]]:
     """
     The known grids whose documented coverage contains ``teff`` [K], best first, each with what it models: by Teff
-    band (`GRID_ORDER`), the metal-poor grids first when ``met`` [dex] is at most `METAL_POOR`. Empty if none covers it.
+    band (`GRID_ORDER`; `LOW_R_OPTICAL_L` for the L dwarfs of low-R optical spectra), the metal-poor grids first when
+    ``met`` [dex] is at most `METAL_POOR`. Empty if none covers it. ``regime`` and ``band`` are the spectrum's
+    (`regime_for`; None: no spectrum yet).
     """
     from .templates import KNOWN_GRIDS  # templates is heavy; config is imported everywhere
     order = next(names for edge, names in GRID_ORDER if teff >= edge)
+    if (regime, band) == ('low', 'optical') and is_l_dwarf(teff):
+        order = ('bt-settl-cifist',)
     if met is not None and met <= METAL_POOR:
         order = (*METAL_POOR_GRIDS, *order)
     return [(g, GRID_PHYSICS[g]) for g in dict.fromkeys(order)
             if KNOWN_GRIDS[g].coverage['teff'][0] <= teff <= KNOWN_GRIDS[g].coverage['teff'][1]]
 
 
-def for_spectral_type(spt: str) -> tuple[float, str]:
+def for_spectral_type(spt: str, *, regime: str | None, band: str | None) -> tuple[float, str]:
     """
     The two template settings a spectral type decides: ``templates.teff_prior`` [K] (`spectral_type.teff`) and
-    ``templates.grid`` (the first of `grid_advice`). A type that is not understood, or that no grid covers, raises
-    `ValueError`.
+    ``templates.grid`` (the first of `grid_advice`, for a spectrum of this `regime_for`). A type that is not
+    understood, or that no grid covers, raises `ValueError`.
     """
     from . import spectral_type
     teff = round(spectral_type.teff(spt))
-    ranked = grid_advice(teff)
+    ranked = grid_advice(teff, regime=regime, band=band)
     if not ranked:
         raise ValueError(f'no template grid covers {spt} ({teff:.0f} K)')
     return float(teff), ranked[0][0]
 
 
-def _template_advice(cfg: Config, regime: str, teff: float | None, source: str) -> dict[str, SettingAdvice]:
+def _template_advice(cfg: Config, regime: str, band: str, teff: float | None, source: str) -> dict[str, SettingAdvice]:
     from .methods._common import TEMPLATE_DEFAULTS
     from .templates import KNOWN_GRIDS
     t = cfg.templates
@@ -838,7 +853,7 @@ def _template_advice(cfg: Config, regime: str, teff: float | None, source: str) 
         g = REGIME_GRID[regime]
         return {'templates.grid': SettingAdvice(g, f'{GRID_PHYSICS[g]}; set the Teff prior for a firmer choice.'),
                 'templates.teff_range': SettingAdvice(None, ''), 'templates.logg_range': SettingAdvice(None, '')}
-    ranked = grid_advice(teff, t.met_prior)
+    ranked = grid_advice(teff, t.met_prior, regime=regime, band=band)
     if not ranked:
         return {'templates.grid': SettingAdvice(None, f'No known grid covers {teff:.0f} K ({source}): use a local '
                                                       'grid (Templates > Local folder).'),
@@ -910,5 +925,5 @@ def setting_advice(spectrum: Spectrum, cfg: Config, fit_teff: float | None = Non
     out['methods.enabled'] = SettingAdvice(rec, f'For {regime} R ({band}).')
     out['methods.options'] = SettingAdvice({m: advice[m].options for m in rec if advice[m].options}, '')
     out['parallel.n_procs'] = SettingAdvice(None, '')
-    out.update(_template_advice(cfg, regime, teff, source))
+    out.update(_template_advice(cfg, regime, band, teff, source))
     return out

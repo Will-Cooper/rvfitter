@@ -6,6 +6,7 @@ import pytest
 
 import injection
 import synth
+from rvfitter.config import Config
 from rvfitter.methods import REGISTRY, template_fit
 from rvfitter.methods import _common as C
 
@@ -188,7 +189,8 @@ def test_covered_regions_skips_species_a_grid_lacks():
     na = Region('BAND Na I 8185+Na I 8197', 'band', 8178., 8204., 8191.)
     db = C.Candidate('db', grid=Grid('sonora-diamondback'), params=(2000.,))
     ci = C.Candidate('ci', grid=Grid('bt-settl-cifist'), params=(2000.,))
-    cover = dict(resolution=5000., half_resel=10., rv_range=(-100., 100.))  # 7800 Å: ±16 Å + ±2.6 Å
+    cfg = Config()  # template_window_resel 10
+    cover = dict(resolution=5000., cfg=cfg, rv_range=(-100., 100.))  # 7800 Å: ±16 Å + ±2.6 Å
     regs, cands = C.covered_regions('template_fit', [rb, na], [db], **cover)
     assert [r for r in regs if r.kind != 'unmodelled'] == [na] and cands == [db]
     assert not [r for r in regs if r.kind == 'unmodelled']  # a mask outside every kept window is not kept
@@ -212,6 +214,17 @@ def test_covered_regions_skips_species_a_grid_lacks():
     # the grids SD compares like with like: every grid on the windows they all model
     assert C.shared_regions([rb, na], ['bt-settl-cifist', 'sonora-diamondback'], **cover) == [na]
     assert C.shared_regions([rb, na], ['bt-settl-cifist'], **cover) == [rb, na]
+    # below R 4500 BT-Settl's Na I doublet is one blend with molecular lines it has wrong: masked for an L dwarf
+    low = dict(cover, resolution=2602.)
+    assert C.covered_regions('template_fit', [rb, na], [ci], **low) == ([rb, na], [ci])  # no Teff prior
+    for teff, windows in ((1499., [rb, na]), (1500., [rb]), (2299., [rb]), (2300., [rb, na])):
+        cfg.templates.teff_prior = teff
+        assert C.covered_regions('template_fit', [rb, na], [db, ci], **low) == (windows, [ci])
+        assert C.shared_regions([rb, na], ['bt-settl-cifist'], **low) == windows
+    cfg.templates.teff_prior = 1700.
+    assert C.covered_regions('template_fit', [rb, na], [ci], **cover) == ([rb, na], [ci])
+    with pytest.raises(ValueError, match='no template grid models'):
+        C.covered_regions('template_fit', [na], [ci], **low)
     shared = C.shared_regions([span], ['bt-settl-cifist', 'sonora-diamondback'], **cover)
     assert shared[0] == span and {r.kind for r in shared[1:]} == {'unmodelled'}
 

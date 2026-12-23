@@ -216,18 +216,17 @@ def test_line_outside_its_window_is_a_bound_hit():
 @pytest.mark.data
 @pytest.mark.slow
 def test_j1745_rereduced():
-    """J1745−1640 on the re-reduced spectra (examples/gtc_osiris_rereduced): the science value, 27.8 ± 3.8 km/s
+    """J1745−1640 on the re-reduced spectra (examples/gtc_osiris_rereduced): the science value, 25.1 ± 2.4 km/s
     (literature 26.2 ± 2.3), all three methods, star-sky and sky-tie errors from the reduction headers. Pinned to
-    catch change, not tuned: 25.92 ± 2.78 (total 5.81) until PR #43 (294c431) let the Teff window widen from its
-    edge at 2000 K to a best template of 2050 K."""
+    catch change, not tuned: 27.77 ± 3.84 (total 6.39) while BT-Settl's Na I window was fitted
+    (`templates.BLENDED_LINES`)."""
     from rvfitter import pipeline, results, templates
     ex = Path(__file__).parent.parent / 'examples' / 'gtc_osiris_rereduced'
-    grids = ('bt-settl-cifist', 'sonora-diamondback', 'sonora-elfowl')
-    if not os.environ.get('RVFITTER_TESTDATA') or not all((templates.cache_dir() / g).is_dir() for g in grids):
-        pytest.skip('RVFITTER_TESTDATA not set, or the template grids are not in the cache (RVFITTER_CACHE)')
+    if not os.environ.get('RVFITTER_TESTDATA') or not (templates.cache_dir() / 'bt-settl-cifist').is_dir():
+        pytest.skip('RVFITTER_TESTDATA not set, or the template grid is not in the cache (RVFITTER_CACHE)')
     c = config.load(ex / 'rvfitter.toml')
     obj = pipeline.run(c, [str(ex / 'DENISJ174534.6-164053_tellcorr.fits')], n_procs=1)[0]
     row = results.to_table([obj]).iloc[0]
-    assert float(row['rv_adopted']) == pytest.approx(27.77, abs=0.1)
-    assert float(row['rv_adopted_err']) == pytest.approx(3.84, abs=0.1)
-    assert float(row['rv_total_err']) == pytest.approx(6.39, abs=0.1)
+    assert float(row['rv_adopted']) == pytest.approx(25.11, abs=0.1)
+    assert float(row['rv_adopted_err']) == pytest.approx(2.37, abs=0.1)
+    assert float(row['rv_total_err']) == pytest.approx(4.82, abs=0.1)

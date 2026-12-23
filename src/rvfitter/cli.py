@@ -100,15 +100,17 @@ def _names_grid(config_file: str) -> bool:
     return bool({'grid', 'local_dir'} & tomllib.loads(Path(config_file).read_text()).get('templates', {}).keys())
 
 
-def _apply_spectral_type(cfg, spt: str, keep_grid: bool = False) -> None:
-    """Set the Teff prior of ``spt`` and, unless ``keep_grid``, its grid in ``cfg``"""
+def _apply_spectral_type(cfg, spt: str, spectrum, keep_grid: bool = False) -> None:
+    """Set the Teff prior of ``spt`` and, unless ``keep_grid``, its grid for ``spectrum`` in ``cfg``"""
     from . import config
 
     t = cfg.templates
     if t.teff_prior is not None:
         raise ValueError(f'--spt {spt} and templates.teff_prior = {t.teff_prior:.0f} in the config both give the '
                          'temperature of the star: use one')
-    t.teff_prior, grid = config.for_spectral_type(spt)
+    R = spectrum.resolution if cfg.input.resolution is None else cfg.input.resolution
+    regime, band = config.regime_for(R, (spectrum.wmin, spectrum.wmax))
+    t.teff_prior, grid = config.for_spectral_type(spt, regime=regime, band=band)
     if not keep_grid:
         t.grid = grid
     log.info('Spectral type %s: searching around %.0f K with the templates %s', spt, t.teff_prior,
@@ -116,19 +118,19 @@ def _apply_spectral_type(cfg, spt: str, keep_grid: bool = False) -> None:
 
 
 def _cmd_measure(args) -> int:
-    from . import config, pipeline
+    from . import archives, config, io, pipeline
 
     out = Path(args.out)
     logging_setup.configure(_verbosity(args), out.parent / LOG_NAME, brief=True)
-    if args.config:
-        cfg = config.load(args.config)
-    else:
-        from . import archives, io
+    cfg = config.load(args.config) if args.config else None
+    if cfg is None or args.spt:  # the defaults and the grid of a spectral type follow the first spectrum
         first = archives.collect_inputs(Path(args.path))
         if not first:
             log.error('No spectra found in %s', args.path)
             return 1
-        cfg = config.default_for(io.read_spectrum(first[0], medium=args.medium or 'auto'))
+        spectrum = io.read_spectrum(first[0], medium=args.medium or (cfg.input.medium if cfg else 'auto'))
+    if cfg is None:
+        cfg = config.default_for(spectrum)
     # every command-line choice goes into the config, so the saved results_config.toml reproduces this run
     cfg.input.paths = [args.path]
     cfg.output.path = str(out)
@@ -145,7 +147,7 @@ def _cmd_measure(args) -> int:
     if args.bary:
         cfg.velocity_frame.correction = args.bary
     if args.spt:
-        _apply_spectral_type(cfg, args.spt, keep_grid=bool(args.config) and _names_grid(args.config))
+        _apply_spectral_type(cfg, args.spt, spectrum, keep_grid=bool(args.config) and _names_grid(args.config))
     cfg.validate()
     failures: list[tuple[str, str]] = []
     res = pipeline.run(cfg, n_procs=args.n_procs, failures=failures)
@@ -175,7 +177,7 @@ def _cmd_init(args) -> int:
     spec = io.read_spectrum(Path(args.spectrum))
     cfg = config.default_for(spec)
     if args.spt:
-        _apply_spectral_type(cfg, args.spt)
+        _apply_spectral_type(cfg, args.spt, spec)
     config.dump(cfg, Path(args.output))
     log.info('Wrote default config to %s', args.output)
     return 0

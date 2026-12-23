@@ -26,7 +26,7 @@ def _values(advice):
 
 @pytest.mark.parametrize('name, expected', [
     ('gtc_osiris', {'input.telluric_corrected': True,
-                    'velocity_frame.correction': None, 'templates.grid': 'sonora-diamondback',
+                    'velocity_frame.correction': None, 'templates.grid': 'bt-settl-cifist',
                     'templates.teff_range': None, 'templates.logg_range': (4.5, 5.5),
                     'regions.template_windows': 'features', 'calibration.zero_point_known': None,
                     'methods.enabled': ['template_fit', 'ccf', 'linecentre']}),
@@ -44,7 +44,7 @@ def test_setting_advice_for_the_examples(name, expected):
     assert {k: _values(advice)[k] for k in expected} == expected
     if name == 'gtc_osiris':  # the velocity frame is unknown: the reader's note says what to do
         assert 'heliocentric' in advice['velocity_frame.correction'].reason
-        assert advice['templates.grid'].reason.startswith('Silicate and iron clouds')
+        assert advice['templates.grid'].reason.startswith('Cloud-condensate settling')
         assert advice['templates.teff_range'].reason.startswith('Leave unset: 2100 K ± 300 K is searched')
     if name == 'jwst_mos':
         assert 'below 500' in advice['input.resolution'].reason
@@ -85,9 +85,23 @@ def test_advice_paths_are_fixed_settings():
 ])
 def test_grid_advice_by_teff(teff, met, grids):
     from rvfitter.templates import KNOWN_GRIDS
-    ranked = config.grid_advice(teff, met)
+    ranked = config.grid_advice(teff, met, regime='high', band='nir')
     assert [g for g, _ in ranked] == grids
     assert all(KNOWN_GRIDS[g].coverage['teff'][0] <= teff <= KNOWN_GRIDS[g].coverage['teff'][1] for g in grids)
+
+
+@pytest.mark.parametrize('teff, met, R, wave, grids', [
+    (1500., None, 2602., (7300., 10150.), ['bt-settl-cifist']),
+    (2299., None, 2602., (7300., 10150.), ['bt-settl-cifist']),
+    (2300., None, 2602., (7300., 10150.), ['phoenix-newera', 'sonora-diamondback']),
+    (1499., None, 2602., (7300., 10150.), ['sonora-diamondback', 'sonora-elfowl']),
+    (1700., None, 4500., (7300., 10150.), ['sonora-diamondback', 'sonora-elfowl']),  # its fits use the molecular bands
+    (1700., None, 2000., (9500., 24000.), ['sonora-diamondback', 'sonora-elfowl']),  # BT-Settl's water lines
+    (1700., -1., 2602., (7300., 10150.), ['sand', 'bt-settl-agss2009', 'bt-settl-cifist']),
+])
+def test_low_resolution_optical_l_dwarfs_get_bt_settl(teff, met, R, wave, grids):
+    regime, band = config.regime_for(R, wave)
+    assert [g for g, _ in config.grid_advice(teff, met, regime=regime, band=band)] == grids
 
 
 def test_template_advice_follows_the_teff_source():
