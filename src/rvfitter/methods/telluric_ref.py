@@ -20,7 +20,7 @@ from ..constants import C_KMS
 from ..types import Measurement, MethodResult, Region, Spectrum
 from . import _common as C
 
-__all__ = ['measure', 'DEFAULTS', 'prior_template', 'neighbour_templates']
+__all__ = ['measure', 'DEFAULTS', 'prior_candidate', 'prior_template', 'neighbour_templates']
 
 log = logging.getLogger(__name__)
 
@@ -44,7 +44,20 @@ def prior_template(cfg: Any, resolution: float, wave_range: tuple[float, float],
     The template nearest the configured priors (teff_prior, logg_prior; 5.0 dex if unset) at `resolution` (and vsini),
     covering wave_range ± 1500 km/s; ValueError if none is available
     """
-    return C.build_template(C.prior_candidate(cfg, opts or DEFAULTS), resolution, wave_range, vsini=vsini)
+    return C.build_template(prior_candidate(cfg, opts), resolution, wave_range, vsini=vsini)
+
+
+def prior_candidate(cfg: Any, opts: dict | None = None) -> C.Candidate:
+    """The candidate nearest the configured priors (teff_prior, logg_prior; 5.0 dex if unset)"""
+    cands = C.candidates(cfg, opts or DEFAULTS)
+    teff, logg = cfg.templates.teff_prior, cfg.templates.logg_prior or 5.
+
+    def distance(c):
+        p = c.param_dict
+        return (abs(p.get('teff', 0.) - teff) if teff is not None and 'teff' in p else 0.,
+                abs(p.get('logg', 5.) - logg) if 'logg' in p else 0.)
+
+    return min(cands, key=distance)
 
 
 def neighbour_templates(cfg: Any, resolution: float, wave_range: tuple[float, float],
@@ -53,7 +66,7 @@ def neighbour_templates(cfg: Any, resolution: float, wave_range: tuple[float, fl
     The Teff neighbours (`_common.teff_neighbours`) of `prior_template` at `resolution`: the alternatives whose
     spread is a node's template systematic. Empty for a given template.
     """
-    nominal = C.prior_candidate(cfg, opts or DEFAULTS)
+    nominal = prior_candidate(cfg, opts)
     if nominal.grid is None:
         return []
     out = []

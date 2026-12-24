@@ -450,19 +450,6 @@ def candidates(cfg: Any, opts: Mapping[str, Any]) -> list[Candidate]:
     return out
 
 
-def prior_candidate(cfg: Any, opts: Mapping[str, Any]) -> Candidate:
-    """The candidate nearest the configured priors (teff_prior, logg_prior; 5.0 dex if unset)"""
-    cands = candidates(cfg, opts)
-    teff, logg = cfg.templates.teff_prior, cfg.templates.logg_prior or 5.
-
-    def distance(c):
-        p = c.param_dict
-        return (abs(p.get('teff', 0.) - teff) if teff is not None and 'teff' in p else 0.,
-                abs(p.get('logg', 5.) - logg) if 'logg' in p else 0.)
-
-    return min(cands, key=distance)
-
-
 def _known_teff(t: Any, grid: T.TemplateGrid) -> list[Candidate]:
     """The grid point nearest a measured Teff and log g (templates.teff_prior_err and logg_prior set), or without a
     log g every candidate at the nearest Teff"""

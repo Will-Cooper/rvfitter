@@ -88,7 +88,8 @@ def test_method_on_j1745(j1745, resolution, name, mode):
     from rvfitter.methods import REGISTRY
     cfg = _cfg(mode)
     cfg.input.resolution = round(resolution['resolution'])
-    res = REGISTRY[name](j1745, _select(j1745, mode, [name])[name], star.fix([j1745], cfg).cfg, rng=np.random.default_rng(42))
+    res = REGISTRY[name](j1745, _select(j1745, mode, [name])[name], star.fix([j1745], cfg).cfg,
+                         rng=np.random.default_rng(42))
     assert res.n_regions >= 3
     assert np.isfinite(res.rv) and np.isfinite(res.rv_err)
     assert _z(res.rv, res.rv_err) < 4., (res.rv, res.rv_err)  # regression guard; see the module docstring

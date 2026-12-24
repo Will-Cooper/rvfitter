@@ -53,7 +53,7 @@ def test_telluric_ref_template_spread_one_teff_step_of_the_star_model(tmp_path, 
     spec, cfg = _toy(tmp_path)
 
     def fake(spectrum, regs, c, *, executor=None, rng=None):
-        teff = C.prior_candidate(c, C.options(c, 'telluric_ref', telluric_ref.DEFAULTS)).param_dict['teff']
+        teff = telluric_ref.prior_candidate(c, C.options(c, 'telluric_ref', telluric_ref.DEFAULTS)).param_dict['teff']
         return MethodResult('telluric_ref', 10. + 2. * (teff - 1900.) / 100., 1., 1, [])
 
     monkeypatch.setattr(telluric_ref, 'measure', fake)
