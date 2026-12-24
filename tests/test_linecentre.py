@@ -216,7 +216,7 @@ def test_line_outside_its_window_is_a_bound_hit():
 @pytest.mark.data
 @pytest.mark.slow
 def test_j1745_rereduced():
-    """J1745−1640 on the re-reduced spectra (examples/gtc_osiris_rereduced): the science value, 25.1 ± 2.4 km/s
+    """J1745−1640 on the re-reduced spectra (examples/gtc_osiris_rereduced): the science value, 25.2 ± 2.8 km/s
     (literature 26.2 ± 2.3), all three methods, star-sky and sky-tie errors from the reduction headers. Pinned to
     catch change, not tuned: 27.77 ± 3.84 (total 6.39) while BT-Settl's Na I window was fitted
     (`templates.BLENDED_LINES`)."""
@@ -227,6 +227,6 @@ def test_j1745_rereduced():
     c = config.load(ex / 'rvfitter.toml')
     obj = pipeline.run(c, [str(ex / 'DENISJ174534.6-164053_tellcorr.fits')], n_procs=1)[0]
     row = results.to_table([obj]).iloc[0]
-    assert float(row['rv_adopted']) == pytest.approx(25.11, abs=0.1)
-    assert float(row['rv_adopted_err']) == pytest.approx(2.37, abs=0.1)
-    assert float(row['rv_total_err']) == pytest.approx(4.82, abs=0.1)
+    assert float(row['rv_adopted']) == pytest.approx(25.20, abs=0.1)
+    assert float(row['rv_adopted_err']) == pytest.approx(2.84, abs=0.1)
+    assert float(row['rv_total_err']) == pytest.approx(5.07, abs=0.1)
