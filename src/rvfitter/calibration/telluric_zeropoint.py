@@ -43,6 +43,7 @@ _R_GUESS = 3000.  # resolving power used to size the segments before R is known 
 _PAD_RESEL = 15.  # continuum padding on each side of a segment [resolution elements]
 _MASK_RESEL = 5.  # half-width of the stellar-line masks without a template [resolution elements]
 _MIN_PIXELS = 20  # minimum usable pixels in a segment
+_N_STARTS = 3  # stellar velocities a node's fit is started from
 
 
 @dataclass
@@ -229,14 +230,25 @@ class _Fitter:
         return float(r.fun), r.x
 
     def best(self, step: float) -> dict:
-        """Scans (star, then telluric, then star again), then a joint Nelder–Mead refinement"""
-        max_lag, star_range = self.max_lag, self.star_range
+        """
+        The lowest χ² of the fits started from the `_N_STARTS` best stellar velocities of a scan at zero telluric lag
+
+        One start is not enough: in a water band of a cool star, the star's own water lines and the telluric ones can
+        trade places, and the best velocity at zero lag may then lead to the worse of two minima.
+        """
         p0 = np.log([self.a0[n] for n in self.names]) if self.names else np.zeros(0)
-        vs0 = 0.
-        if self.star:
-            stars = np.arange(star_range[0], star_range[1] + 1e-9, step)
-            vs0 = float(stars[int(np.argmin([self.chi2(0., v, p0) for v in stars]))])
-        lags = np.arange(-max_lag, max_lag + 1e-9, step)
+        if not self.star:
+            return self._fit_from(np.nan, step, p0)
+        stars = np.arange(self.star_range[0], self.star_range[1] + 1e-9, step)
+        c2 = np.array([self.chi2(0., v, p0) for v in stars])
+        padded = np.pad(c2, 1, constant_values=np.inf)
+        minima = np.flatnonzero((c2 <= padded[:-2]) & (c2 <= padded[2:]))
+        starts = stars[minima[np.argsort(c2[minima], kind='stable')][:_N_STARTS]]
+        return min((self._fit_from(float(v), step, p0) for v in starts), key=lambda fit: fit['chi2'])
+
+    def _fit_from(self, vs0: float, step: float, p0: np.ndarray) -> dict:
+        """Scans of the telluric lag at the star's `vs0`, then of the star near it, then a joint Nelder–Mead fit"""
+        lags = np.arange(-self.max_lag, self.max_lag + 1e-9, step)
         vt0 = float(lags[int(np.argmin([self.chi2(v, vs0, p0) for v in lags]))])
         if self.star:
             stars = np.arange(vs0 - 5 * step, vs0 + 5 * step + 1e-9, step / 2.)
