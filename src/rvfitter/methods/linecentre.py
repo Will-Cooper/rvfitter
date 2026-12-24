@@ -187,7 +187,7 @@ def _shape_corrected(spectrum: Spectrum, cfg: Any, groups: list[list[_Line]], na
         raise ValueError('linecentre shape_correction needs the resolving power (input.resolution)')
     wr = (float(spectrum.wave[0]), float(spectrum.wave[-1]))
     nominal = prior_template(cfg, res, wr)
-    alts = neighbour_templates(cfg, res, wr, nominal)
+    alts = neighbour_templates(cfg, res, wr)
     tpls = [nominal, *alts]
     offs = np.array([_shape_offsets(spectrum, t, groups, names, masks, profile) for t in tpls])
     log.info('%s: shape_correction on: per-line offsets from template %s (spread over %s) are subtracted; the '

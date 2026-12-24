@@ -248,12 +248,12 @@ Set it only for a local grid without metadata, for the same 82 km/s reason as [`
 <a id="templates-teff_range"></a>
 ### `templates.teff_range`
 
-The Teff range searched, [min, max] in K; default unset, which means the [Teff prior](#templates-teff_prior) ± 300 K, or the whole grid without a prior.
-Unset, the window around the prior is a first guess: while the best template is at its edge and the grid goes on, the next 300 K on that side are tried too, so the best fit ends inside the range searched unless the grid itself ends there (flag `template_param_edge`).
-A range you set is a limit and is never widened.
-Set it when the spectral type is well known, to save time and avoid a poor template being chosen by noise.
-Give one value (e.g. `teff_range = 3000`) to fit only that Teff; it is saved as [3000, 3000].
-The ±300 K window is a compromise: it spans several grid steps (100 K) to allow for the scatter of the Teff–spectral-type relation, without letting the search reach templates whose molecular bands differ grossly from the target's.
+The Teff range fitted, [min, max] in K; default unset, which means the [Teff prior](#templates-teff_prior) ± 300 K, or the whole grid without a prior.
+Teff, log g and [M/H] are fitted once per star, to all of the spectrum between the telluric bands; that template is then held, and every method fits only the velocity (and at high R the rotation) with it.
+Choosing the template again in the few narrow windows that give the velocity let one or two lines decide the Teff: 17 of 18 GTC stars of 2000–2900 K were fitted on the Na I 8190 doublet alone and ran to 3000–3200 K.
+The window is a physical limit and is never widened: one subtype is about 100 K and a spectral type is good to about ± 1, so a fit further from the prior would describe the faults of the models, not the star.
+A best fit at its limit is flagged `template_param_edge`, with a message to check the spectral type; late M dwarfs often end there with NewEra, whose own best match is about 350 K hotter than their spectral type (see [the methods page](methods.md)).
+Give one value (e.g. `teff_range = 3000`) to use only that Teff; it is saved as [3000, 3000].
 
 <a id="templates-logg_range"></a>
 ### `templates.logg_range`
@@ -295,16 +295,25 @@ It chooses the features (each catalogue feature has a Teff range in which it is 
 If the prior drops every feature a method needs (e.g. `linecentre` at 3300 K, above every optical alkali line's range), that method fails with an error naming the prior and the dropped features with their Teff ranges.
 We recommend always setting it, most easily from the spectral type: the **Spectral type** box of the Setup tab or `--spt L1` on the command line sets this and the recommended [`templates.grid`](#templates-grid) together (a grid you chose yourself is kept).
 `rvfitter.spectral_type.teff('L1')` gives the Teff of a dwarf spectral type (O3 to Y4) from E. Mamajek's mean dwarf sequence (version 2022.04.16; Pecaut & Mamajek 2013, ApJS 208, 9).
-It is a first guess only: the template search widens its window when the best template is at the edge (see [`templates.teff_range`](#templates-teff_range)).
+It is a first guess, and the Teff is fitted near it (see [`templates.teff_range`](#templates-teff_range)), unless you give its error ([`templates.teff_prior_err`](#templates-teff_prior_err)).
 Without it, every feature in the catalogue is considered and the whole grid is searched, which is slower and can admit features that are absent or blended at the target's Teff.
 A prior (Teff, or a set log g, [M/H] or [α/M] prior) more than one grid step beyond a configured grid that is available stops the run before anything is read, with an error naming the grid, its range and the request; within one step, the nearest grid point is used and the measurement flagged `template_grid_edge`.
 This is because a fit at the edge template is biased, not merely less precise: with a cache holding only BT-Settl-CIFIST 2600–4500 K, every L dwarf (1700–2100 K) was fitted with the 2600 K template, which shifted the whole sample by about +14 km/s.
+
+<a id="templates-teff_prior_err"></a>
+### `templates.teff_prior_err`
+
+The error of the Teff prior, in K; default unset, which means the prior is a guess and the Teff is fitted.
+Set it when the Teff is a measured one, e.g. 1880 ± 110 K from a paper: nothing is then fitted, the grid point nearest the Teff and [`templates.logg_prior`](#templates-logg_prior) is the template of every method, and the error enters the RV error.
+Without a log g prior, only log g is fitted, at the nearest Teff.
+In `sys_template` this error, in quadrature with the rounding to the grid, replaces one Teff grid step (100 K), so a star known to ± 300 K has a larger term than one known to ± 60 K.
+It needs `templates.teff_prior` and excludes [`templates.teff_range`](#templates-teff_range).
 
 <a id="templates-logg_prior"></a>
 ### `templates.logg_prior`
 
 The expected log g, in dex; default unset, which means 5.0 dex.
-It is used when no grid point lies in the ranges and for the template of the telluric fit.
+It is used when no grid point lies in the ranges, for the template of the telluric fit, and as the star's log g when the Teff is a measured one ([`templates.teff_prior_err`](#templates-teff_prior_err)).
 The default suits field brown dwarfs and M dwarfs; lower it for young objects.
 
 <a id="templates-met_prior"></a>
@@ -338,7 +347,7 @@ When a spectrum is opened, the defaults follow its resolving power:
 We recommend keeping at least one model-free method (`linecentre`) or one that does not rely on the wavelength solution (`telluric_ref`) next to the template methods.
 This is because the template fit and the CCF share the same models, so their agreement alone does not test the models.
 `telluric_ref` needs resolved telluric lines, the telluric model (`rvfitter templates telluric --build`) and spectra that are not telluric-corrected, so it is not recommended below R 20 000.
-`forward_mcmc` is slow (MCMC, on all but one CPU core) and at low R its vsini and Teff are not physical (on J1745−1640 at R 2600 it gave vsini 39–88 km/s per window); it is worth running at high R, especially for several epochs fitted together.
+`forward_mcmc` is slow (MCMC, on all but one CPU core) and at low R its vsini is not physical (on J1745−1640 at R 2600 it gave vsini 39–88 km/s per window); it is worth running at high R, especially for several epochs fitted together.
 `lsd` needs the many resolved lines of a high-R spectrum to build its mean line profile; at low R its error is large (χ²/ν ≈ 94 on J1745−1640).
 
 <a id="methods-options"></a>
@@ -348,7 +357,7 @@ Keyword options per method, as a table keyed by method name; default empty (each
 Unknown keys stop the run with the list of valid ones.
 The options most worth knowing are:
 - `template_fit`: `fit_vsini` (default false at low R, true above R 4500, as set by the regime defaults), `vsini_max` (150 km/s), `poly_degree` (3), `bootstrap` (0, covariance errors);
-- `ccf`, `template_fit`, `forward_mcmc`: `rv_min`, `rv_max` (the search range, −500 to +500 km/s), `teff_window` (300 K), `resolution` (an R for this method only);
+- `ccf`, `template_fit`, `forward_mcmc`: `rv_min`, `rv_max` (the search range, −500 to +500 km/s), `resolution` (an R for this method only);
 - `ccf`, `template_fit`: `segment_res` (150), the longest window in resolution elements; longer ones are cut into segments, each a separate measurement (0: never cut);
 - `ccf`, `telluric_ref`: `vsini`, the rotation the template is broadened by; unset, it is the one `template_fit` measures when that runs and resolves it, else 0;
 - `linecentre`: `profile` (`voigt`, `gaussian` or `lorentzian`; default `voigt`), `joint` (one RV for every line; default false), `shape_correction` (default false);

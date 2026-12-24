@@ -310,10 +310,7 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
         raise ValueError(f'no template-fit window has {opts["poly_degree"] + 10} usable pixels')
     rv_grid = _rv_grid(spectrum, opts)
     wave_range = (min(d.wave[0] for d in datas), max(d.wave[-1] for d in datas))
-    score = partial(_score_candidate, datas=datas, resolution=resolution, wave_range=wave_range, opts=opts,
-                    rv_grid=rv_grid, joint=joint)
-    tpl, flag_grid, tdiag = C.choose_template(METHOD, cands, score, cfg, opts, resolution,
-                                              wave_range, sum(len(d.wave) for d in datas), executor)
+    tpl, flag_grid, tdiag = C.fixed_template(METHOD, cands, opts, resolution, wave_range)
     n_chunks = opts['n_chunks']
     seeds = C.child_seeds(rng, len(datas) * n_chunks)
     measurements = []

@@ -10,7 +10,6 @@ The object is flagged when ΔBIC > `DBIC_THRESHOLD` = 10 ("very strong" evidence
 """
 import logging
 from collections.abc import Sequence
-from functools import partial
 from typing import Any
 
 import numpy as np
@@ -101,10 +100,7 @@ def test(spectrum: Spectrum, regions: Sequence[Region], cfg: Any) -> dict:
         raise ValueError(f'binary test: no template-fit window has {opts["poly_degree"] + 10} usable pixels')
     rv_grid = TF._rv_grid(spectrum, opts)
     wave_range = (min(d.wave[0] for d in datas), max(d.wave[-1] for d in datas))
-    score = partial(TF._score_candidate, datas=datas, resolution=resolution, wave_range=wave_range, opts=opts,
-                    rv_grid=rv_grid, joint=joint)
-    tpl, _, _ = C.choose_template('binary', cands, score, cfg, opts, resolution, wave_range,
-                                  sum(len(d.wave) for d in datas), None)
+    tpl, _, _ = C.fixed_template('binary', cands, opts, resolution, wave_range)
     wins = [_Window(d, tpl, opts['poly_degree']) for d in datas]
     n_pix = sum(len(d.wave) for d in datas)
 

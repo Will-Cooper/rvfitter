@@ -20,8 +20,7 @@ from ..constants import C_KMS
 from ..types import Measurement, MethodResult, Region, Spectrum
 from . import _common as C
 
-__all__ = ['measure', 'DEFAULTS', 'prior_candidate', 'prior_template', 'neighbour_candidates',
-           'neighbour_templates']
+__all__ = ['measure', 'DEFAULTS', 'prior_candidate', 'prior_template', 'neighbour_templates']
 
 log = logging.getLogger(__name__)
 
@@ -29,7 +28,7 @@ METHOD = 'telluric_ref'
 DEFAULTS: dict[str, Any] = dict(
     resolution=None,  # override the data's R
     vsini=0.,  # rotational broadening of the star model [km/s]
-    template=None, templates=None, teff_window=300.,  # as for the other template methods
+    template=None,  # as for the other template methods
     seg_width=250.,  # maximum telluric segment width [Å]
     degree=2,  # Legendre continuum degree per segment
     min_depth=0.05,  # minimum model telluric depth of a fitted species / usable segment
@@ -61,33 +60,23 @@ def prior_candidate(cfg: Any, opts: dict | None = None) -> C.Candidate:
     return min(cands, key=distance)
 
 
-def neighbour_templates(cfg: Any, resolution: float, wave_range: tuple[float, float], nominal: C.Template,
+def neighbour_templates(cfg: Any, resolution: float, wave_range: tuple[float, float],
                         opts: dict | None = None) -> list:
     """
-    The grid points one step below and above the nominal template's Teff (other parameters equal), at
-    `resolution`: the alternatives whose spread is a node's template systematic. Empty for a given template.
+    The Teff neighbours (`_common.teff_neighbours`) of `prior_template` at `resolution`: the alternatives whose
+    spread is a node's template systematic. Empty for a given template.
     """
+    nominal = prior_candidate(cfg, opts)
+    if nominal.grid is None:
+        return []
     out = []
-    for c in neighbour_candidates(cfg, nominal.label, opts):
+    for c, _ in C.teff_neighbours(nominal, C.teff_sigma(cfg.templates, nominal.param_dict['teff'])):
         try:
             out.append(C.build_template(c, resolution, wave_range))
         except (ValueError, OSError) as exc:  # a missing neighbour narrows the spread estimate
             log.warning('neighbour template %s unavailable (%s): the template spread uses fewer templates',
                         c.label, exc)
     return out
-
-
-def neighbour_candidates(cfg: Any, label: str, opts: dict | None = None) -> list[C.Candidate]:
-    """The candidates one Teff step below and above the candidate `label` (other parameters equal)"""
-    cands = C.candidates(cfg, opts or DEFAULTS)
-    nom = next((c for c in cands if c.label == label), None)
-    if nom is None or not nom.param_dict or 'teff' not in nom.param_dict:
-        return []
-    p0 = nom.param_dict
-    same = [c for c in cands if c.param_dict and all(c.param_dict.get(k) == v for k, v in p0.items() if k != 'teff')]
-    lower = [c for c in same if c.param_dict['teff'] < p0['teff']]
-    upper = [c for c in same if c.param_dict['teff'] > p0['teff']]
-    return [pick(g, key=lambda c: c.param_dict['teff']) for g, pick in ((lower, max), (upper, min)) if g]
 
 
 def _frame_kms(meta: Any) -> float:

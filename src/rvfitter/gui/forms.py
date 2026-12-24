@@ -85,7 +85,7 @@ TIPS = {
                            'used as it is. Leave empty to use the cache. For the original files as distributed '
                            '(e.g. spectra.zip), use "Use files I already have…" at Measure RVs instead.',
     'templates.medium': 'Medium of the template wavelengths; leave at (none) to take it from the grid\'s metadata.',
-    'templates.teff_range': 'Teff range searched [K], e.g. 1500, 2500, or one grid value, e.g. 2000 (fewer templates '
+    'templates.teff_range': 'Teff range fitted [K], e.g. 1500, 2500, or one grid value, e.g. 2000 (fewer templates '
                             'to download and fit). Empty = the Teff prior ± 300 K, or the whole grid without a prior.',
     'templates.logg_range': 'log g range searched [dex, cgs], e.g. 4.5, 5.5, or one grid value, e.g. 5.0. Empty = '
                             'the whole grid.',
@@ -97,8 +97,12 @@ TIPS = {
                         'axis without a range is held at its default.',
     'templates.teff_prior': 'Expected Teff [K] (e.g. from the spectral type), used to choose the features and the '
                             'templates, e.g. 1800 or 2400.',
-    'templates.logg_prior': 'Expected log g [dex], used when no grid point lies in the ranges and for the telluric '
-                            'fit\'s template. Empty = 5.0.',
+    'templates.teff_prior_err': 'Error of the Teff [K], only if it is a measured one, e.g. 110. The template nearest '
+                                'the Teff (and log g) above is then used as it is, and this error goes into the RV '
+                                'error. Empty = the Teff is a guess, and is fitted.',
+    'templates.logg_prior': 'Expected log g [dex]: a measured one, given with the error of the Teff, is used as it is; '
+                            'otherwise used when no grid point lies in the ranges and for the telluric fit\'s '
+                            'template. Empty = 5.0.',
     'templates.met_prior': 'Expected metallicity [dex]; held there when no metallicity range is set. Empty = the '
                            'grid default.',
     'templates.alpha_prior': 'Expected alpha enhancement [dex]; held there when no alpha range is set. Empty = the '

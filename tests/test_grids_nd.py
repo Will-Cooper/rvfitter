@@ -7,10 +7,11 @@ import pytest
 
 from conftest import reachable
 from injection import cfg_of
-from rvfitter import config, pipeline, refit, results
+from rvfitter import config, pipeline, refit, results, star
 from rvfitter import templates as T
 from rvfitter.medium import vac_to_air
 from rvfitter.methods import _common as C
+from rvfitter.methods import guidance
 from rvfitter.types import Measurement, MethodResult, ObjectResult, Spectrum
 
 TEFFS, LOGGS, METS, ALPHAS = (1800., 1900., 2000.), (4.5, 5.0, 5.5), (-1.0, -0.5, 0.0), (0.0, 0.2)
@@ -105,7 +106,7 @@ def test_edge_guidance_widen(tmp_path, caplog):
     cands = _cands(grid, teff_range=(1800., 1900.), met_range=(-0.5, 0.))
     best = next(c for c in cands if c.param_dict == dict(teff=1900., logg=5.0, met=-0.5, alpha=0.))
     scores = [10. if c is best else 50. for c in cands]
-    s = C.template_summary('template_fit', cands, scores, best, 1000, config.TemplatesConfig(grid='toy4'))
+    s = guidance.template_summary('template_fit', cands, scores, best, 1000, config.TemplatesConfig(grid='toy4'))
     assert s['template_at_edge'] and s['template_met'] == -0.5 and s['template_teff'] == 1900.
     assert not np.isnan(s['template_alpha'])  # alpha is encoded in the generic names
     (edge,) = s['edges']  # [M/H] -0.5 ends the [M/H] searched too: only Teff counts
@@ -121,7 +122,7 @@ def test_edge_guidance_download(tmp_path):
     cands = _cands(grid, teff_range=(1800., 2000.))
     best = next(c for c in cands if c.param_dict == dict(teff=1800., logg=5.0, met=0., alpha=0.))
     scores = [10. if c is best else 50. for c in cands]
-    s = C.template_summary('ccf', cands, scores, best, 1000, config.TemplatesConfig(grid='toy4'))
+    s = guidance.template_summary('ccf', cands, scores, best, 1000, config.TemplatesConfig(grid='toy4'))
     (edge,) = s['edges']
     assert edge['axis'] == 'teff' and edge['direction'] == 'low' and edge['action'] == 'download'
     grid_name = edge['download']['grid']
@@ -142,7 +143,7 @@ def test_edge_guidance_offers_more_of_a_partly_downloaded_grid(tmp_path, monkeyp
         'teff': (1500., 2000.), 'logg': (4.5, 5.5), 'met': (-1., 0.), 'alpha': (0., 0.2)}))
     cands = _cands(grid, teff_range=(1800., 2000.))
     best = next(c for c in cands if c.param_dict == dict(teff=1800., logg=5.0, met=0., alpha=0.))
-    s = C.template_summary('ccf', cands, [10. if c is best else 50. for c in cands], best, 1000,
+    s = guidance.template_summary('ccf', cands, [10. if c is best else 50. for c in cands], best, 1000,
                            config.TemplatesConfig(grid='toy4'))
     (edge,) = s['edges']
     assert edge['action'] == 'download' and edge['download']['grid'] == 'toy4'
@@ -156,7 +157,7 @@ def test_logg_and_met_at_the_grid_end_are_no_edge(tmp_path):
     grid = T.TemplateGrid(_grid4(tmp_path / 'g'))
     cands = _cands(grid, teff_range=(1800., 2000.), met_range=(-1., 0.))
     best = next(c for c in cands if c.param_dict == dict(teff=1900., logg=5.5, met=-1., alpha=0.))
-    s = C.template_summary('ccf', cands, [10. if c is best else 50. for c in cands], best, 1000)
+    s = guidance.template_summary('ccf', cands, [10. if c is best else 50. for c in cands], best, 1000)
     assert s['edges'] == [] and not s['template_at_edge']
     assert (s['template_logg'], s['template_met']) == (5.5, -1.)
 
@@ -166,13 +167,11 @@ def test_no_edge_inside(tmp_path):
     cands = _cands(grid, teff_range=(1800., 2000.))
     best = next(c for c in cands if c.param_dict['teff'] == 1900. and c.param_dict['logg'] == 5.0)
     scores = [10. if c is best else 50. for c in cands]
-    s = C.template_summary('ccf', cands, scores, best, 100)
+    s = guidance.template_summary('ccf', cands, scores, best, 100)
     assert s['edges'] == [] and not s['template_at_edge']
 
 
-def test_template_fit_flags_edge_and_results_columns(tmp_path):
-    from rvfitter.methods import template_fit
-    from rvfitter.types import Region
+def test_star_fit_flags_edge_and_results_columns(tmp_path):
     grid_dir = _grid4(tmp_path / 'g')
     grid = T.TemplateGrid(grid_dir)
     tpl = C.build_template(C.Candidate('truth', grid=grid, params=(1800., 5.0, 0., 0.)), 3000., (7600., 9000.))
@@ -181,12 +180,11 @@ def test_template_fit_flags_edge_and_results_columns(tmp_path):
     sigma = flux / 200.
     spec = Spectrum(wave, flux + np.random.default_rng(0).normal(0., 1., len(wave)) * sigma, sigma, 3000., {}, 's')
     cfg = cfg_of({'templates': {'local_dir': str(grid_dir), 'grid': 'toy4', 'teff_range': (1800., 2000.)},
-                  'methods': {'options': {'template_fit': {'segment_res': 0}}}})
-    res = template_fit.measure(spec, [Region('all', 'band', 7700., 8900.)], cfg, rng=np.random.default_rng(1))
-    m = res.measurements[0]
+                  'methods': {'enabled': ['template_fit'], 'options': {'template_fit': {'segment_res': 0}}}})
+    obj = pipeline.measure_object([spec], cfg, None, np.random.default_rng(1), name='X', bary='skip')
+    m = obj.methods['template_fit'].measurements[0]
     assert m.diagnostics['template_teff'] == 1800. and m.flag & results.FLAGS['template_param_edge']
     assert m.diagnostics['template_summary']['edges'][0]['axis'] == 'teff'
-    obj = ObjectResult('X', ['s'], methods={'template_fit': res})
     row = results.to_table([obj]).iloc[0]
     assert row['template_method'] == 'template_fit' and row['template_grid'] == 'toy4'
     assert row['template_teff'] == 1800. and bool(row['template_at_edge'])
@@ -249,35 +247,59 @@ def test_searched_teff_is_kept_per_grid(tmp_path):
     toml.write_text(toml.read_text().replace('toy4', 'toy5'))
     cands = (_cands(T.TemplateGrid(one), teff_range=(1800., 1900.), met_range=(0., 0.))
              + _cands(T.TemplateGrid(two), teff_range=(1900., 2000.), met_range=(0., 0.)))
-    s = C.template_summary('ccf', cands, [10.] + [50.] * (len(cands) - 1), cands[0], 1000)
+    s = guidance.template_summary('ccf', cands, [10.] + [50.] * (len(cands) - 1), cands[0], 1000)
     assert s['teff_searched'] == {'toy4': (1800., 1900.), 'toy5': (1900., 2000.)}
 
 
-def test_teff_window_from_the_prior_widens_to_the_best_fit(tmp_path, monkeypatch):
-    """A window teff_prior ± teff_window is widened while the best template sits at its edge; a set range is not"""
-    from rvfitter.methods import template_fit
-    from rvfitter.types import Region
-    monkeypatch.setattr(sys.modules[__name__], 'TEFFS', (1800., 1900., 2000., 2100., 2200., 2300.))
-    grid_dir = _grid4(tmp_path / 'g')
-    grid = T.TemplateGrid(grid_dir)
+def _star_at(grid_dir, truth, snr=200., **templates):
+    """A spectrum of the toy grid's `truth` K model at 12 km/s and the star fixed from it"""
+    tpl = C.build_template(C.Candidate('truth', grid=T.TemplateGrid(grid_dir), params=(truth, 5.0, 0., 0.)), 3000.,
+                           (7600., 9000.))
     wave = np.exp(np.arange(np.log(7650.), np.log(8950.), 1. / 3000. / 2.5))
+    flux = tpl.at(wave, 12.)
+    sigma = flux / snr
+    spec = Spectrum(wave, flux + np.random.default_rng(0).normal(0., 1., len(wave)) * sigma, sigma, 3000., {}, 's')
+    cfg = cfg_of({'templates': {'local_dir': str(grid_dir), 'grid': 'toy4', **templates}})
+    return spec, cfg, star.fix([spec], cfg)
 
-    def fit(truth, window=100., **templates):
-        tpl = C.build_template(C.Candidate('truth', grid=grid, params=(truth, 5.0, 0., 0.)), 3000., (7600., 9000.))
-        flux = tpl.at(wave, 12.)
-        sigma = flux / 200.
-        spec = Spectrum(wave, flux + np.random.default_rng(0).normal(0., 1., len(wave)) * sigma, sigma, 3000., {}, 's')
-        cfg = cfg_of({'templates': {'local_dir': str(grid_dir), 'grid': 'toy4', **templates},
-                      'methods': {'options': {'template_fit': {'segment_res': 0, 'teff_window': window}}}})
-        res = template_fit.measure(spec, [Region('all', 'band', 7700., 8900.)], cfg, rng=np.random.default_rng(1))
-        return res.measurements[0].diagnostics['template_summary']
 
-    s = fit(2200., teff_prior=1900.)  # the window 1800-2000 K does not hold the star
-    assert s['template_teff'] == 2200. and s['teff_searched'] == {'toy4': (1800., 2300.)}
-    assert not [e for e in s['edges'] if e['axis'] == 'teff']
-    s = fit(2300., teff_prior=1900.)  # the grid ends at the best fit: still an edge, and flagged
-    assert s['template_teff'] == 2300. and [e['direction'] for e in s['edges'] if e['axis'] == 'teff'] == ['high']
-    s = fit(2100., window=50., teff_prior=1900.)  # one Teff in the window: both sides, to the grid's next Teff
-    assert s['template_teff'] == 2100. and s['teff_searched'] == {'toy4': (1800., 2200.)}
-    s = fit(2200., teff_prior=1900., teff_range=(1800., 2000.))  # a range the user set is a limit
-    assert s['template_teff'] == 2000. and s['teff_searched'] == {'toy4': (1800., 2000.)}
+@pytest.fixture
+def seven_teffs(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], 'TEFFS', tuple(np.arange(1800., 2401., 100.)))
+    return _grid4(tmp_path / 'g')
+
+
+def test_the_star_is_fitted_once_near_its_prior(seven_teffs):
+    """Teff is fitted within TEFF_WINDOW of the prior and no further; at that limit the user is told what to check"""
+    _, _, found = _star_at(seven_teffs, 2200., teff_prior=2000.)
+    assert found.candidate.param_dict['teff'] == 2200. and not found.flag
+    assert found.cfg.templates.teff_range == (2200., 2200.) and found.cfg.templates.teff_prior == 2000.
+    _, _, limit = _star_at(seven_teffs, 2400., teff_prior=1900.)
+    assert limit.candidate.param_dict['teff'] == 2200. and limit.flag == results.FLAGS['template_param_edge']
+    (edge,) = limit.diagnostics['template_summary']['edges']
+    assert edge['action'] == 'none' and 'Check the spectral type' in edge['message']
+
+
+def test_a_measured_teff_is_used_as_given(seven_teffs, monkeypatch):
+    """With templates.teff_prior_err nothing is fitted but a log g that is not given"""
+    monkeypatch.setattr(star, '_score', lambda *a, **k: pytest.fail('fitted'))
+    _, cfg, given = _star_at(seven_teffs, 2300., teff_prior=1930., logg_prior=5.0, teff_prior_err=110.)
+    assert given.candidate.param_dict['teff'] == 1900. and not given.flag
+    cfg.templates.logg_prior = None
+    assert {c.param_dict['teff'] for c in C.candidates(cfg, {})} == {1900.}
+    near = C.teff_neighbours(given.candidate, C.teff_sigma(cfg.templates, 1900.))
+    assert [c.param_dict['teff'] for c, _ in near] == [1800., 2000.]
+    assert [k for _, k in near] == pytest.approx([np.hypot(110., 30.) / 100.] * 2)
+
+
+def test_every_method_uses_the_stars_template(seven_teffs):
+    """The pipeline fixes the template once: template_fit and ccf report the same one, with its fit; a method given
+    several templates refuses to choose"""
+    spec, cfg, _ = _star_at(seven_teffs, 2100., teff_prior=2000.)
+    cfg.methods.enabled = ['template_fit', 'ccf']
+    cfg.methods.options = {'ccf': {'n_mc': 10}}
+    obj = pipeline.measure_object([spec], cfg, None, np.random.default_rng(1), name='X', bary='skip')
+    used = {m.diagnostics['template_teff'] for r in obj.methods.values() for m in r.measurements}
+    assert used == {2100.} and np.isfinite(obj.systematics['template_spread'])
+    with pytest.raises(ValueError, match='template_fit: .* templates, but a velocity is measured with one'):
+        C.the_template('template_fit', C.candidates(cfg, {}))

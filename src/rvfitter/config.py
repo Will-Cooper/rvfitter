@@ -147,6 +147,8 @@ class TemplatesConfig:
     # extra grid axes, e.g. {co = [0.5, 1]} or {co = 1}
     ranges: dict[str, tuple[float, float]] = field(default_factory=dict, metadata=SINGLE)
     teff_prior: float | None = None  # expected Teff [K] (e.g. from the spectral type), used to select features
+    teff_prior_err: float | None = None  # its error [K], for a measured Teff: nothing is fitted, the nearest grid
+    # point (with logg_prior) is the template, and this error replaces one grid step in sys_template
     logg_prior: float | None = None
     met_prior: float | None = None  # met, alpha and extra axes without a range are held at their prior/default
     alpha_prior: float | None = None
@@ -469,6 +471,13 @@ def _validate(cfg: Config) -> list[str]:
     if t.medium is not None:
         _choice(p, 'templates.medium', t.medium, MEDIA)
     _range(p, 'templates.teff_range', t.teff_range, positive=True, single=True)
+    if t.teff_prior_err is not None:
+        if t.teff_prior is None or not t.teff_prior_err > 0:
+            p.append(f'templates.teff_prior_err = {t.teff_prior_err:g} is the error [K] of templates.teff_prior: it '
+                     'must be positive, with that prior set')
+        if t.teff_range is not None:
+            p.append('templates.teff_prior_err (a measured Teff) and templates.teff_range (a Teff to be fitted) '
+                     'exclude each other: unset one')
     _range(p, 'templates.logg_range', t.logg_range, single=True)
     _range(p, 'templates.met_range', t.met_range, single=True)
     _range(p, 'templates.alpha_range', t.alpha_range, single=True)
@@ -846,7 +855,7 @@ def for_spectral_type(spt: str, *, regime: str | None, band: str | None) -> tupl
 
 
 def _template_advice(cfg: Config, regime: str, band: str, teff: float | None, source: str) -> dict[str, SettingAdvice]:
-    from .methods._common import TEMPLATE_DEFAULTS
+    from .methods._common import TEFF_WINDOW
     from .templates import KNOWN_GRIDS
     t = cfg.templates
     if teff is None:
@@ -861,10 +870,10 @@ def _template_advice(cfg: Config, regime: str, band: str, teff: float | None, so
     best = ranked[0][0]
     lo, hi = KNOWN_GRIDS[best].coverage['teff']
     glo, ghi = KNOWN_GRIDS[best].coverage['logg']
-    half = TEMPLATE_DEFAULTS['teff_window']
-    # with a prior the unset range is already prior ± half, and it alone is widened while the best fit is at its edge
-    teff_range = SettingAdvice(None, f'Leave unset: {teff:.0f} K ± {half:.0f} K is searched, and further while the '
-                                     'best template is at the edge.') if t.teff_prior is not None else \
+    half = TEFF_WINDOW
+    teff_range = SettingAdvice(None, 'Leave unset: the Teff prior is a measured one.') if t.teff_prior_err else \
+        SettingAdvice(None, f'Leave unset: Teff is fitted within {teff:.0f} K ± {half:.0f} K.') \
+        if t.teff_prior is not None else \
         SettingAdvice((max(lo, teff - half), min(hi, teff + half)), f'{source} {teff:.0f} K ± {half:.0f} K.')
     return {
         'templates.grid': SettingAdvice(best, ranked[0][1] + f'; also {", ".join(g for g, _ in ranked[1:3])}'

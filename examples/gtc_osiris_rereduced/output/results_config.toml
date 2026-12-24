@@ -24,7 +24,9 @@ frame = "heliocentric"
 
 [templates]
 grid = "bt-settl-cifist"
-teff_prior = 1700.0
+teff_prior = 2088.0
+teff_prior_err = 105.0
+logg_prior = 5.0
 
 [templates.ranges]
 

@@ -238,7 +238,7 @@ def _telluric_zeropoint(src: Spectrum, cfg: Any, name: str):
             wr = (float(src.wave[0]), float(src.wave[-1]))
             try:
                 template = prior_template(cfg, resolution, wr)
-                alts = neighbour_templates(cfg, resolution, wr, template)
+                alts = neighbour_templates(cfg, resolution, wr)
             except GridCoverageError:  # the prior is beyond the grid: never silently a smooth star
                 raise
             except ValueError as exc:  # no template covers the spectrum: a smooth stellar continuum

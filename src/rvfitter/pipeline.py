@@ -26,6 +26,7 @@ from .methods import REGISTRY, binary, forward, template_fit
 from .methods._common import check_grid_coverage, resolution_of
 from .refit import apply_patch, config_for_object, object_seed, plain
 from .results import EXCLUDE_FLAGS, FLAGS, METHOD_AGREEMENT_RESEL, few_regions_note, total_err
+from .star import Star, fix
 from .types import Measurement, MethodResult, NoVelocityError, ObjectResult, Spectrum
 
 __all__ = ['run', 'measure_object', 'refit_object', 'enabled_methods', 'region_selector', 'NoMethodsError']
@@ -58,12 +59,12 @@ def enabled_methods(cfg: Any, override: Sequence[str] | None = None) -> list[str
 def template_methods(cfg: Any, names: Sequence[str] | None = None) -> list[str]:
     """
     Of ``names`` (default the enabled methods), those that read the template grid: all but linecentre (unless its
-    shape_correction is on), and none given its own template by the method option ``template``/``templates``
+    shape_correction is on), and none given its own template by the method option ``template``
     """
     out = []
     for m in names if names is not None else cfg.methods.enabled:
         opts = cfg.methods.options.get(m, {})
-        if opts.get('template') is not None or opts.get('templates'):
+        if opts.get('template') is not None:
             continue
         if m != 'linecentre' or opts.get('shape_correction'):
             out.append(m)
@@ -135,27 +136,63 @@ def region_selector(cfg: Any, names: list[str], overrides: bool = True) -> Calla
     return lambda spec: regions.select(spec, teff=cfg.templates.teff_prior, methods=names, overrides=ov, options=opts)
 
 
-def _run_methods(spec: Spectrum, sel: dict, names: list[str], cfg: Any, executor: Executor | None,
-                 rngs: dict[str, np.random.Generator], name: str, cancel: threading.Event | None,
-                 failures: Failures, on_step: StepCallback | None = None) -> dict[str, MethodResult]:
+def _fix_star(spectra: Sequence[Spectrum], cfg: Any, names: list[str], name: str, executor: Executor | None,
+              cancel: threading.Event | None) -> Star | Exception | None:
+    """The star's one template (`star.fix`) if anything enabled reads the grid; the error if it cannot be had, which
+    each method that needs it then reports"""
+    binary_reads_grid = cfg.methods.binary and (cfg.methods.options.get('template_fit') or {}).get('template') is None
+    if not (needs_templates(cfg, names) or binary_reads_grid):
+        return None
+    if cancel is not None and cancel.is_set():
+        raise _Cancelled
+    try:
+        return fix(spectra, cfg, executor=executor)
+    except Exception as exc:  # noqa: BLE001 - raised again in, and recorded by, each method that needs it (_star_for)
+        return exc
+
+
+def _star_for(fixed: Star | Exception | None, method: str, cfg: Any) -> Star | None:
+    """The star whose template `method` measures with, None if it reads no grid; raises if the star was not fitted"""
+    if not template_methods(cfg, [method]):
+        return None
+    if isinstance(fixed, Exception):
+        raise fixed
+    return fixed
+
+
+def _record_star(res: MethodResult, fixed: Star | None) -> MethodResult:
+    """The fit of the star's template on each of the method's measurements"""
+    if fixed is not None:
+        for meas in res.measurements:
+            meas.flag |= fixed.flag
+            meas.diagnostics.update(fixed.diagnostics)
+    return res
+
+
+def _run_methods(spec: Spectrum, sel: dict, names: list[str], cfg: Any, fixed: Star | Exception | None,
+                 executor: Executor | None, rngs: dict[str, np.random.Generator], name: str,
+                 cancel: threading.Event | None, failures: Failures,
+                 on_step: StepCallback | None = None) -> dict[str, MethodResult]:
     """
-    Each method's result. template_fit runs first: the rotation it resolves broadens the templates of ccf and
-    telluric_ref, unless their own `vsini` option is set. With an unrotated template the ccf locked on to a wrong
-    velocity for a fast rotator (2MASS J1807+5015, 73.6 km/s, IGRINS: 10 km/s off)
+    Each method's result, those that read the grid with the star's template (``fixed``). template_fit runs first: the
+    rotation it resolves broadens the templates of ccf and telluric_ref, unless their own `vsini` option is set. With
+    an unrotated template the ccf locked on to a wrong velocity for a fast rotator (2MASS J1807+5015, 73.6 km/s,
+    IGRINS: 10 km/s off)
     """
     def run(m: str) -> MethodResult:
-        cfg_m = cfg
-        if m in ('ccf', 'telluric_ref') and 'template_fit' in out and 'vsini' not in cfg.methods.options.get(m, {}):
-            if vsini := template_fit.rotation(out['template_fit']):
-                log.info('%s: %s uses the vsini of the template fit, %.0f km/s', name, m, vsini)
-                cfg_m = copy.deepcopy(cfg)
-                cfg_m.methods.options.setdefault(m, {})['vsini'] = vsini
         regs = sel.get(m, [])
         if not regs:
             given = dict(teff=cfg.templates.teff_prior, method=m, options=regions.options_for(cfg))
             if why := regions.signal_refusal(spec, **given) or regions.prior_refusal(spec, **given):
                 raise ValueError(why)
-        return REGISTRY[m](spec, regs, cfg_m, executor=executor, rng=rngs[m])
+        of_star = _star_for(fixed, m, cfg)
+        cfg_m = cfg if of_star is None else of_star.cfg
+        if m in ('ccf', 'telluric_ref') and 'template_fit' in out and 'vsini' not in cfg.methods.options.get(m, {}):
+            if vsini := template_fit.rotation(out['template_fit']):
+                log.info('%s: %s uses the vsini of the template fit, %.0f km/s', name, m, vsini)
+                cfg_m = copy.deepcopy(cfg_m)
+                cfg_m.methods.options.setdefault(m, {})['vsini'] = vsini
+        return _record_star(REGISTRY[m](spec, regs, cfg_m, executor=executor, rng=rngs[m]), of_star)
 
     out: dict[str, MethodResult] = {}
     for m in sorted(names, key=lambda m: m != 'template_fit'):
@@ -167,11 +204,14 @@ def _run_methods(spec: Spectrum, sel: dict, names: list[str], cfg: Any, executor
     return {m: out[m] for m in names}
 
 
-def _binary(spectra: list[Spectrum], cfg: Any, name: str, failures: Failures) -> dict:
+def _binary(spectra: list[Spectrum], cfg: Any, fixed: Star | Exception | None, name: str,
+            failures: Failures) -> dict:
     """The single- versus two-template test of each epoch (`methods.binary`): the largest ΔBIC, flag if any"""
     select = region_selector(cfg, ['template_fit'])
     try:
-        tests = [binary.test(s, select(s)['template_fit'], cfg) for s in spectra]
+        of_star = _star_for(fixed, 'template_fit', cfg)
+        cfg_b = cfg if of_star is None else of_star.cfg
+        tests = [binary.test(s, select(s)['template_fit'], cfg_b) for s in spectra]
     except ValueError as exc:  # the test cannot run on these data
         log.error('%s: binary test failed: %s', name, exc)
         failures.append((f'{name} binary', f'ValueError: {exc}'))
@@ -278,18 +318,25 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
 
     method_rngs = dict(zip(names, rng.spawn(len(names)), strict=True))
     sels = [select(spec) for spec in corrected]
+    fixed = _fix_star(corrected, cfg, names, name, executor, cancel)
     joint = forward.METHOD in names and len(corrected) > 1  # one forward model shared by the epochs
-    per_epoch = [_run_methods(spec, sel, [m for m in names if not (joint and m == forward.METHOD)], cfg, executor,
-                              method_rngs, name, cancel, failures, on_step)
+    per_epoch = [_run_methods(spec, sel, [m for m in names if not (joint and m == forward.METHOD)], cfg, fixed,
+                              executor, method_rngs, name, cancel, failures, on_step)
                  for spec, sel in zip(corrected, sels, strict=True)]
     if joint:
         if cancel is not None and cancel.is_set():
             raise _Cancelled
         if on_step is not None:
             on_step(name, forward.METHOD)
-        fits = _guarded(lambda: forward.fit_epochs(corrected, [s.get(forward.METHOD, []) for s in sels], cfg,
-                                                   executor=executor, rng=method_rngs[forward.METHOD]),
-                        forward.METHOD, name, failures, n=len(corrected))
+
+        def fit_epochs() -> list[MethodResult]:
+            of_star = _star_for(fixed, forward.METHOD, cfg)
+            res = forward.fit_epochs(corrected, [s.get(forward.METHOD, []) for s in sels],
+                                     cfg if of_star is None else of_star.cfg, executor=executor,
+                                     rng=method_rngs[forward.METHOD])
+            return [_record_star(r, of_star) for r in res]
+
+        fits = _guarded(fit_epochs, forward.METHOD, name, failures, n=len(corrected))
         for res, fit in zip(per_epoch, fits, strict=True):
             res[forward.METHOD] = fit
     for res_by_method, spec in zip(per_epoch, corrected, strict=True):  # an estimated R flags every measurement
@@ -351,7 +398,7 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
     else:
         log.warning('%s: no adopted RV%s', name, f': {verdict}' if verdict else '')
 
-    binary_info = _binary(corrected, cfg, name, failures) if cfg.methods.binary else {}
+    binary_info = _binary(corrected, cfg, fixed, name, failures) if cfg.methods.binary else {}
     sysd = wcorr.combine_epochs(zp_epochs)
     frame_flag = wcorr.ZP_FLAGS['frame_unknown'] * bary_info.pop('frame_unknown')
     bary_info['zp_flags'] = int(sysd.pop('zp_flags')) | frame_flag
@@ -368,18 +415,15 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
     spread_method = 'template_fit' if 'template_fit' in grid_methods else next(iter(grid_methods), None)
     if spread_method is None and 'telluric_ref' in used:  # its star model is the template varied
         sysd['template_spread'] = systematics.telluric_ref_template_spread(
-            corrected[0], sels[0].get('telluric_ref', []), cfg, executor=executor, rng=rng.spawn(1)[0])
+            corrected[0], sels[0].get('telluric_ref', []), fixed, executor=executor, rng=rng.spawn(1)[0])
     elif spread_method is None and not sysd.get('linecentre_shape_correction'):
         sysd['template_spread'] = 0.  # model-free line centring alone: no template term (absent, not unknown)
     elif spread_method is None:  # shape-corrected line centring alone: its templates shift every line coherently
         sysd['template_spread'] = systematics.shape_template_spread(
             [x for x in results['linecentre'].measurements if np.isfinite(x.rv) and not x.flag & EXCLUDE_FLAGS])
     else:
-        searched = next((s['teff_searched'] for x in results[spread_method].measurements
-                         if (s := (x.diagnostics or {}).get('template_summary'))), None)
-        spread = systematics.template_spread_details(corrected[0], sels[0], cfg, executor=executor,
-                                                     rng=rng.spawn(1)[0], method=spread_method,
-                                                     teff_searched=searched)
+        spread = systematics.template_spread_details(corrected[0], sels[0], fixed, executor=executor,
+                                                     rng=rng.spawn(1)[0], method=spread_method)
         sysd['template_spread'] = float(spread['total'])
         sysd['template_window_delta'] = float(spread['delta_modes'])  # a diagnostic, not in sys_template
         sysd['template_grid_sd'] = float(spread['sd_grids'])  # a diagnostic (model choice), not in sys_template

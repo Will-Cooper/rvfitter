@@ -277,3 +277,13 @@ def test_docs_box_states_the_defaults():
 def test_removed_wavelength_correction_key_raises():
     with pytest.raises(ConfigError, match=r"\[calibration\] wavelength_correction was removed"):
         config.loads('[calibration]\nwavelength_correction = "none"\n')
+
+
+def test_a_measured_teff_needs_its_prior_and_excludes_a_range():
+    ok = config.loads('[templates]\nteff_prior = 1880.0\nlogg_prior = 5.2\nteff_prior_err = 110.0\n')
+    assert ok.templates.teff_prior_err == 110.
+    for bad in ('teff_prior_err = 110.0', 'teff_prior = 1880.0\nteff_prior_err = -1.0'):
+        with pytest.raises(config.ConfigError, match='must be positive, with that prior set'):
+            config.loads(f'[templates]\n{bad}\n')
+    with pytest.raises(config.ConfigError, match='exclude each other'):
+        config.loads('[templates]\nteff_prior = 1880.0\nteff_prior_err = 110.0\nteff_range = 1900.0\n')

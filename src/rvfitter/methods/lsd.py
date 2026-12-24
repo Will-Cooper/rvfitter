@@ -14,7 +14,6 @@ when resolved (> 2σ).
 import logging
 from collections.abc import Sequence
 from concurrent.futures import Executor
-from functools import partial
 from typing import Any
 
 import numpy as np
@@ -27,7 +26,6 @@ from .. import features as F
 from ..constants import C_KMS
 from ..types import MethodResult, Region, Spectrum
 from . import _common as C
-from . import template_fit
 
 __all__ = ['measure', 'DEFAULTS', 'line_mask', 'deconvolve']
 
@@ -236,13 +234,7 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
         raise ValueError(f'no lsd window has {opts["poly_degree"] + 10} usable pixels')
     wave_range = (min(d.wave[0] for d in datas), max(d.wave[-1] for d in datas))
 
-    tf_opts = template_fit.DEFAULTS | {k: opts[k] for k in ('pad_kms', 'teff_window')}
-    tf_datas, _, joint = template_fit._prepare(spectrum, regions, tf_opts, resolution)
-    score = partial(template_fit._score_candidate, datas=tf_datas, resolution=resolution, wave_range=wave_range,
-                    opts=tf_opts, rv_grid=template_fit._rv_grid(spectrum, tf_opts), joint=joint)
-    tpl_mask, flag_grid, tdiag = C.choose_template(METHOD, cands, score, cfg, opts,
-                                                   opts['mask_resolution'], wave_range,
-                                                   sum(d.n for d in datas), executor)
+    tpl_mask, flag_grid, tdiag = C.fixed_template(METHOD, cands, opts, opts['mask_resolution'], wave_range)
     tpl_data = C.Template(tpl_mask.lnw0, tpl_mask.dlnw, broadening.broaden_loglam(
         tpl_mask.flux, tpl_mask.dlnw * C_KMS, resolution=resolution, resolution_native=opts['mask_resolution']),
         tpl_mask.label, tpl_mask.params)
