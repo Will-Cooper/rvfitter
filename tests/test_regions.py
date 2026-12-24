@@ -386,6 +386,6 @@ def test_prior_refusal_names_the_prior_and_features():
     cfg.templates.teff_prior = 3800.
     failures = []
     sel = select(spec, teff=3800., methods=['linecentre'])
-    pipeline._run_methods(spec, sel, ['linecentre'], cfg, None, {'linecentre': np.random.default_rng(1)}, 'x',
+    pipeline._run_methods(spec, sel, ['linecentre'], cfg, None, None, {'linecentre': np.random.default_rng(1)}, 'x',
                           None, failures)
     assert failures == [('x linecentre', f'ValueError: {why}')]

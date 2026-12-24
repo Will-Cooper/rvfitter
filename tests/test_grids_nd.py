@@ -7,7 +7,7 @@ import pytest
 
 from conftest import reachable
 from injection import cfg_of
-from rvfitter import config, pipeline, refit, results
+from rvfitter import config, pipeline, refit, results, star
 from rvfitter import templates as T
 from rvfitter.medium import vac_to_air
 from rvfitter.methods import _common as C
@@ -181,7 +181,7 @@ def test_star_fit_flags_edge_and_results_columns(tmp_path):
     spec = Spectrum(wave, flux + np.random.default_rng(0).normal(0., 1., len(wave)) * sigma, sigma, 3000., {}, 's')
     cfg = cfg_of({'templates': {'local_dir': str(grid_dir), 'grid': 'toy4', 'teff_range': (1800., 2000.)},
                   'methods': {'enabled': ['template_fit'], 'options': {'template_fit': {'segment_res': 0}}}})
-    obj = pipeline.measure_object([spec], cfg, None, np.random.default_rng(1), name='X', bary='none')
+    obj = pipeline.measure_object([spec], cfg, None, np.random.default_rng(1), name='X', bary='skip')
     m = obj.methods['template_fit'].measurements[0]
     assert m.diagnostics['template_teff'] == 1800. and m.flag & results.FLAGS['template_param_edge']
     assert m.diagnostics['template_summary']['edges'][0]['axis'] == 'teff'
@@ -298,7 +298,7 @@ def test_every_method_uses_the_stars_template(seven_teffs):
     spec, cfg, _ = _star_at(seven_teffs, 2100., teff_prior=2000.)
     cfg.methods.enabled = ['template_fit', 'ccf']
     cfg.methods.options = {'ccf': {'n_mc': 10}}
-    obj = pipeline.measure_object([spec], cfg, None, np.random.default_rng(1), name='X', bary='none')
+    obj = pipeline.measure_object([spec], cfg, None, np.random.default_rng(1), name='X', bary='skip')
     used = {m.diagnostics['template_teff'] for r in obj.methods.values() for m in r.measurements}
     assert used == {2100.} and np.isfinite(obj.systematics['template_spread'])
     with pytest.raises(ValueError, match='template_fit: .* templates, but a velocity is measured with one'):

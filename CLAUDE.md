@@ -3,7 +3,7 @@
 Python package, command line and Qt GUI that measure radial velocities of ultracool dwarfs from reduced 1D spectra. Several independent techniques run on the same spectrum; their per-region RVs are combined hierarchically into one adopted RV with a systematic error budget.
 
 ## Map
-- `src/rvfitter/`: `cli.py`, `config.py` (TOML config, defaults and per-setting advice), `io.py` (all readers, survey conventions), `regions.py` + `features.py` (window selection), `pipeline.py` (orchestration), `combine.py`, `systematics.py`, `templates.py` + `grid_sources.py` (model grids), `results.py` (flags, tables), `plotting.py`, `types.py`.
+- `src/rvfitter/`: `cli.py`, `config.py` (TOML config, defaults and per-setting advice), `io.py` (all readers, survey conventions), `regions.py` + `features.py` (window selection), `star.py` (the star's one template, fitted before any velocity), `pipeline.py` (orchestration), `combine.py`, `systematics.py`, `templates.py` + `grid_sources.py` (model grids), `results.py` (flags, tables), `plotting.py`, `types.py`.
 - `src/rvfitter/methods/`: the RV techniques. Own CLAUDE.md.
 - `src/rvfitter/calibration/`: wavelength zero points, slit and refraction terms, telluric model. Own CLAUDE.md.
 - `src/rvfitter/gui/`: PySide6 front end. Own CLAUDE.md.

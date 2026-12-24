@@ -2,8 +2,8 @@
 Effective temperature of a dwarf spectral type, from E. Mamajek's mean dwarf sequence
 (``data/mamajek_teff.csv``: version 2022.04.16; cite Pecaut & Mamajek 2013, ApJS 208, 9).
 
-The Teff is a starting point for `templates.teff_prior`, not a measurement: the template search starts from the
-window around it and widens the window while the best template sits at its edge (`methods._common._widen_teff`).
+The Teff is a starting point for `templates.teff_prior`, not a measurement: the star's template is fitted
+within a window around it (`star.fix`).
 """
 import csv
 import functools

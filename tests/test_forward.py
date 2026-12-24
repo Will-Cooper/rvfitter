@@ -43,7 +43,7 @@ def toy(tmp_path_factory):
 
 def _cfg(directory, **opts):
     return injection.cfg_of({'templates': {'grid': 'toy', 'local_dir': str(directory), 'teff_prior': 2000.,
-                                           'teff_range': 2000.},
+                                           'teff_range': (2000., 2000.)},
                              'methods': {'options': {'forward_mcmc': {**FAST, **opts},
                                                      'template_fit': {'segment_res': 0.}}}})
 
@@ -113,8 +113,8 @@ def _bt_settl_trial(seed: int) -> tuple[float, float, bool]:
                                                                  wave_range=(7700., 9100.), dv=1.)
     spec, _ = synth.make_spectrum(rv=23.4, resolution=2500., snr=30., wave_range=(8000., 8800.),
                                   template=(tpl.wave, tpl.flux), rng=np.random.default_rng(seed))
-    cfg = injection.cfg_of({'templates': {'local_dir': str(root), 'teff_prior': 2000., 'teff_range': 2000.,
-                                          'logg_range': 5.},
+    cfg = injection.cfg_of({'templates': {'local_dir': str(root), 'teff_prior': 2000., 'teff_range': (2000., 2000.),
+                                          'logg_range': (5., 5.)},
                             'methods': {'options': {'forward_mcmc': {'segment_res': 0.},
                                                     'template_fit': {'segment_res': 0.}}}})
     with mock.patch.dict(T.BLENDED_LINES, clear=True):

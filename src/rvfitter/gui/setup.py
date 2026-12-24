@@ -195,6 +195,7 @@ class SetupPanel(QWidget):
             except ValueError as exc:
                 error = str(exc)
         self.cfg.templates.teff_prior = self._spt_teff = teff
+        self.cfg.templates.teff_prior_err = None  # the error of the Teff this one replaces
         if self.sources[GRID_PATH] != 'user':
             self.editors[GRID_PATH].set(grid)
             self.sources[GRID_PATH] = 'default' if teff is None else 'spt'
