@@ -161,8 +161,8 @@ def test_the_template_fits_rotation_reaches_the_ccf(monkeypatch, vsini, options,
     cfg = config.Config()
     cfg.methods.options = options
     before = repr(cfg)
-    out = pipeline._run_methods(spec('A', 0), {'ccf': ['r'], 'template_fit': ['r']}, ['ccf', 'template_fit'], cfg, Star(cfg, None), None,
-                                dict.fromkeys(('ccf', 'template_fit')), 'A', None, [])
+    out = pipeline._run_methods(spec('A', 0), {'ccf': ['r'], 'template_fit': ['r']}, ['ccf', 'template_fit'], cfg,
+                                Star(cfg, None), None, dict.fromkeys(('ccf', 'template_fit')), 'A', None, [])
     assert order == ['template_fit', 'ccf'] and list(out) == ['ccf', 'template_fit']
     assert seen['ccf'] == expected and repr(cfg) == before
 

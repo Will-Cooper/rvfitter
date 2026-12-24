@@ -365,7 +365,7 @@ def measure_resolution(spectrum: Spectrum, regions: Sequence[Region], cfg: Any,
     datas, *_ = _prepare(spectrum, regions, opts)
     rv_grid = _rv_grid(spectrum, opts)
     wave_range = (min(d.wave[0] for d in datas), max(d.wave[-1] for d in datas))
-    cand = C.candidates(cfg, opts)[0]
+    cand = C.prior_candidate(cfg, opts)
     chi2 = []
     for r in r_grid:
         tpl = C.build_template(cand, float(r), wave_range, pad_kms=opts['pad_kms'])
