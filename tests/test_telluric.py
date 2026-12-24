@@ -183,6 +183,23 @@ def test_recovers_zero_point_and_distortion(frame_kms):
     assert np.isfinite(dv) and err > 0
 
 
+def test_a_node_takes_the_lower_of_two_minima():
+    """The better solution (−35, +57 km/s) looks worse than the other (+9, −61) while the tellurics are at zero lag,
+    where the search starts; seen in the 9300 Å water band of 2MASS J1412+1633, whose zero point jumped by 45 km/s"""
+    class TwoMinima(TZ._Fitter):
+        def __init__(self):
+            self.seg, self.names, self.star, self.a0 = None, [], True, {}
+            self.max_lag, self.star_range = 150., (-400., 400.)
+
+        def chi2(self, vt, vs, p):
+            def bowl(vt0, vs0, depth):
+                return -depth * np.exp(-0.5 * (((vt - vt0) / 20.) ** 2 + ((vs - vs0) / 30.) ** 2))
+            return 100. + bowl(-35., 57., 11.) + bowl(9., -61., 10.)
+
+    fit = TwoMinima().best(11.5)
+    assert (fit['vt'], fit['vs']) == pytest.approx((-35., 57.), abs=0.5)
+
+
 def test_estimates_resolution_from_tellurics():
     zp = TZ.measure(_observed())
     assert zp.resolution_source == 'telluric lines' and abs(zp.resolution / R - 1.) < 0.1
