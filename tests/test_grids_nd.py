@@ -277,7 +277,7 @@ def test_the_star_is_fitted_once_near_its_prior(seven_teffs):
     _, _, limit = _star_at(seven_teffs, 2400., teff_prior=1900.)
     assert limit.candidate.param_dict['teff'] == 2200. and limit.flag == results.FLAGS['template_param_edge']
     (edge,) = limit.diagnostics['template_summary']['edges']
-    assert edge['action'] == 'none' and 'check the spectral type' in edge['message']
+    assert edge['action'] == 'none' and 'Check the spectral type' in edge['message']
 
 
 def test_a_measured_teff_is_used_as_given(seven_teffs, monkeypatch):
