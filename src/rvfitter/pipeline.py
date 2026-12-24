@@ -180,6 +180,11 @@ def _run_methods(spec: Spectrum, sel: dict, names: list[str], cfg: Any, fixed: S
     IGRINS: 10 km/s off)
     """
     def run(m: str) -> MethodResult:
+        regs = sel.get(m, [])
+        if not regs:
+            given = dict(teff=cfg.templates.teff_prior, method=m, options=regions.options_for(cfg))
+            if why := regions.signal_refusal(spec, **given) or regions.prior_refusal(spec, **given):
+                raise ValueError(why)
         of_star = _star_for(fixed, m, cfg)
         cfg_m = cfg if of_star is None else of_star.cfg
         if m in ('ccf', 'telluric_ref') and 'template_fit' in out and 'vsini' not in cfg.methods.options.get(m, {}):
@@ -187,11 +192,6 @@ def _run_methods(spec: Spectrum, sel: dict, names: list[str], cfg: Any, fixed: S
                 log.info('%s: %s uses the vsini of the template fit, %.0f km/s', name, m, vsini)
                 cfg_m = copy.deepcopy(cfg_m)
                 cfg_m.methods.options.setdefault(m, {})['vsini'] = vsini
-        regs = sel.get(m, [])
-        if not regs:
-            given = dict(teff=cfg.templates.teff_prior, method=m, options=regions.options_for(cfg))
-            if why := regions.signal_refusal(spec, **given) or regions.prior_refusal(spec, **given):
-                raise ValueError(why)
         return _record_star(REGISTRY[m](spec, regs, cfg_m, executor=executor, rng=rngs[m]), of_star)
 
     out: dict[str, MethodResult] = {}
