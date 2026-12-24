@@ -254,13 +254,14 @@ def test_prior_beyond_grid_fails_before_any_fit(tmp_path, monkeypatch):
     d = _make_grid(tmp_path / 'g')
     ok = _toy_cfg(d, 1700.)
     C.check_grid_coverage(ok.templates)
-    edge = C.candidates(ok, {'teff_window': 50.})
+    monkeypatch.setattr(C, 'TEFF_WINDOW', 50.)
+    edge = C.candidates(ok, {})
     assert [c.params[:2] for c in edge] == [(1800., 5.0)]  # none in the window: the nearest point (WARNING)
     far = _toy_cfg(d, 1500.)
     with pytest.raises(T.GridCoverageError, match='teff 1800-2000 .* teff = 1500'):
         C.check_grid_coverage(far.templates)
     with pytest.raises(T.GridCoverageError):
-        C.candidates(far, {'teff_window': 50.})
+        C.candidates(far, {})
     C.check_grid_coverage(_toy_cfg(d, None).templates)  # no prior: nothing to check
     C.check_grid_coverage(_toy_cfg(tmp_path / 'absent', 1500.).templates)  # no grid there: reported where used
     read = []

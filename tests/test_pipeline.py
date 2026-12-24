@@ -7,6 +7,7 @@ import pytest
 
 from rvfitter import archives, barycentric, combine, config, pipeline, regions, results, systematics
 from rvfitter.calibration import wavelength_correction as wcorr
+from rvfitter.star import Star
 from rvfitter.types import Measurement, MethodResult, Spectrum
 
 
@@ -68,10 +69,11 @@ def fakes(monkeypatch):
     monkeypatch.setattr(combine, 'hierarchical', hierarchical, raising=False)
     monkeypatch.setattr(systematics, 'wavelength_zero_point', lambda s, **kw: 0.5)
     monkeypatch.setattr(systematics, 'template_spread_details',
-                        lambda s, r, c, *, executor=None, rng, method, teff_searched: dict(
+                        lambda s, r, star, *, executor=None, rng, method: dict(
                             total=0.4, delta_modes=0.3, sd_grids=np.nan, n_windows_dropped=1, n_windows_common=5,
             failed_templates=[],
             window_modes=dict(full=1.3, features=1.)))
+    monkeypatch.setattr(pipeline, 'fix', lambda spectra, cfg, *, executor=None: Star(cfg, None))
     monkeypatch.setattr(pipeline, 'REGISTRY', {'ccf': FakeMethod('ccf'), 'template_fit': FakeMethod('template_fit'),
                                                'telluric_ref': FakeMethod('telluric_ref', fail=True)})
     return types.SimpleNamespace(calls=calls)
@@ -159,7 +161,7 @@ def test_the_template_fits_rotation_reaches_the_ccf(monkeypatch, vsini, options,
     cfg = config.Config()
     cfg.methods.options = options
     before = repr(cfg)
-    out = pipeline._run_methods(spec('A', 0), {'ccf': ['r'], 'template_fit': ['r']}, ['ccf', 'template_fit'], cfg, None,
+    out = pipeline._run_methods(spec('A', 0), {'ccf': ['r'], 'template_fit': ['r']}, ['ccf', 'template_fit'], cfg, Star(cfg, None), None,
                                 dict.fromkeys(('ccf', 'template_fit')), 'A', None, [])
     assert order == ['template_fit', 'ccf'] and list(out) == ['ccf', 'template_fit']
     assert seen['ccf'] == expected and repr(cfg) == before
@@ -286,7 +288,7 @@ def test_template_spread_uses_an_enabled_template_method(fakes, monkeypatch, ena
     template_fit when it is not enabled (it had no regions: sys_template was NaN for ccf or lsd alone)"""
     seen = []
 
-    def details(s, sel, c, *, executor=None, rng, method, teff_searched):
+    def details(s, sel, star, *, executor=None, rng, method):
         assert method in sel  # its own selected regions
         seen.append(method)
         return dict(total=0.4, delta_modes=0.3, sd_grids=np.nan, n_windows_dropped=1, n_windows_common=5,

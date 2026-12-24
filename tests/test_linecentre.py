@@ -184,7 +184,7 @@ def test_default_is_model_free_and_shape_correction_opt_in(monkeypatch, caplog):
                                         (spec.wave[0], spec.wave[-1]), label='blend')
     alt = _blended(ratio=0.5)[1]
     monkeypatch.setattr(telluric_ref, 'prior_template', lambda cfg, r, wr, opts=None: tpl(flux))
-    monkeypatch.setattr(telluric_ref, 'neighbour_templates', lambda cfg, r, wr, nom, opts=None: [tpl(alt)])
+    monkeypatch.setattr(telluric_ref, 'neighbour_templates', lambda cfg, r, wr, opts=None: [tpl(alt)])
     caplog.set_level(logging.INFO, logger='rvfitter')
     on = _measure(spec, regs, profile='gaussian', shape_correction=True)
     assert 'template-dependent' in caplog.text

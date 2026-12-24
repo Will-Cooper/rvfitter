@@ -309,6 +309,7 @@ def test_templates_are_compared_at_the_stars_vsini(tmp_path):
     """Scored without rotation, a rotating star's broad lines choose a template with broader lines (here a higher
     log g: the line width grows with it, and the alternate lines' strengths change, which rotation cannot mimic).
     With vsini free, each template is scored with its own best vsini, and the star's template is found."""
+    from rvfitter import star
     from rvfitter import templates as T
     from rvfitter.medium import vac_to_air
     from rvfitter.types import Region, Spectrum
@@ -332,8 +333,10 @@ def test_templates_are_compared_at_the_stars_vsini(tmp_path):
     def chosen(**opts):
         cfg = injection.cfg_of({'templates': {'local_dir': str(tmp_path), 'grid': 'toyrot'},
                                 'methods': {'options': {'template_fit': {'segment_res': 0, **opts}}}})
-        res = template_fit.measure(spec, [Region('all', 'band', 7700., 8900.)], cfg, rng=np.random.default_rng(1))
-        return res.measurements[0].diagnostics['template_logg'], res
+        fixed = star.fix([spec], cfg)
+        res = template_fit.measure(spec, [Region('all', 'band', 7700., 8900.)], fixed.cfg,
+                                   rng=np.random.default_rng(1))
+        return fixed.candidate.param_dict['logg'], res
 
     assert chosen(fit_vsini=False)[0] > 4.5  # no rotation: broader lines win
     logg, res = chosen(fit_vsini=True)

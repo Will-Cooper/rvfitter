@@ -4,7 +4,7 @@ import logging
 import numpy as np
 import pytest
 
-from rvfitter import config, regions, systematics
+from rvfitter import config, regions, star, systematics
 from rvfitter import templates as T
 from rvfitter.methods import REGISTRY
 from rvfitter.methods import _common as C
@@ -32,8 +32,8 @@ def test_template_spread_components(tmp_path):
     spec, cfg = _toy(tmp_path)
     cfg.methods.options['template_fit'] = {'poly_degree': 2}  # an option only template_fit has is not refused
     sel = regions.select(spec, teff=1900., methods=['template_fit'])
-    out = systematics.template_spread_details(spec, sel, cfg, rng=np.random.default_rng(1))
-    assert len(out['templates']) == 6 and all(np.isfinite(v) for v in out['templates'].values())
+    out = systematics.template_spread_details(spec, sel, star.fix([spec], cfg), rng=np.random.default_rng(1))
+    assert len(out['teff_steps']) == 3 and all(np.isfinite(v) for v in out['teff_steps'].values())
     assert set(out['window_modes']) == {'features', 'full'}
     assert np.isfinite(out['total']) and out['total'] < 5. and np.isfinite(out['delta_modes'])
 
@@ -41,7 +41,7 @@ def test_template_spread_components(tmp_path):
 def test_template_spread_with_ccf_on_its_own_regions(tmp_path):
     spec, cfg = _toy(tmp_path)
     sel = regions.select(spec, teff=1900., methods=['ccf'])
-    out = systematics.template_spread_details(spec, sel, cfg, rng=np.random.default_rng(1), method='ccf')
+    out = systematics.template_spread_details(spec, sel, star.fix([spec], cfg), rng=np.random.default_rng(1), method='ccf')
     assert len(out['teff_steps']) >= 2 and np.isfinite(out['total'])
 
 
@@ -56,9 +56,10 @@ def test_telluric_ref_template_spread_one_teff_step_of_the_star_model(tmp_path, 
         return MethodResult('telluric_ref', 10. + 2. * (teff - 1900.) / 100., 1., 1, [])
 
     monkeypatch.setattr(telluric_ref, 'measure', fake)
-    assert systematics.telluric_ref_template_spread(spec, [], cfg, rng=np.random.default_rng(1)) == 2.
-    cfg.methods.options['telluric_ref'] = {'template': (spec.wave, spec.flux)}
-    assert systematics.telluric_ref_template_spread(spec, [], cfg, rng=np.random.default_rng(1)) == 0.
+    fixed = star.fix([spec], cfg)
+    assert systematics.telluric_ref_template_spread(spec, [], fixed, rng=np.random.default_rng(1)) == 2.
+    fixed.cfg.methods.options['telluric_ref'] = {'template': (spec.wave, spec.flux)}
+    assert systematics.telluric_ref_template_spread(spec, [], fixed, rng=np.random.default_rng(1)) == 0.
 
 
 def test_grid_opened_once_and_reruns_at_debug(tmp_path, monkeypatch, caplog):
@@ -74,9 +75,10 @@ def test_grid_opened_once_and_reruns_at_debug(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(T, 'TemplateGrid', Counting)
     sel = regions.select(spec, teff=1900., methods=['template_fit', 'ccf'])
     with caplog.at_level(logging.DEBUG, logger='rvfitter'):
+        fixed = star.fix([spec], cfg)
         for method in ('template_fit', 'ccf'):
-            REGISTRY[method](spec, sel[method], cfg, rng=np.random.default_rng(0))
-        systematics.template_spread_details(spec, sel, cfg, rng=np.random.default_rng(1))
+            REGISTRY[method](spec, sel[method], fixed.cfg, rng=np.random.default_rng(0))
+        systematics.template_spread_details(spec, sel, fixed, rng=np.random.default_rng(1))
     assert len(opened) == 1  # two methods and every systematics variant share one grid
     summaries = [r.levelno for r in caplog.records
                  if r.name.endswith('template_fit') and r.getMessage().startswith('template_fit: ')
@@ -84,90 +86,89 @@ def test_grid_opened_once_and_reruns_at_debug(tmp_path, monkeypatch, caplog):
     assert len(summaries) > 2 and summaries == [logging.INFO] + [logging.DEBUG] * (len(summaries) - 1)
 
 
-def test_template_spread_one_teff_step_about_the_best_fit(tmp_path, monkeypatch):
-    """A 1500-4500 K grid, best fit at 2000 K/5.0: the term is the RV change one Teff step either side, at log g
-    5.0, measured when outside the candidates (prior 1700 K); catastrophic templates (4400 K, and 2100 K/4.5)
-    at +437 km/s never enter, with or without a prior, and nor does a catastrophic full-span fit"""
+class _FakeGrid:
+    """1500-4500 K in steps of 100 K at log g 4.5 and 5.0"""
+    axes = TEMPLATE_AXES
+    points = np.array([(t, g, 0., 0.) for t in np.arange(1500., 4501., 100.) for g in (4.5, 5.)])
+
+    def __init__(self, name='fake'):
+        self.name = name
+
+    def params(self, **p):
+        return dict(dict(logg=5., met=0., alpha=0.), **p)
+
+    def wave_range(self, **p):
+        return 3000., 30000.
+
+
+def _fake_star(cfg, grids=('fake',)):
+    """A star fixed at 2000 K, log g 5.0, in the first grid"""
+    by_grid = {g: C.Candidate(f'{g} 2000/5/0/0', grid=_FakeGrid(g), params=(2000., 5., 0., 0.)) for g in grids}
+    best = by_grid[grids[0]]
+    return star.Star(star.pin(cfg, best), best, by_grid=by_grid)
+
+
+def _fake_fit(rv_of, n_regions=None):
+    def fit(spectrum, regs, c, *, executor=None, rng):
+        rv = rv_of(c.templates) if n_regions is None or len(regs) == n_regions else 437.
+        return MethodResult('template_fit', rv, 1., 2, [Measurement('template_fit', w, rv, 1., 0, {}) for w in 'wv'])
+    return fit
+
+
+def test_template_spread_is_the_rv_change_for_the_teff_error(tmp_path, monkeypatch):
+    """1 km/s per 100 K at log g 5.0: one Teff step either side gives 1 km/s; a measured Teff gives its own error
+    (with the rounding to the grid), measured at the nearest grid points and scaled. log g 4.5 (+427 km/s) never
+    enters, and nor does a catastrophic fit of the other window mode"""
     spec, cfg = _toy(tmp_path)
     sel = regions.select(spec, teff=1900., methods=['template_fit'])
-    pts = np.array([(t, g, 0., 0.) for t in np.arange(1500., 4501., 100.) for g in (4.5, 5.)])
+    monkeypatch.setitem(REGISTRY, 'template_fit', _fake_fit(
+        lambda t: 10. + (t.teff_range[0] - 2000.) / 100. if t.logg_range[0] == 5. else 437., len(sel['template_fit'])))
 
-    class Grid:
-        name, axes, points = 'fake', TEMPLATE_AXES, pts
+    def spread():
+        return systematics.template_spread_details(spec, sel, _fake_star(cfg), rng=np.random.default_rng(1))
 
-        def params(self, **p):
-            return dict(dict(logg=5., met=0., alpha=0.), **p)
+    out = spread()
+    assert out['teff_steps'] == {'fake 2000/5/0/0': 10., 'fake 1900/5/0/0': 9., 'fake 2100/5/0/0': 11.}
+    assert out['delta_modes'] == 427. and out['total'] == 1.
+    cfg.templates.teff_prior, cfg.templates.teff_prior_err = 2000., 50.
+    assert spread()['total'] == pytest.approx(0.5)
+    cfg.templates.teff_prior_err = 320.
+    out = spread()
+    assert set(out['teff_steps']) == {'fake 2000/5/0/0', 'fake 1700/5/0/0', 'fake 2300/5/0/0'}
+    assert out['total'] == pytest.approx(3.2)
+    cfg.templates.teff_prior, cfg.templates.teff_prior_err = 2040., 30.  # 40 K from the template
+    assert spread()['total'] == pytest.approx(0.5)
 
-        def wave_range(self, **p):
-            return 3000., 30000.
 
-    def cands(cfg, opts):
-        t0 = cfg.templates.teff_prior
-        return [C.Candidate(f'fake {t:g}/{g:g}/0/0', grid=Grid(), params=(t, g)) for t, g, _, _ in pts
-                if t0 is None or abs(t - t0) <= opts['teff_window']]
-
-    def fake(spectrum, regs, c, *, executor=None, rng):
-        t, g = (c.templates.teff_range[0], c.templates.logg_range[0]) if c.templates.teff_range else (2000., 5.)
-        rv = 437. if t == 4400. or (t, g) == (2100., 4.5) or len(regs) != len(sel['template_fit']) \
-            else 10. + (t - 2000.) / 100.
-        chi2 = 1000. + 50. * ((t - 2000.) / 100.) ** 2 + (0. if g == 5. else 10.)
-        return MethodResult('template_fit', rv, 1., 2, [Measurement('template_fit', w, rv, 1., 0,
-                                                                    dict(chi2=chi2, dof=1000)) for w in 'wv'])
-
-    monkeypatch.setattr(C, 'candidates', cands)
-    monkeypatch.setitem(REGISTRY, 'template_fit', fake)
-    for prior in (None, 1700.):
-        cfg.templates.teff_prior = prior
-        out = systematics.template_spread_details(spec, sel, cfg, rng=np.random.default_rng(1))
-        assert out['teff_steps'] == {'fake 2000/5/0/0': 10., 'fake 1900/5/0/0': 9., 'fake 2100/5/0/0': 11.}
-        assert out['delta_modes'] == 427. and out['sd_templates'] == 1. and out['total'] == 1.
-    # two grids: their offset is a model choice, reported as sd_grids but not in sys_template (in-grid Teff step only)
-    monkeypatch.setattr(systematics, 'grid_names', lambda t: ['fake', 'other'])
-    monkeypatch.setitem(REGISTRY, 'template_fit', lambda s, r, c, **k: fake(s, r, c, **k) if c.templates.grid != 'other'
-                        else MethodResult('template_fit', 18., 1., 2, [Measurement('template_fit', w, 18., 1., 0,
-                                                                                   dict(chi2=1e6, dof=1000))
-                                                                              for w in 'wv']))
-    out = systematics.template_spread_details(spec, sel, cfg, rng=np.random.default_rng(1))
+def test_grids_are_compared_but_not_in_the_template_term(tmp_path, monkeypatch):
+    """Two grids: their offset is a model choice, reported as sd_grids but not in sys_template"""
+    spec, cfg = _toy(tmp_path)
+    sel = regions.select(spec, teff=1900., methods=['template_fit'])
+    monkeypatch.setitem(REGISTRY, 'template_fit', _fake_fit(
+        lambda t: 18. if t.grid == 'other' else 10. + (t.teff_range[0] - 2000.) / 100.))
+    monkeypatch.setattr(C, 'shared_regions', lambda regs, *a: regs)
+    out = systematics.template_spread_details(spec, sel, _fake_star(cfg, ('fake', 'other')),
+                                              rng=np.random.default_rng(1))
     assert out['grids'] == {'fake': 10., 'other': 18.}
     assert out['sd_grids'] == pytest.approx(np.std([10., 18.], ddof=1)) and out['total'] == 1.
 
 
 def test_template_spread_is_nan_when_an_expected_neighbour_cannot_be_measured(tmp_path, monkeypatch, caplog):
-    """Interior best fit (2000 K), both Teff neighbours expected: one (2100 K) raises ValueError, so the all-three
-    rule fails: sys_template NaN, a WARNING naming it, and the failed template reported (a grid edge is different)"""
+    """Both Teff neighbours expected and one (2100 K) raises ValueError: sys_template is NaN, with a WARNING naming it
+    (at a grid edge there is no second neighbour, which is different)"""
     spec, cfg = _toy(tmp_path)
     sel = regions.select(spec, teff=1900., methods=['template_fit'])
-    pts = np.array([(t, g, 0., 0.) for t in np.arange(1500., 4501., 100.) for g in (4.5, 5.)])
 
-    class Grid:
-        name, axes, points = 'fake', TEMPLATE_AXES, pts
-
-        def params(self, **p):
-            return dict(dict(logg=5., met=0., alpha=0.), **p)
-
-        def wave_range(self, **p):
-            return 3000., 30000.
-
-    def cands(cfg, opts):
-        t0 = cfg.templates.teff_prior
-        return [C.Candidate(f'fake {t:g}/{g:g}/0/0', grid=Grid(), params=(t, g)) for t, g, _, _ in pts
-                if t0 is None or abs(t - t0) <= opts['teff_window']]
-
-    def fake(spectrum, regs, c, *, executor=None, rng):
-        t = c.templates.teff_range[0] if c.templates.teff_range else 2000.
-        if t == 2100.:
+    def rv(t):
+        if t.teff_range[0] == 2100.:
             raise ValueError('no usable window')
-        return MethodResult('template_fit', 10. + (t - 2000.) / 100., 1., 2, [
-            Measurement('template_fit', w, 10. + (t - 2000.) / 100., 1., 0,
-                        dict(chi2=1000. + 50. * ((t - 2000.) / 100.) ** 2, dof=1000)) for w in 'wv'])
+        return 10. + (t.teff_range[0] - 2000.) / 100.
 
-    monkeypatch.setattr(C, 'candidates', cands)
-    monkeypatch.setitem(REGISTRY, 'template_fit', fake)
-    cfg.templates.teff_prior = 2000.
+    monkeypatch.setitem(REGISTRY, 'template_fit', _fake_fit(rv))
     with caplog.at_level(logging.WARNING, logger='rvfitter'):
-        out = systematics.template_spread_details(spec, sel, cfg, rng=np.random.default_rng(1))
-    assert np.isnan(out['total']) and out['failed_templates'] == ['fake 2100/4.5/0/0']
-    assert 'fake 2100/4.5/0/0' in caplog.text and 'no usable window' in caplog.text
+        out = systematics.template_spread_details(spec, sel, _fake_star(cfg), rng=np.random.default_rng(1))
+    assert np.isnan(out['total']) and out['failed_templates'] == ['fake 2100/5/0/0']
+    assert 'fake 2100/5/0/0' in caplog.text and 'no usable window' in caplog.text
 
 
 def test_spread_follows_a_methods_override(tmp_path):
