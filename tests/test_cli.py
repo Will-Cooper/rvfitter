@@ -1,6 +1,7 @@
 import sys
 import types
 
+import numpy as np
 import pytest
 
 from rvfitter import __version__, cli
@@ -110,18 +111,28 @@ def test_measure_defaults_do_not_override_config():
 
 def test_spectral_type_sets_the_prior_and_the_grid():
     from rvfitter import config
+    from rvfitter.types import Spectrum
+    wave = np.linspace(7300., 10150., 50)
+    spec = Spectrum(wave, np.ones(50), np.ones(50), 2602., {}, 'gtc')
     cfg = config.Config()
-    cli._apply_spectral_type(cfg, 'M8')
-    assert (cfg.templates.teff_prior, cfg.templates.grid) == config.for_spectral_type('M8')
+    cli._apply_spectral_type(cfg, 'M8', spec)
+    expected = config.for_spectral_type('M8', regime='low', band='optical')
+    assert (cfg.templates.teff_prior, cfg.templates.grid) == expected
     assert cfg.templates.grid == 'phoenix-newera'
     with pytest.raises(ValueError, match='use one'):  # the prior is now set
-        cli._apply_spectral_type(cfg, 'L5')
+        cli._apply_spectral_type(cfg, 'L5', spec)
     chosen = config.Config()
     default = chosen.templates.grid
-    cli._apply_spectral_type(chosen, 'L5', keep_grid=True)
-    assert chosen.templates.grid == default and chosen.templates.teff_prior == config.for_spectral_type('L5')[0]
+    cli._apply_spectral_type(chosen, 'L5', spec, keep_grid=True)
+    assert chosen.templates.grid == default
+    assert chosen.templates.teff_prior == config.for_spectral_type('L5', regime='low', band='optical')[0]
+    for R, grid in ((None, 'bt-settl-cifist'), (9000., 'sonora-diamondback')):  # the config's R wins over the file's
+        cfg = config.Config()
+        cfg.input.resolution = R
+        cli._apply_spectral_type(cfg, 'L5', spec)
+        assert cfg.templates.grid == grid
     with pytest.raises(ValueError, match='spectral type'):
-        cli._apply_spectral_type(config.Config(), 'late M')
+        cli._apply_spectral_type(config.Config(), 'late M', spec)
 
 
 @pytest.mark.parametrize('toml, kept', [('[templates]\ngrid = "bt-settl-cifist"\n', True), ('seed = 1\n', False),

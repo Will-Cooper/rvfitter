@@ -4,6 +4,7 @@ import multiprocessing
 import os
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -104,6 +105,8 @@ def test_telluric_term_only_for_uncorrected_input(toy):
 
 
 def _bt_settl_trial(seed: int) -> tuple[float, float, bool]:
+    """One injection. The star comes from the grid it is fitted with, so its Na I window is right and is kept
+    (`templates.BLENDED_LINES` leaves it out for real L dwarfs)"""
     root = Path(os.environ['RVFITTER_TESTDATA']) / 'templates' / 'bt-settl-cifist' / 'useful'
     tpl = T.TemplateGrid(root, grid='bt-settl-cifist').broadened(2000., 5., resolution=None,
                                                                  wave_range=(7700., 9100.), dv=1.)
@@ -112,8 +115,9 @@ def _bt_settl_trial(seed: int) -> tuple[float, float, bool]:
     cfg = injection.cfg_of({'templates': {'local_dir': str(root), 'teff_prior': 2000.},
                             'methods': {'options': {'forward_mcmc': {'segment_res': 0.},
                                                     'template_fit': {'segment_res': 0.}}}})
-    m = forward.measure(spec, [Region('all', 'band', 8020., 8780.)], cfg,
-                        rng=np.random.default_rng(seed + 1000)).measurements[0]
+    with mock.patch.dict(T.BLENDED_LINES, clear=True):
+        m = forward.measure(spec, [Region('all', 'band', 8020., 8780.)], cfg,
+                            rng=np.random.default_rng(seed + 1000)).measurements[0]
     return m.rv, m.rv_err, m.diagnostics['converged']
 
 

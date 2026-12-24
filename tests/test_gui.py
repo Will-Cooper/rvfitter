@@ -355,7 +355,7 @@ def test_spectral_type_box_sets_the_temperature_and_the_grid(win):
     setup.spt.setText('M8')
     setup.spt.textEdited.emit('M8')
     cfg = win.current_config()
-    teff, grid = config.for_spectral_type('M8')
+    teff, grid = config.for_spectral_type('M8', regime=None, band=None)
     assert (cfg.templates.teff_prior, cfg.templates.grid) == (teff, grid)
     assert 'K' in setup.spt_status.text() and 'spectral type' in setup.tags['templates.grid'].text()
     win.set_config(cfg)  # e.g. the Advanced dialog, nothing changed
@@ -363,6 +363,31 @@ def test_spectral_type_box_sets_the_temperature_and_the_grid(win):
     cfg.templates.teff_prior = 2000.  # changed there: the box no longer says where the prior came from
     win.set_config(cfg)
     assert setup.spt.text() == '' and '2000 K' in setup.spt_status.text()
+
+
+def test_the_grid_of_a_spectral_type_follows_the_resolution(win):
+    """An L dwarf's grid depends on R and band, whichever of the spectral type and the spectrum comes first; a changed
+    prior clears the box and leaves its grid as the user's"""
+    import numpy as np
+
+    from rvfitter.types import Spectrum
+    setup, wave = win.setup, np.linspace(7300., 10150., 50)
+
+    def grid(R):
+        setup._show_advice(Spectrum(wave, np.ones(50), np.ones(50), R, {}, 'gtc'), 'header')
+        return win.current_config().templates.grid
+
+    setup.spt.setText('L3')
+    setup.spt.textEdited.emit('L3')
+    assert win.current_config().templates.grid == 'sonora-diamondback'
+    assert grid(2602.) == 'bt-settl-cifist' and grid(9000.) == 'sonora-diamondback' and grid(2602.) == 'bt-settl-cifist'
+    setup.spt.textEdited.emit('L3')
+    assert win.current_config().templates.grid == 'bt-settl-cifist'
+    cfg = win.current_config()
+    cfg.templates.teff_prior = 1000.
+    win.set_config(cfg)
+    assert setup.spt.text() == '' and setup.sources['templates.grid'] == 'user'
+    assert grid(9000.) == 'bt-settl-cifist'
 
 
 def test_clearing_the_spectral_type_restores_the_defaults_and_keeps_the_users_grid(win):
@@ -374,7 +399,7 @@ def test_clearing_the_spectral_type_restores_the_defaults_and_keeps_the_users_gr
     setup.sources['templates.grid'] = 'user'
     setup.spt.textEdited.emit('L5')
     t = win.current_config().templates
-    assert t.teff_prior == config.for_spectral_type('L5')[0] and t.grid == default.grid
+    assert t.teff_prior == config.for_spectral_type('L5', regime=None, band=None)[0] and t.grid == default.grid
 
 
 def test_an_unreadable_spectral_type_stops_the_run(qtbot, win, backend, spectra_dir, monkeypatch):

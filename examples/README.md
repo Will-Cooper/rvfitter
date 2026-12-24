@@ -8,7 +8,7 @@ seconds. Results, the config actually used, a log and figures are written to `ou
 | Folder | Object | Instrument | Literature RV [km/s] | rvfitter [km/s] |
 |---|---|---|---|---|
 | `gtc_osiris/` | DENIS J174534.6−164053 (L1.5) | GTC/OSIRIS R2500I, optical (Cooper et al. 2024) | 26.2 ± 2.3 (Burgasser et al. 2015) | 35.0 ± 5.6 (line centring) |
-| `gtc_osiris_rereduced/` | DENIS J174534.6−164053 (L1.5) | GTC/OSIRIS R2500I, re-reduced; three methods | 26.2 ± 2.3 (Burgasser et al. 2015) | 27.8 ± 3.8 (adopted from template fit, CCF and line centring; total error 6.4; line centring alone 26.2 ± 3.9) |
+| `gtc_osiris_rereduced/` | DENIS J174534.6−164053 (L1.5) | GTC/OSIRIS R2500I, re-reduced; three methods | 26.2 ± 2.3 (Burgasser et al. 2015) | 25.1 ± 2.4 (adopted from template fit, CCF and line centring; total error 4.8; line centring alone 26.2 ± 3.9) |
 | `near_infrared/` | J0808+3157 | IRTF/SpeX SXD, near-infrared (Cheng et al. 2025) | 31.1 ± 0.1 (Jönsson et al. 2020) | 33.6 ± 6.7 (line centring) |
 | `near_infrared/` | J1536+0646 | Blanco/ARCoIRIS, near-infrared (Cheng et al. 2025) | 41.7 ± 13.7 (Kiman et al. 2019) | 31.8 ± 5.4 (line centring) |
 
@@ -22,7 +22,7 @@ rvfitter run examples/near_infrared/rvfitter.toml
 
 ## Which J1745−1640 example is the check
 
-`gtc_osiris_rereduced/` is the science value: the same observations re-reduced (PypeIt, with the sky-line wavelength tie and the star-sky offset applied in the reduction), measured with template fit, cross-correlation and line centring against BT-Settl CIFIST, Sonora Diamondback and Sonora Elf Owl, which agrees with the literature 26.2 ± 2.3 km/s (adopted 27.8 ± 3.8 km/s). It needs those three grids (`rvfitter templates download`), and the folder holds both spec1d files and the coadd because the reduction's wavelength-tie and star-sky errors are read from them. The data are copies from the GTC re-reduction (`R2500I/GTC54-15A0/OB0055/Science`, 2.3 MB).
+`gtc_osiris_rereduced/` is the science value: the same observations re-reduced (PypeIt, with the sky-line wavelength tie and the star-sky offset applied in the reduction), measured with template fit, cross-correlation and line centring against BT-Settl CIFIST, which agrees with the literature 26.2 ± 2.3 km/s (adopted 25.1 ± 2.4 km/s). It needs that grid (`rvfitter templates download`), and the folder holds both spec1d files and the coadd because the reduction's wavelength-tie and star-sky errors are read from them. The data are copies from the GTC re-reduction (`R2500I/GTC54-15A0/OB0055/Science`, 2.3 MB).
 `gtc_osiris/` runs on the original reduction, whose arc solution is distorted (35.0 ± 5.6 km/s from line centring): it is a regression fingerprint for the code, not a measure of accuracy.
 
 ## GUI (or the standalone app)

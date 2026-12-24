@@ -210,8 +210,8 @@ The model-atmosphere grid used by `template_fit`, `ccf`, `lsd`, `forward_mcmc` a
 The grid name, or a list of names; default `bt-settl-cifist`.
 Templates are downloaded and cached on first use.
 With several grids, all are searched together; the spread of their RVs is reported as a diagnostic (column `template_grid_sd_kms`), not added to the error, because the grids differ in their physics and the choice between them is a choice of model.
-We recommend BT-Settl-CIFIST for late-M and L dwarfs in the optical, because it covers 1200–7000 K at solar metallicity, its medium has been verified against the NIST alkali lines, and it is the grid of the validation on 56 GTC/OSIRIS spectra ([methods.md](methods.md#validation-on-published-spectra)).
-For cooler, metal-poor or near-infrared targets, see [Choosing a model grid](#choosing-a-model-grid).
+It is the default because it covers 1200–7000 K at solar metallicity and its medium has been verified against the NIST alkali lines.
+We recommend it for L dwarfs in optical spectra below R 4500; for every other target, see [Choosing a model grid](#choosing-a-model-grid).
 Listing two physically different grids is the most direct way to see how much the RV depends on the model physics.
 
 <a id="templates-local_dir"></a>
@@ -876,16 +876,27 @@ The setting advice ranks the grids by Teff, using the Teff prior (or the best-fi
 | 2000–4000 | `phoenix-newera` (from 2300 K), `sonora-diamondback` (to 2400 K) |
 | 1300–2000 | `sonora-diamondback`, `sonora-elfowl` |
 | < 1300 | `sonora-elfowl`, `sonora-bobcat`, `sonora-diamondback` |
+| 1500–2300, optical spectra below R 4500 | `bt-settl-cifist` |
 
 A [metallicity prior](#templates-met_prior) of −0.5 dex or lower puts `sand`, `lowz` and `bt-settl-agss2009` first.
 The reasons are those above.
 Above 4000 K the clouds and molecular bands that distinguish the other grids are absent, and only `bt-settl-agss2009` varies [M/H] and [α/M] there.
-Below 4000 K no BT-Settl grid is advised, because of its water lines.
+Below 4000 K no BT-Settl grid is advised, because of its water lines, except for the L dwarfs in low-resolution optical spectra (below).
 They are 2 to 8 km/s blue of those of NewEra and Sonora Diamondback in the H and K bands, while those two grids agree with each other within 0.2 km/s; the CO band and the atomic lines of the same BT-Settl spectra agree with them, so it is the water line list and not a wavelength zero point.
 For M7 to M8.5 dwarfs we measured median offsets from the literature of −0.3 km/s (APOGEE, 11 stars) and −0.8 km/s (IGRINS, 5 stars) with NewEra, against +3.2 and +3.4 km/s with BT-Settl.
 We do not recommend listing a BT-Settl grid with another one there: offered both, the fit chose BT-Settl for 3 of the 11 APOGEE stars, whose RVs moved by +2 to +7 km/s.
 The `sand` grid has the same blue water lines as BT-Settl, so it is advised only for metal-poor objects.
 `phoenix-newera` serves the M dwarfs from 2300 K, and `sonora-diamondback`, whose clouds shape the L dwarfs, takes over below (the two overlap at 2300–2400 K).
+
+For L dwarfs (a Teff prior of 1500–2300 K) in optical spectra below R 4500 we recommend `bt-settl-cifist`.
+The windows there are mostly Rb I and Cs I lines, which `sonora-diamondback` does not have, and the cloud-free `sonora-elfowl` fits them too hot, at its 2400 K edge for 7 of our 30 GTC/OSIRIS L dwarfs (R 2602).
+BT-Settl-CIFIST had the lower χ² for all 30 (median ratio 0.39), with no Teff at an edge.
+Its Na I 8185, 8197 window is left out for these spectra: the doublet itself is at the right wavelength, but at this resolution it is one blend with molecular lines that are not, and its RV was +17 km/s (median) from the line centres, against +1 km/s for Cs I 8523.
+Without it the adopted RVs of the 9 stars with a literature RV better than 12 km/s have a median offset of −0.6 km/s (scatter 3.2 km/s), against +3.1 km/s (11.6 km/s) with `sonora-elfowl`.
+We have tested this only at R 2602, so spectra from R 4500, near-infrared spectra and warmer or cooler objects keep the grids of the table.
+A grid of your own choice is always used as given, but the window is left out of any fit with `bt-settl-cifist` in that range.
+Listing `sonora-diamondback` beside it adds nothing there: the two then have no line in common, so `template_grid_sd_kms` is empty.
+
 Below 1300 K, in the T dwarfs, CH4, CO and NH3 are out of equilibrium and clouds matter less, so the cloud-free disequilibrium grid `sonora-elfowl` comes first.
 
 When in doubt, list two grids in [`templates.grid`](#templates-grid): the best-fitting one is used, and the spread of their RVs is reported as a diagnostic.
