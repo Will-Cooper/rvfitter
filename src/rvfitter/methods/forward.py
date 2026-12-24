@@ -1,20 +1,19 @@
 """
-Forward-model MCMC: per window, the posterior of the RV and the atmosphere under a pixel-level model
+Forward-model MCMC: per window, the posterior of the RV and the rotation under a pixel-level model
 
-    m(λ) = P(x) · [G(θ) ⊗ rot(vsini) ⊗ LSF(R)](λ / D(v)) · T(λ)^α
+    m(λ) = P(x) · [G ⊗ rot(vsini) ⊗ LSF(R)](λ / D(v)) · T(λ)^α
 
-G is the template grid, multilinear in its free axes (Teff, log g, [M/H], ... over the box spanned by the
-`_common.candidates` points; holes excluded), LSF-broadened at R, rotated (Gray kernel) and Doppler-shifted, then
-averaged over each pixel. P is a polynomial of degree `poly_degree` per window and epoch; T the telluric
+G is the star's template (`star.fix`), LSF-broadened at R, rotated (Gray kernel) and Doppler-shifted, then averaged
+over each pixel. P is a polynomial of degree `poly_degree` per window and epoch; T the telluric
 transmission at airmass 1 and the default PWV, raised to a free α ∈ [0, 5] (option `telluric`, ignored for
 telluric-corrected input). P is marginalised analytically (flat prior), and so is a free error scale s (σ → sσ per
 window and epoch; Jeffreys prior), so ln L = −(N − k)/2 · ln χ²_min − ½ ln det(AᵀWA).
 
-Priors are uniform: v within ±500 km/s of the start (template_fit's RV), vsini in [0, vsini_max], the grid axes
-within the box. The posterior mode is found (Nelder–Mead), pixels beyond `clip_k` σ of it are clipped once and the
-mode refitted, then emcee samples. Converged means n_steps ≥ 50 τ (integrated autocorrelation time) and a mean
-acceptance fraction within 0.15–0.8; otherwise the window is flagged not_converged. RV = posterior median, error =
-half the 16–84 per cent range. `fit_epochs` shares Teff, log g, [M/H] and vsini over epochs, with one RV each.
+Priors are uniform: v within ±500 km/s of the start (template_fit's RV), vsini in [0, vsini_max]. The posterior mode is
+found (Nelder–Mead), pixels beyond `clip_k` σ of it are clipped once and the mode refitted, then emcee samples.
+Converged means n_steps ≥ 50 τ (integrated autocorrelation time) and a mean acceptance fraction within 0.15–0.8;
+otherwise the window is flagged not_converged. RV = posterior median, error = half the 16–84 per cent range.
+`fit_epochs` shares vsini over epochs, with one RV each.
 """
 import logging
 from collections.abc import Sequence
@@ -64,47 +63,25 @@ class _Seg:
 
 
 class _Window:
-    """The posterior of one window over E epochs: θ = (v_1..v_E, vsini, free grid axes..., [α])"""
+    """The posterior of one window over E epochs: θ = (v_1..v_E, vsini, [α])"""
 
-    def __init__(self, grid, points: np.ndarray, resolution: float, wave_range: tuple[float, float],
-                 segs: list[_Seg], v0: Sequence[float], epsilon: float, vsini_max: float):
-        self.grid, self.segs, self.epsilon = grid, segs, epsilon
-        lo, hi = points.min(axis=0), points.max(axis=0)
-        self.free = [i for i in range(len(grid.axes)) if hi[i] > lo[i]]
-        self.fixed = lo
-        self.flux = {}
-        for p in points:
-            s = grid.broadened(**dict(zip(grid.axes, p, strict=True)), resolution=resolution, wave_range=wave_range)
-            self.flux[s.meta['files'][0]] = np.asarray(s.flux)
-        lnw = np.log(s.wave)
-        self.lnw0, self.dlnw = float(lnw[0]), float(lnw[1] - lnw[0])
+    def __init__(self, tpl: C.Template, segs: list[_Seg], v0: Sequence[float], epsilon: float, vsini_max: float):
+        self.tpl, self.segs, self.epsilon = tpl, segs, epsilon
         self.tell = segs[0].tell is not None
-        n_ep = len(segs)
-        self.names = ([f'rv_{e}' for e in range(n_ep)] + ['vsini'] + [grid.axes[i] for i in self.free]
-                      + (['alpha'] if self.tell else []))
-        self.lo = np.array([v - RV_HALFWIDTH for v in v0] + [0.] + [lo[i] for i in self.free]
-                           + ([0.] if self.tell else []))
-        self.hi = np.array([v + RV_HALFWIDTH for v in v0] + [vsini_max] + [hi[i] for i in self.free]
-                           + ([ALPHA_MAX] if self.tell else []))
+        self.names = [f'rv_{e}' for e in range(len(segs))] + ['vsini'] + (['alpha'] if self.tell else [])
+        self.lo = np.array([v - RV_HALFWIDTH for v in v0] + [0.] + ([0.] if self.tell else []))
+        self.hi = np.array([v + RV_HALFWIDTH for v in v0] + [vsini_max] + ([ALPHA_MAX] if self.tell else []))
         self._vander = [s.vander for s in segs]
 
-    def params(self, theta: np.ndarray) -> dict[str, float]:
-        p = self.fixed.copy()
-        p[self.free] = theta[len(self.segs) + 1:len(self.segs) + 1 + len(self.free)]
-        return dict(zip(self.grid.axes, map(float, p), strict=True))
-
     def models(self, theta: np.ndarray) -> list[np.ndarray] | None:
-        """The template × telluric at every pixel of each epoch (before P), or None outside the prior or grid"""
+        """The template × telluric at every pixel of each epoch (before P), or None outside the prior"""
         if np.any(theta < self.lo) or np.any(theta > self.hi):
             return None
-        corners, _ = self.grid.corners(self.params(theta))
-        if corners is None:  # a hole
-            return None
-        flux = sum(w * self.flux[path.name] for path, w in corners)
+        flux, dv = self.tpl.flux, self.tpl.dlnw * C_KMS
         vsini = theta[len(self.segs)]
         if vsini > 0:
-            flux = broadening.broaden_loglam(flux, self.dlnw * C_KMS, vsini=vsini, epsilon=self.epsilon)
-        tpl = C.Template(self.lnw0, self.dlnw, flux, '')
+            flux = broadening.broaden_loglam(flux, dv, vsini=vsini, epsilon=self.epsilon)
+        tpl = C.Template(self.tpl.lnw0, self.tpl.dlnw, flux, '')
         out = []
         for e, s in enumerate(self.segs):
             t = tpl.at(s.data.wave, theta[e])
@@ -198,22 +175,14 @@ def _run_window(task: tuple) -> dict:
     if n_clip:
         x = fit.mode(x)
     out = _sample(fit, x, rng, opts)
-    out.update(names=fit.names, mode=x, n_clipped=n_clip, solved=fit.solve(x), params_mode=fit.params(x))
+    out.update(names=fit.names, mode=x, n_clipped=n_clip, solved=fit.solve(x))
     return out
-
-
-def _box(cands: list[C.Candidate]):
-    """The grid and its candidate points (the prior box)"""
-    grids = {c.grid.key if c.grid is not None else None for c in cands}
-    if None in grids or len(grids) != 1:
-        raise ValueError('forward_mcmc needs exactly one template grid (templates.grid), not given templates')
-    return cands[0].grid, np.array([c.params for c in cands], float)
 
 
 def fit_epochs(spectra: Sequence[Spectrum], regions: Sequence[Sequence[Region]], cfg: Any, *,
                executor: Executor | None = None, rng: np.random.Generator) -> list[MethodResult]:
     """
-    One forward model per window shared by the epochs (one RV each; Teff, log g, [M/H], vsini shared); returns one
+    One forward model per window shared by the epochs (one RV each; vsini shared); returns one
     MethodResult per epoch (its windows combined by random effects). Windows are matched by name; every epoch needs
     the same resolving power.
     """
@@ -227,13 +196,10 @@ def fit_epochs(spectra: Sequence[Spectrum], regions: Sequence[Sequence[Region]],
     search = (opts['rv_min'] - RV_HALFWIDTH, opts['rv_max'] + RV_HALFWIDTH)  # template_fit's start ± the prior
     covered = [C.covered_regions(METHOD, r, cands, resolution, cfg, search) for r in regions]
     regions = [r for r, _ in covered]
-    cands = [c for c in cands if all(any(c is k for k in ks) for _, ks in covered)]  # usable for every spectrum
-    grid, points = _box(cands)
     starts = [template_fit.measure(s, r, cfg, executor=executor, rng=g)
               for s, r, g in zip(spectra, regions, rng.spawn(len(spectra)), strict=True)]
     if not all(np.isfinite(s.rv) for s in starts):
         raise ValueError('forward_mcmc: template_fit found no starting RV')
-    tdiag = starts[0].measurements[0].diagnostics
     use_tell = opts['telluric'] and not cfg.input.telluric_corrected
     if opts['telluric'] and not use_tell:
         log.info('forward_mcmc: telluric-corrected input: no telluric term')
@@ -246,20 +212,16 @@ def fit_epochs(spectra: Sequence[Spectrum], regions: Sequence[Sequence[Region]],
     if not windows:
         raise ValueError(f'no forward_mcmc window has {opts["poly_degree"] + 10} usable pixels')
 
-    tasks = []
+    tasks, flags = [], {}
     for (name, members), seed in zip(windows.items(), C.child_seeds(rng, len(windows)), strict=True):
         segs = [_Seg(d, np.ones(len(d.wave), bool),
                      telluric.transmission(d.wave, 1., resolution=resolution) if use_tell else None,
                      opts['poly_degree'] + 1) for _, _, d in members]
-        lo = min(d.wave[0] for *_, d in members) * broadening.doppler_factor(-opts['pad_kms'])
-        hi = max(d.wave[-1] for *_, d in members) * broadening.doppler_factor(opts['pad_kms'])
+        span = min(d.wave[0] for *_, d in members), max(d.wave[-1] for *_, d in members)
+        tpl, flags[name], tdiag = C.fixed_template(METHOD, cands, opts, resolution, span)
         v0 = [starts[e].rv for e, *_ in members]
-        p0 = tdiag['template_params']
-        x0 = np.array(v0 + [min(10., opts['vsini_max'] / 2)]
-                      + [p0[grid.axes[i]] for i in range(len(grid.axes)) if np.ptp(points[:, i]) > 0]
-                      + ([1.] if use_tell else []))
-        tasks.append(((grid, points, resolution, (lo, hi), segs, v0, opts['epsilon'], opts['vsini_max']),
-                      x0, seed, opts))
+        x0 = np.array(v0 + [min(10., opts['vsini_max'] / 2)] + ([1.] if use_tell else []))
+        tasks.append(((tpl, segs, v0, opts['epsilon'], opts['vsini_max']), x0, seed, opts))
         log.debug('forward_mcmc %s: %d epoch(s), start %s', name, len(members), x0)
     fits = C.pmap(_run_window, tasks, executor)
 
@@ -269,7 +231,7 @@ def fit_epochs(spectra: Sequence[Spectrum], regions: Sequence[Sequence[Region]],
         n_ep = len(members)
         shared = {k: (float(q50[i]), float(0.5 * (q84[i] - q16[i]))) for i, k in enumerate(fit['names'])
                   if i >= n_ep}
-        flag = 0 if fit['converged'] else C.FLAG_EDGE
+        flag = flags[name] | (0 if fit['converged'] else C.FLAG_EDGE)
         if not fit['converged']:
             log.warning('forward_mcmc %s: not converged (τ_max %.0f steps for %d steps; acceptance %.2f)', name,
                         np.max(fit['tau']), opts['n_steps'], fit['acceptance'])
@@ -284,7 +246,7 @@ def fit_epochs(spectra: Sequence[Spectrum], regions: Sequence[Sequence[Region]],
                         samples=fit['samples'], sample_names=fit['names'], tau=fit['tau'],
                         acceptance=fit['acceptance'], converged=fit['converged'], thin=fit['thin'],
                         n_clipped=fit['n_clipped'], error_scale=float(np.sqrt(chi2 / nu)), chi2=chi2,
-                        chi2_red=chi2_red, mode=fit['mode'], template_params=fit['params_mode'],
+                        chi2_red=chi2_red, mode=fit['mode'], **tdiag,
                         resolution=resolution, n_epochs=n_ep, wave=d.wave, data=d.flux, model=model,
                         weights=d.w)
             per_epoch[e].append(C.window_measurement(METHOD, win, float(q50[j]), float(0.5 * (q84[j] - q16[j])),

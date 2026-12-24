@@ -79,7 +79,8 @@ def template_summary(method: str, cands: Sequence, scores: Sequence[float], best
     direction = None if len(searched) < 2 else 'low' if np.isclose(v, searched[0]) else (
         'high' if np.isclose(v, searched[-1]) else None)
     if direction is not None:
-        out['edges'].append(_edge_guidance(grid, v, direction, (searched[0], searched[-1]), best, grids))
+        prior = tcfg.teff_prior if tcfg is not None and tcfg.teff_range is None else None
+        out['edges'].append(_edge_guidance(grid, v, direction, (searched[0], searched[-1]), best, grids, prior))
     out['template_at_edge'] = bool(out['edges'])
     est = ', '.join(f'{a} {m:.4g} ± {sd:.2g}' for a, (m, sd) in out['estimate'].items())
     log.info('%s: best template %s (χ² %.1f over %d candidates)%s', method, best.label, out['template_chi2'],
@@ -89,8 +90,9 @@ def template_summary(method: str, cands: Sequence, scores: Sequence[float], best
     return out
 
 
-def _edge_guidance(grid, v: float, direction: str, searched: tuple[float, float], best, grids: list[str]) -> dict:
-    """Guidance for a best Teff at an edge of the Teff searched (see template_summary)"""
+def _edge_guidance(grid, v: float, direction: str, searched: tuple[float, float], best, grids: list[str],
+                   prior: float | None = None) -> dict:
+    """Guidance for a best Teff at an edge of the Teff searched, about its `prior` or (None) in the range set"""
     gvals = grid.axis_values('teff')
     glo, ghi = float(gvals[0]), float(gvals[-1])
     step = float(np.median(np.diff(gvals))) if len(gvals) > 1 else T.AXIS_SCALE['teff']
@@ -99,6 +101,10 @@ def _edge_guidance(grid, v: float, direction: str, searched: tuple[float, float]
     where = (f'best Teff {v:g} K ({best.label}) is at the {direction} edge of the Teff searched, '
              f'{searched[0]:g} to {searched[1]:g} K')
     if (v < ghi - 1e-9) if direction == 'high' else (v > glo + 1e-9):  # the grid extends further
+        if prior is not None:  # a wider search would follow the model's faults, not the star
+            e.update(action='none', message=f'the best template ({v:g} K) is as far from the expected {prior:.0f} K as '
+                                            'the fit may go: check the spectral type (or the Teff prior)')
+            return e
         lo, hi = searched
         lo, hi = (max(glo, lo - 2 * step), hi) if direction == 'low' else (lo, min(ghi, hi + 2 * step))
         e.update(action='widen', cfg_patch={'templates': {'teff_range': [float(lo), float(hi)]}})

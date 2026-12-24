@@ -13,7 +13,6 @@ import logging
 from collections.abc import Sequence
 from concurrent.futures import Executor
 from dataclasses import dataclass, replace
-from functools import partial
 from typing import Any
 
 import numpy as np
@@ -222,20 +221,6 @@ def _chi2_at(win: _Window, tpl: C.Template, v: float) -> tuple[float, float, np.
     return float(np.sum(win.w[ok] * (win.d[ok] - a * t[ok]) ** 2)), float(a), a * t
 
 
-def _score_candidate(cand: C.Candidate, preps: list[C.Prepared], resolution: float, wave_range, opts,
-                     coarse_step: float, joint: bool) -> float:
-    """Total χ² of one candidate template at its CCF peak in every window (`joint`: near the joint velocity)"""
-    tpl = C.build_template(cand, resolution, wave_range, vsini=opts['vsini'], pad_kms=opts['pad_kms'])
-    rv = np.arange(opts['rv_min'], opts['rv_max'] + 1e-9, coarse_step)
-    wins = [_window(replace(p, mask=p.mask.copy()), opts['highpass_kms']) for p in preps]
-    ccfs = [_ccf_on_grid(w, tpl, rv) for w in wins]
-    lo, hi = _joint(wins, ccfs, rv, resolution, check=False) if joint else (rv[0], rv[-1])
-    sel = (rv >= lo) & (rv <= hi)
-    if not all(np.isfinite(c[sel]).any() for c in ccfs):
-        return np.inf
-    return sum(_chi2_at(w, tpl, float(rv[sel][np.nanargmax(c[sel])]))[0] for w, c in zip(wins, ccfs, strict=True))
-
-
 def _flatten_fit(prep: C.Prepared, tpl: C.Template, v: float, degree: int) -> np.ndarray | None:
     """
     Polynomial (in scaled wavelength) fitted to data / template at velocity v, σ-weighted; None if not possible
@@ -326,10 +311,7 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     dv = min(p.dv for p in preps)
     step = opts['rv_step'] or min(dv / 5., 5.)
     wave_range = (min(p.wave[0] for p in preps), max(p.wave[-1] for p in preps))
-    score = partial(_score_candidate, preps=preps, resolution=resolution, wave_range=wave_range, opts=opts,
-                    coarse_step=max(step, dv / 2.), joint=joint)
-    tpl, flag_grid, tdiag = C.choose_template(METHOD, cands, score, cfg, opts, resolution,
-                                              wave_range, sum(p.n for p in preps), executor, vsini=opts['vsini'])
+    tpl, flag_grid, tdiag = C.fixed_template(METHOD, cands, opts, resolution, wave_range, vsini=opts['vsini'])
     rv = np.arange(opts['rv_min'], opts['rv_max'] + 1e-9, step)
     n_chunks = opts['n_chunks']
     seeds = C.child_seeds(rng, len(preps) * n_chunks)

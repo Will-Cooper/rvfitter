@@ -23,7 +23,7 @@ from ..config import REGIME_EDGES, is_l_dwarf
 from ..constants import C_KMS
 from ..results import FLAGS as _FLAGS
 from ..types import Measurement, MethodResult, NoVelocityError, Region, Spectrum
-from .guidance import grid_names, template_summary
+from .guidance import grid_names
 
 log = logging.getLogger(__name__)
 
@@ -46,13 +46,13 @@ SKIP_KINDS = ('telluric', 'continuum', 'unmodelled')
 
 #: options shared by the template methods (ccf, template_fit)
 TEFF_STEP = 100.  # [K], the spacing of the model grids
+TEFF_WINDOW = 300.  # [K]: Teff is fitted within the prior ± this when templates.teff_range is unset
 TEMPLATE_DEFAULTS: dict[str, Any] = dict(
     resolution=None,  # override the data's R
     rv_min=-500., rv_max=500.,  # search range [km/s]
     rv_step=None,  # RV grid step [km/s]; the default is the method's
     n_chunks=8,  # parallel tasks (fixed, so results do not depend on the executor)
-    template=None, templates=None,  # a rest-frame Spectrum or (wave, flux), or a list of them, instead of the grid
-    teff_window=300.,  # grid candidates within teff_prior ± this [K] when templates.teff_range is unset
+    template=None,  # a rest-frame Spectrum or (wave, flux) instead of the grid
     segment_res=150.,  # split windows longer than this many resolution elements (0: never)
     outlier_k=5.,  # gross-outlier rejection among regions (0: off)
     pad_kms=1500.,  # template coverage beyond the data [km/s]
@@ -417,34 +417,27 @@ def candidates(cfg: Any, opts: Mapping[str, Any]) -> list[Candidate]:
     Template candidates from the method options or the config
 
     - opts['template']: a rest-frame Spectrum, or a (wave, flux) tuple, used alone;
-    - opts['templates']: a list of such;
     - otherwise every configured grid (templates.grid: a name or a list) is opened and its points within the
-      ranges become candidates: teff within teff_range (default teff_prior ± teff_window), log g within
+      ranges become candidates: teff within teff_range (default teff_prior ± TEFF_WINDOW), log g within
       logg_range (default all), and met, alpha and extra axes within their ranges or held at the value nearest
-      their prior/default (templates.met_prior, alpha_prior; extra-axis ranges in templates.ranges). With no
-      point in the ranges, the point nearest teff_prior (and logg_prior, else 5.0 dex) is used (WARNING), unless
-      the priors lie more than one grid step beyond the grid (GridCoverageError).
+      their prior/default (templates.met_prior, alpha_prior; extra-axis ranges in templates.ranges). With
+      templates.teff_prior_err set the Teff is known: only the points at the Teff nearest teff_prior, and with
+      logg_prior too only the nearest point. With no point in the ranges, the point nearest teff_prior (and
+      logg_prior, else 5.0 dex) is used (WARNING). Priors more than one grid step beyond the grid raise
+      GridCoverageError.
     """
-    def as_spec(t, i):
-        if isinstance(t, Spectrum):
-            return t
-        w, f = t
-        return Spectrum(w, f, np.full(len(w), np.nan), None, {'object': f'template{i}'}, 'user')
-
-    if opts.get('template') is not None:
-        s = as_spec(opts['template'], 0)
+    if (t := opts.get('template')) is not None:
+        s = t if isinstance(t, Spectrum) else Spectrum(t[0], t[1], np.full(len(t[0]), np.nan), None,
+                                                       {'object': 'template0'}, 'user')
         return [Candidate(str(s.meta.get('object', 'template')), spectrum=s)]
-    if opts.get('templates'):
-        specs = [as_spec(t, i) for i, t in enumerate(opts['templates'])]
-        return [Candidate(str(s.meta.get('object', f'template{i}')), spectrum=s) for i, s in enumerate(specs)]
     t = cfg.templates
-    teff_range = t.teff_range
-    if teff_range is None and t.teff_prior is not None:
-        teff_range = (t.teff_prior - opts['teff_window'], t.teff_prior + opts['teff_window'])
     out = []
     for name in grid_names(t):
         grid = open_grid(t, name)
-        found = _grid_candidates(t, grid, teff_range)
+        if t.teff_prior_err is not None and t.teff_range is None:  # a range: pinned to a neighbour (star.pin)
+            out += _known_teff(t, grid)
+            continue
+        found = _grid_candidates(t, grid, search_teff_range(t))
         if not found:
             if t.teff_prior is None:
                 raise ValueError(f'{grid.name}: no grid points in the template ranges; widen them or set '
@@ -454,6 +447,45 @@ def candidates(cfg: Any, opts: Mapping[str, Any]) -> list[Candidate]:
             log.warning('%s: no grid points in the prior ranges: using %s', grid.name, point)
             found = [_candidate(grid, point)]
         out += found
+    return out
+
+
+def _known_teff(t: Any, grid: T.TemplateGrid) -> list[Candidate]:
+    """The grid point nearest a measured Teff and log g (templates.teff_prior_err and logg_prior set), or without a
+    log g every candidate at the nearest Teff"""
+    grid.check_covers(prior_request(t, grid))
+    if t.logg_prior is not None:
+        return [_candidate(grid, grid.nearest(t.teff_prior, t.logg_prior, **_axis_priors(t)))]
+    teffs = grid.axis_values('teff')
+    teff = float(teffs[np.argmin(np.abs(teffs - t.teff_prior))])
+    return _grid_candidates(t, grid, (teff, teff))
+
+
+def teff_sigma(t: Any, teff: float) -> float | None:
+    """
+    How far [K] the star's Teff may be from the template's (``teff``): the error of a measured Teff
+    (templates.teff_prior_err) and the rounding to the grid, in quadrature; None when the Teff has no error given
+    """
+    return None if t.teff_prior_err is None else float(np.hypot(t.teff_prior_err, teff - t.teff_prior))
+
+
+def teff_neighbours(cand: Candidate, sigma: float | None = None) -> list[tuple[Candidate, float]]:
+    """
+    The grid points below and above the candidate's Teff (other parameters equal) at which to measure what an error
+    in Teff does, each with the factor that scales its RV change to that error: one grid step and 1 without
+    ``sigma``; with it [K] the points nearest Teff ± sigma (at least one step away) and sigma / their distance
+    """
+    if cand.grid is None or 'teff' not in cand.param_dict:
+        return []
+    axes, points, p = cand.grid.axes, cand.grid.points, cand.param_dict
+    same = points[np.all([np.isclose(points[:, i], p[a]) for i, a in enumerate(axes) if a != 'teff'], axis=0)]
+    d = same[:, axes.index('teff')] - p['teff']
+    out = []
+    for side in (d < -1e-6, d > 1e-6):
+        if side.any():
+            k = int(np.argmin(np.abs(np.abs(d[side]) - (sigma or 0.))))
+            out.append((_candidate(cand.grid, tuple(float(x) for x in same[side][k])),
+                        1. if sigma is None else float(sigma / abs(d[side][k]))))
     return out
 
 
@@ -471,41 +503,6 @@ def _grid_candidates(t: Any, grid: T.TemplateGrid, teff_range: tuple[float, floa
     return [_candidate(grid, p) for p in grid.select(
         teff_range=teff_range, logg_range=t.logg_range, met_range=t.met_range, alpha_range=t.alpha_range,
         ranges=extra, priors=_axis_priors(t))]
-
-
-def _widen_teff(method: str, cands: list[Candidate], scores: list[float], score: Callable[[Candidate], float],
-                cfg: Any, opts: Mapping[str, Any], executor: Executor | None) -> tuple[list[Candidate], list[float]]:
-    """
-    The candidates and scores with the Teff window widened until the best candidate is inside it
-
-    The window teff_prior ± teff_window is a first guess, not a limit: while the best candidate has the lowest or
-    highest Teff searched in its grid and the grid goes on, the grid points of the next teff_window [K] on that side
-    (at least the grid's next Teff) are scored too. A `templates.teff_range` the user set is a limit and is never
-    widened. What is left at an edge afterwards is at the end of the grid (or of that range), and is flagged as
-    before.
-    """
-    t = cfg.templates
-    if t.teff_range is not None or t.teff_prior is None:
-        return cands, scores
-    while True:
-        best = cands[int(np.argmin(scores))]
-        if best.grid is None:
-            return cands, scores
-        searched = sorted({c.param_dict['teff'] for c in cands if c.grid is best.grid})
-        v = best.param_dict['teff']
-        teffs = np.asarray(best.grid.axis_values('teff'), dtype=float)
-        new = []
-        for edge, sign in ((searched[0], -1.), (searched[-1], 1.)):  # one Teff searched: the best fit is at both
-            further = np.abs(teffs[(teffs - edge) * sign > 1e-6] - edge)
-            if np.isclose(v, edge) and len(further):
-                reach = max(opts['teff_window'], float(further.min()))  # at least the grid's next Teff
-                new += _grid_candidates(t, best.grid, tuple(sorted((edge + sign * 1e-6, edge + sign * reach))))
-        if not new:
-            return cands, scores
-        log.info('%s: the best template (%s) is at the edge of the Teff window %g to %g K: also trying %g to %g K',
-                 method, best.label, searched[0], searched[-1], min(c.param_dict['teff'] for c in new),
-                 max(c.param_dict['teff'] for c in new))
-        cands, scores = cands + new, scores + list(pmap(score, new, executor))
 
 
 def prior_request(tcfg: Any, grid: T.TemplateGrid) -> dict[str, float]:
@@ -533,14 +530,13 @@ def search_teff_range(tcfg: Any, margin: float = 0.) -> tuple[float, float] | No
     ``margin``), else None (no prior: the whole grid)"""
     if tcfg.teff_range is not None or tcfg.teff_prior is None:
         return tcfg.teff_range and tuple(tcfg.teff_range)
-    half = TEMPLATE_DEFAULTS['teff_window'] + margin
+    half = TEFF_WINDOW + margin
     return max(tcfg.teff_prior - half, 0.), tcfg.teff_prior + half
 
 
 def download_teff_range(tcfg: Any) -> tuple[float, float] | None:
-    """The Teff range [K] to download: `search_teff_range` and one grid step, which shows whether the fit wants to go
-    beyond the window. Not the whole widening (`_widen_teff`): a model can be a 125 MB download, and a best fit at
-    the edge of the files on disk is reported with the command that fetches more"""
+    """The Teff range [K] to download: `search_teff_range` and one grid step, for the Teff neighbours of the template
+    error term"""
     return search_teff_range(tcfg, margin=TEFF_STEP)
 
 
@@ -607,29 +603,22 @@ def build_template(cand: Candidate, resolution: float, wave_range: tuple[float, 
                     {**spec.meta, **cand.param_dict})
 
 
-def choose_template(method: str, cands: list[Candidate], score: Callable[[Candidate], float], cfg: Any,
-                    opts: Mapping[str, Any], resolution: float, wave_range: tuple[float, float], n_pix: int,
-                    executor: Executor | None, vsini: float = 0.) -> tuple[Template, int, dict]:
-    """
-    The candidate with the lowest `score` (χ²; scored only when there are several), broadened; its grid flags
-    (outside the grid, in a hole, at a Teff edge) and the template diagnostics shared by every window. A Teff
-    window that came from the prior is widened first, while the best candidate sits at its edge (`_widen_teff`)
-    """
-    if len(cands) > 1:
-        cands, scores = _widen_teff(method, cands, list(pmap(score, cands, executor)), score, cfg, opts, executor)
-        best = cands[int(np.argmin(scores))]
-        log.info('%s: template %s chosen by χ² from %d candidates', method, best.label, len(cands))
-    else:
-        best, scores = cands[0], [np.nan]
-    tpl = build_template(best, resolution, wave_range, vsini=vsini, pad_kms=opts['pad_kms'])
-    summary = template_summary(method, cands, scores, best, n_pix, cfg.templates)
+def the_template(method: str, cands: Sequence[Candidate]) -> Candidate:
+    """The one candidate a method measures with; several raise: the template is chosen once per star (`star.fix`),
+    never by a method from its own few windows, where Teff and log g run to unphysical values"""
+    if len(cands) != 1:
+        raise ValueError(f'{method}: {len(cands)} templates, but a velocity is measured with one: fix it first '
+                         '(rvfitter.star.fix), or give one value for each template range')
+    return cands[0]
+
+
+def fixed_template(method: str, cands: Sequence[Candidate], opts: Mapping[str, Any], resolution: float,
+                   wave_range: tuple[float, float], vsini: float = 0.) -> tuple[Template, int, dict]:
+    """The method's one template, broadened, its grid flags (outside the grid, in a hole) and diagnostics"""
+    tpl = build_template(the_template(method, cands), resolution, wave_range, vsini=vsini, pad_kms=opts['pad_kms'])
     flag = ((FLAG_OUTSIDE_GRID if tpl.params.get('outside_grid') else 0)
-            | (FLAG_GRID_HOLE if tpl.params.get('grid_hole') else 0)
-            | (FLAG_PARAM_EDGE if summary['template_at_edge'] else 0))
-    diag = dict(template_summary=summary, **{k: v for k, v in summary.items() if k.startswith('template_')},
-                template=tpl.label, template_params=tpl.params,
-                template_scores=dict(zip([c.label for c in cands], map(float, scores), strict=False)))
-    return tpl, flag, diag
+            | (FLAG_GRID_HOLE if tpl.params.get('grid_hole') else 0))
+    return tpl, flag, dict(template=tpl.label, template_params=tpl.params)
 
 
 def pmap(fn: Callable, items: Sequence, executor: Executor | None = None) -> list:
