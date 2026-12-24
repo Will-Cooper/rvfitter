@@ -251,8 +251,8 @@ Set it only for a local grid without metadata, for the same 82 km/s reason as [`
 The Teff range fitted, [min, max] in K; default unset, which means the [Teff prior](#templates-teff_prior) ± 300 K, or the whole grid without a prior.
 Teff, log g and [M/H] are fitted once per star, to all of the spectrum between the telluric bands; that template is then held, and every method fits only the velocity (and at high R the rotation) with it.
 Choosing the template again in the few narrow windows that give the velocity let one or two lines decide the Teff: 17 of 18 GTC stars of 2000–2900 K were fitted on the Na I 8190 doublet alone and ran to 3000–3200 K.
-The window is never widened: a wider search follows the faults of the models rather than the star.
-A best fit at its limit is flagged `template_param_edge`, with a message to check the spectral type.
+The window is a physical limit and is never widened: one subtype is about 100 K and a spectral type is good to about ± 1, so a fit further from the prior would describe the faults of the models, not the star.
+A best fit at its limit is flagged `template_param_edge`, with a message to check the spectral type; late M dwarfs often end there with NewEra, whose own best match is about 350 K hotter than their spectral type (see [the methods page](methods.md)).
 Give one value (e.g. `teff_range = 3000`) to use only that Teff; it is saved as [3000, 3000].
 
 <a id="templates-logg_range"></a>

@@ -46,7 +46,8 @@ SKIP_KINDS = ('telluric', 'continuum', 'unmodelled')
 
 #: options shared by the template methods (ccf, template_fit)
 TEFF_STEP = 100.  # [K], the spacing of the model grids
-TEFF_WINDOW = 300.  # [K]: Teff is fitted within the prior ± this when templates.teff_range is unset
+TEFF_WINDOW = 300.  # [K]: Teff is fitted within the prior ± this when templates.teff_range is unset. A subtype is
+# about 100 K and a spectral type good to about one, so a star further from its prior would be unphysical
 TEMPLATE_DEFAULTS: dict[str, Any] = dict(
     resolution=None,  # override the data's R
     rv_min=-500., rv_max=500.,  # search range [km/s]

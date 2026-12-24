@@ -2,7 +2,7 @@
 # re-reduction of Cooper et al., in prep.): one OB, two exposures coadded and telluric-corrected; the first exposure's
 # spec1d holds the sky and the star-sky and sky-tie headers.
 # This is the SCIENCE check: the adopted RV (25.1 +/- 2.4 km/s) agrees with the literature 26.2 +/- 2.3 km/s (Burgasser et al. 2015).
-# Needs the template grid (rvfitter templates download --grid bt-settl-cifist --teff 1400 2000); run from this folder:  rvfitter run rvfitter.toml
+# Needs the template grid (rvfitter templates download --grid bt-settl-cifist --teff 1800 2400); run from this folder:  rvfitter run rvfitter.toml
 
 [input]
 paths = ["DENISJ174534.6-164053_tellcorr.fits"]
@@ -14,7 +14,9 @@ correction = "skip"  # the coadd is already heliocentric (PypeIt)
 frame = "heliocentric"
 
 [templates]
-teff_prior = 1700.0  # Teff fitted to this spectrum with the BT-Settl CIFIST grid
+teff_prior = 2088.0  # the published Teff and log g of this star, with the Teff's error: the template is not fitted
+teff_prior_err = 105.0
+logg_prior = 5.0
 grid = "bt-settl-cifist"
 
 [methods]

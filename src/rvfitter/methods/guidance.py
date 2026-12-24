@@ -101,9 +101,10 @@ def _edge_guidance(grid, v: float, direction: str, searched: tuple[float, float]
     where = (f'best Teff {v:g} K ({best.label}) is at the {direction} edge of the Teff searched, '
              f'{searched[0]:g} to {searched[1]:g} K')
     if (v < ghi - 1e-9) if direction == 'high' else (v > glo + 1e-9):  # the grid extends further
-        if prior is not None:  # a wider search would follow the model's faults, not the star
+        if prior is not None:  # further is unphysical for the spectral type
             e.update(action='none', message=f'the best template ({v:g} K) is as far from the expected {prior:.0f} K as '
-                                            'the fit may go: check the spectral type (or the Teff prior)')
+                                            'the fit may go, so the Teff is not well fitted; the RV is kept. Check '
+                                            'the spectral type (or the Teff prior)')
             return e
         lo, hi = searched
         lo, hi = (max(glo, lo - 2 * step), hi) if direction == 'low' else (lo, min(ghi, hi + 2 * step))

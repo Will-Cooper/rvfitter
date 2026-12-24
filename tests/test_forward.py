@@ -140,7 +140,7 @@ def test_injection_recovery_bt_settl():
 @pytest.mark.data
 @pytest.mark.slow
 def test_j1745(caplog):
-    """J1745−1640: RV, vsini and Teff are reported, not tuned"""
+    """J1745−1640: RV and vsini are reported, not tuned"""
     from rvfitter import pipeline, results
     root = os.environ.get('RVFITTER_TESTDATA')
     if not root:
@@ -159,9 +159,8 @@ def test_j1745(caplog):
     res = obj.methods['forward_mcmc']
     for m in res.measurements:
         d = m.diagnostics
-        log.info('%s: %.2f ± %.2f km/s, vsini %.1f ± %.1f, teff %.0f ± %.0f, logg %.2f (flag %d, τ %.0f)',
-                 m.region, m.rv, m.rv_err, d['vsini'], d['vsini_err'], d['teff_post'], d['teff_post_err'],
-                 d['logg_post'], m.flag, np.max(d['tau']))
+        log.info('%s: %.2f ± %.2f km/s, vsini %.1f ± %.1f, template %s (flag %d, τ %.0f)',
+                 m.region, m.rv, m.rv_err, d['vsini'], d['vsini_err'], d['template'], m.flag, np.max(d['tau']))
     total = float(results.to_table([obj]).iloc[0]['rv_total_err'])
     log.info('forward_mcmc %.2f ± %.2f km/s (total %.2f; %d windows; z %.2f, %.2f)', res.rv, res.rv_err,
              total, res.n_regions, abs(res.rv - 26.2) / np.hypot(2.3, res.rv_err),
