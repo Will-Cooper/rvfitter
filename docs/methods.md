@@ -208,6 +208,29 @@ Against literature RVs (N = 18), not applying it gave a median offset of −15.9
 As a result, we recommend that the reduction applies the measured constant and declares it with `calibration.star_sky_applied`; rvfitter no longer applies it.
 We note that on the original reductions, which were not tied to the sky, `auto` was not better than `none` ([Sky correction on the GTC sample](#sky-correction-on-the-gtc-sample): median +1.7 km/s and robust scatter 32.7 km/s, against −5.4 and 29.8 km/s), probably because there the arc distortion, not the slit centring, dominates.
 
+#### One stellar velocity for all telluric nodes
+
+The star's lines and the tellurics in a node pass through the same part of the slit and the same wavelength solution, so the star's velocity relative to the tellurics, Δ, is the same in every node.
+We therefore fit one Δ to all nodes together, and each node then fits only its own telluric velocity and depths at that Δ.
+Δ is a free parameter of the zero point: it never comes from a measured or literature RV.
+Each node counts with −(n/2) ln χ² (n pixels), because the mismatch of the stellar model, not the noise, sets its χ².
+The error of Δ moves all nodes together, so it enters the star − sky error once, as a common term, and does not average down with the number of nodes.
+
+Before this, each node fitted its own stellar velocity, and at R 2602 it could take a chance match: the nodes of 2MASS J1412+1633 put the star at +10 to +91 km/s relative to the tellurics.
+We injected 320 spectra at R 2602 (BT-Settl-CIFIST and SAND templates of 1600–2800 K, S/N 20 and 50, offsets of ±20 km/s, an exact sky) and fitted them with BT-Settl-CIFIST:
+
+| Star's velocity | Offset: bias | Offset: scatter | Offset: pull width | Node: scatter | Largest error of Δ |
+|---|---|---|---|---|---|
+| per node (before) | +0.52 km/s | 1.61 km/s | 1.18 | 6.8 km/s | 251 km/s |
+| shared | +0.52 km/s | 1.51 km/s | 1.20 | 4.7 km/s | 19 km/s |
+
+On the 58 GTC spectra whose star − sky offset had been applied, 14 offsets change by more than 3 km/s and one (2MASS J1532+2611) by more than its error.
+Against the offsets measured on the acquisition images (N = 42) the agreement does not change significantly: the median difference is −2.5 km/s (−3.9 before), the robust scatter 9.8 km/s (9.6) and the Spearman coefficient +0.66 (+0.62).
+2MASS J1412+1633 stays an outlier (−31 ± 15 km/s, −2 km/s on the image), and its nodes now disagree openly (p = 0.004) instead of hiding the disagreement in their stellar velocities.
+We note that the shared velocity is 25 km/s (median, robust scatter 18 km/s) above the RV of the same stars' own lines, as the per-node velocities were (24 and 32 km/s), so the stellar models are systematically wrong in the telluric bands and Δ is not an RV.
+
+`telluric_ref` measures exactly this Δ in each segment and compares the segments, so there each segment keeps its own, within the range that they support together.
+
 ## Sky and star zero points across the slit
 
 We audited the GTC/OSIRIS R2500I spectra of J1745−1640 and Ross 640 (night of 2015 August 3) to set the zero-point error budget.

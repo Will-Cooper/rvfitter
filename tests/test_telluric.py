@@ -20,6 +20,7 @@ from rvfitter import broadening, config, medium, systematics
 from rvfitter.calibration import sky_zeropoint, telluric
 from rvfitter.calibration import telluric_zeropoint as TZ
 from rvfitter.calibration import wavelength_correction as wcorr
+from rvfitter.methods._common import template_from_spectrum
 from rvfitter.types import Region, Spectrum
 from synth import make_template
 
@@ -183,21 +184,42 @@ def test_recovers_zero_point_and_distortion(frame_kms):
     assert np.isfinite(dv) and err > 0
 
 
-def test_a_node_takes_the_lower_of_two_minima():
-    """The better solution (−35, +57 km/s) looks worse than the other (+9, −61) while the tellurics are at zero lag,
-    where the search starts; seen in the 9300 Å water band of 2MASS J1412+1633, whose zero point jumped by 45 km/s"""
-    class TwoMinima(TZ._Fitter):
-        def __init__(self):
-            self.seg, self.names, self.star, self.a0 = None, [], True, {}
-            self.max_lag, self.star_range = 150., (-400., 400.)
+def _template(star):
+    toy = Spectrum(star[0], star[1], np.full(len(star[0]), np.nan), None, {'object': 'toy'}, 'toy')
+    return template_from_spectrum(toy, R, (7300., 10150.))
 
-        def chi2(self, vt, vs, p):
-            def bowl(vt0, vs0, depth):
-                return -depth * np.exp(-0.5 * (((vt - vt0) / 20.) ** 2 + ((vs - vs0) / 30.) ** 2))
-            return 100. + bowl(-35., 57., 11.) + bowl(9., -61., 10.)
 
-    fit = TwoMinima().best(11.5)
-    assert (fit['vt'], fit['vs']) == pytest.approx((-35., 57.), abs=0.5)
+def test_star_has_one_velocity_in_all_nodes(star):
+    """At R 2500 a node alone took chance matches of the star up to 90 km/s from the others, and its telluric velocity
+    moved with them; seen in 2MASS J1412+1633, whose star - sky offset jumped by 45 km/s"""
+    template = _template(star)
+    dv, err = [], []
+    for k in range(4):
+        spec = _observed(rv_star=30., star=star, snr=15., rng=np.random.default_rng(k))
+        zp = TZ.measure(spec, resolution=R, template=template)
+        used = [s for s in zp.segments if s['used']]
+        assert len(used) >= 4 and len({s['star_minus_tell'] for s in used}) == 1
+        assert abs(used[0]['star_minus_tell'] - 30.) < 4. * used[0]['star_minus_tell_err']
+        assert zp.node_common == pytest.approx([s['err_common'] for s in used]) and np.all(zp.node_common != 0.)
+        dv += [s['dv'] - _dv_true(s['centre']) for s in used]
+        err += [s['err'] for s in used]
+    assert np.max(np.abs(np.array(dv) / err)) < 4.5
+
+
+def test_common_error_does_not_average_down():
+    err, common = np.full(4, 5.), np.full(4, 3.)
+    alone = TZ._fit_constant_dar(np.zeros(4), TZ._covariance(err, np.zeros(4)), None, None)
+    shared = TZ._fit_constant_dar(np.zeros(4), TZ._covariance(err, common), None, None)
+    assert alone['var_a'] == pytest.approx(25. / 4) and shared['var_a'] == pytest.approx(16. / 4 + 9.)
+
+
+def test_segment_scan_is_the_fit_chi2(star):
+    spec = _observed(rv_star=30., star=star)
+    *_, usable = TZ._segments(spec, None, R, 250., 2, 150., _template(star), None)
+    lags, deltas = np.arange(-40., 41., 20.), np.arange(-100., 101., 20.)
+    c2 = usable[0].scan(lags, deltas, 1.2, 4., R)
+    direct = [[usable[0].chi2(v, v + d, 1.2, 4., R) for d in deltas] for v in lags]
+    assert c2 == pytest.approx(np.array(direct), rel=1e-6)
 
 
 def test_estimates_resolution_from_tellurics():
