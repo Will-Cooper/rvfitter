@@ -230,6 +230,8 @@ Against the offsets measured on the acquisition images (N = 42) the agreement do
 We note that the shared velocity is 25 km/s (median, robust scatter 18 km/s) above the RV of the same stars' own lines, as the per-node velocities were (24 and 32 km/s), so the stellar models are systematically wrong in the telluric bands and Δ is not an RV.
 
 `telluric_ref` measures exactly this Δ in each segment and compares the segments, so there each segment keeps its own, within the range that they support together.
+The search now scans the star's velocity relative to the tellurics and the telluric velocity together, and no longer lets a segment's telluric velocity run away at a bounded stellar one.
+On the 69 UVES spectra whose cluster RV we could reproduce without the full pipeline, the `telluric_ref` RV changes by 0.06 km/s (median), and by more than its error in 14; its difference from `template_fit` stays the same (median +0.7 km/s, robust scatter 0.7 km/s).
 
 ## Sky and star zero points across the slit
 
