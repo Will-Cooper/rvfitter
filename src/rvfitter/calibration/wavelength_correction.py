@@ -51,6 +51,7 @@ ZP_FLAGS: dict[str, int] = {
     'wave_rms_assumed': 131072,  # no arc RMS in the file: calibration.wave_rms_kms or the instrument-typical value
     'frame_unknown': 262144,  # velocity_frame.correction auto could not tell the input frame: nothing applied
     'seeing_header': 4194304,  # no trace FWHM: the slit prior uses the header's seeing (TEL IA FWHM or TEL AMBI FWHM)
+    'telluric_unmeasured': 16777216,  # tried, but no usable telluric line: sys_wavezp has the star anywhere in the slit
     'wavezp_arc_only': 524288,  # neither the sky nor the tellurics can be measured: sys_wavezp is only the arc RMS
     'template_windows_none': 1048576,  # no window usable at all three templates: sys_template is NaN
     'template_neighbour_failed': 2097152,  # a Teff neighbour of the best template could not be fitted: sys_template NaN
@@ -94,10 +95,10 @@ def _assume_arc(spec: Spectrum, cfg: Any, name: str, info: dict) -> Spectrum:
 
 
 def _warn_unapplied(name: str, what: str, zp_kms: float, zp_err: float, span: tuple[float, float]) -> None:
-    """WARNING for a measured zero point beyond 3σ: rvfitter leaves it in the wavelengths and out of the errors"""
+    """WARNING for a measured zero point beyond 3σ: rvfitter leaves it in the wavelengths and counts it as an error"""
     if abs(zp_kms) > 3. * zp_err:
         log.warning('%s: the %s say the wavelength solution is offset by %+.1f ± %.1f km/s (%.0f-%.0f Å); rvfitter '
-                    'does not change wavelengths and that offset is not in the errors (correct it in the reduction)',
+                    'does not change wavelengths, so sys_wavezp includes that offset (correct it in the reduction)',
                     name, what, zp_kms, zp_err, *span)
 
 
@@ -333,6 +334,8 @@ def measure(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '') -> tuple[Sp
                 _check_sky_source(raw, tsrc, name, source)
             if _shift_known(tsrc, 'telluric', name, info):
                 tzp = _telluric_zeropoint(tsrc, cfg, name)
+                if tzp is None and zp is None:
+                    spec = _star_anywhere_in_slit(spec, cfg, name, info)
             elif zp is None:
                 info['zp_flags'] |= ZP_FLAGS['wavezp_arc_only']
     # inputs of the slit-centring prior and of the DAR (always reported when available): the target's own spec1d
@@ -360,16 +363,37 @@ def measure(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '') -> tuple[Sp
                 info['zp_flags'] |= ZP_FLAGS['star_sky_inconsistent']
             spec = replace(spec, meta={**spec.meta, 'star_minus_sky': ss})
     log.info('%s: wavelengths unchanged%s', name,
-             "; only the measured curve's uncertainty (not its value) is counted in sys_wavezp" if zp or tzp else '')
+             '; the measured shift and its uncertainty are counted in sys_wavezp' if zp or tzp else '')
     if zp is not None:
         _warn_unapplied(name, 'OH sky lines', zp.zp_kms, zp.zp_err, zp.main_span)
     if tzp is not None:
         _warn_unapplied(name, 'telluric lines', tzp.zp_kms, tzp.zp_err, (tzp.node_wave.min(), tzp.node_wave.max()))
-    if np.isfinite(info['zp_star_sky']) and not _star_sky_done(spec, cfg, name, info):
-        log.info('%s: the measured star - sky offset %+.1f ± %.1f km/s (%d nodes) is not applied: its value is not '
-                 'an error; the slit-centring prior is used instead', name, info['zp_star_sky'],
+    if np.isfinite(info['zp_star_sky']) and _star_sky_done(spec, cfg, name, info):
+        spec = replace(spec, meta={**spec.meta, 'star_sky_applied': True})  # only the sky's shift is left
+    elif np.isfinite(info['zp_star_sky']):
+        log.info('%s: the measured star - sky offset %+.1f ± %.1f km/s (%d nodes) is not applied: it is part of '
+                 "the star's telluric shift, an error in sys_wavezp", name, info['zp_star_sky'],
                  info['zp_star_sky_err'], info['zp_star_sky_n'])
     return spec, info
+
+
+def _star_anywhere_in_slit(spec: Spectrum, cfg: Any, name: str, info: dict) -> Spectrum:
+    """
+    The tellurics were tried and do not give the star's shift: ``meta['star_in_slit_kms']`` is the shift's standard
+    deviation for a star anywhere in the slit, whose width is one resolution element: c/(R √12) (WARNING, zp flag
+    telluric_unmeasured). Without a slit or a known R there is no such bound: the arc RMS alone (wavezp_arc_only)
+    """
+    resolution = cfg.input.resolution or spec.resolution
+    if spec.meta.get('no_slit') or cfg.calibration.zero_point_known or not resolution:
+        info['zp_flags'] |= ZP_FLAGS['wavezp_arc_only']
+        log.warning('%s: the telluric lines do not give the shift of the wavelengths; sys_wavezp is the arc RMS, a '
+                    'lower bound', name)
+        return spec
+    kms = float(C_KMS / resolution / np.sqrt(12.))
+    info['zp_flags'] |= ZP_FLAGS['telluric_unmeasured']
+    log.warning('%s: the telluric lines do not give the shift of the wavelengths, so sys_wavezp allows for a star '
+                'anywhere in the slit: %.1f km/s', name, kms)
+    return replace(spec, meta={**spec.meta, 'star_in_slit_kms': kms})
 
 
 def setting_value(value: Any, spec: Spectrum) -> Any:

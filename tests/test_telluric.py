@@ -10,6 +10,7 @@ stellar lines at λ_rest·D(rv)·D(Δv(λ)) (the same distortion, as for light s
 convolved with the LSF and averaged over the pixels.
 """
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -335,8 +336,8 @@ def test_unmeasured_constant_uses_slit_prior(caplog):
     assert 'unconstrained' in t2['term'] and 'absolute wavelength zero point is unconstrained' in caplog.text
 
 
-def test_measured_offset_value_never_enters_the_error(monkeypatch):
-    """A measured star - sky constant (0 or 60 km/s) gives the same error terms: never its value"""
+def test_unapplied_star_shift_enters_sys_wavezp_only(monkeypatch):
+    """The star's own shift, which is not applied, is an error of the RV: it enters sys_wavezp, not the slit prior"""
     terms = []
     for constant in (0., 60.):
         raw = _star_and_sky(constant)
@@ -352,7 +353,7 @@ def test_measured_offset_value_never_enters_the_error(monkeypatch):
         terms.append((term['value'], systematics.wavelength_zero_point(spec, wave=at)))
     (s0, w0), (s60, w60) = terms
     assert s0 == pytest.approx(s60) and s0 < 40.  # the slit prior both times
-    assert w0 == pytest.approx(w60, rel=1e-6)
+    assert w60 > 45. and w0 < w60 - 30.  # the star's telluric lines carry the constant, not the sky lines
 
 
 def _no_sky_input(corrected=None) -> Spectrum:
@@ -376,6 +377,35 @@ def test_telluric_curve_measured_from_an_uncorrected_input_without_sky():
     assert not info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
     np.testing.assert_array_equal(spec.wave, raw.wave)
     assert systematics.wavelength_zero_point(spec) > wcorr.arc_kms(spec)
+
+
+def test_unapplied_telluric_shift_is_counted_in_the_error():
+    """A spectrum shifted by 25 km/s has an RV wrong by 25 km/s, so its sys_wavezp is at least that"""
+    terms = {}
+    for shift in (0., 25.):
+        raw = _observed(lambda w, s=shift: np.full_like(np.asarray(w, float), s))
+        raw = replace(raw, meta={**raw.meta, 'telluric_corrected': False})
+        spec, info = wcorr.measure(raw, raw, _arc_cfg(), 'X')
+        assert abs(info['zp_tell_kms'] - shift) < 3. * info['zp_tell_err'] + 1.
+        terms[shift] = [systematics.wavelength_zero_point(spec, wave=w) for w in (None, np.array([8190., 8520.]))]
+    assert all(24. < t < 32. for t in terms[25.]) and all(t < 12. for t in terms[0.])
+
+
+def test_unmeasurable_tellurics_allow_for_a_star_anywhere_in_the_slit(monkeypatch, caplog):
+    """No usable telluric segment: the arc RMS says nothing about the star's shift, the slit width does"""
+    raw = _no_sky_input(corrected=False)
+    monkeypatch.setattr(wcorr, '_telluric_zeropoint', lambda *a, **k: None)
+    cfg = _arc_cfg()
+    cfg.input.resolution = 3000.
+    spec, info = wcorr.measure(raw, raw, cfg, 'X')
+    names = wcorr.zp_flag_names(info['zp_flags'])
+    assert 'telluric_unmeasured' in names and 'wavezp_arc_only' not in names
+    assert systematics.wavelength_zero_point(spec) == pytest.approx(299792.458 / 3000. / np.sqrt(12.))
+    assert any(r.levelname == 'WARNING' and 'anywhere in the slit' in r.message for r in caplog.records)
+    cfg.calibration.zero_point_known = True  # a fibre has no slit to sit in: the arc RMS is all there is
+    spec, info = wcorr.measure(raw, raw, cfg, 'X')
+    assert info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
+    assert systematics.wavelength_zero_point(spec) == pytest.approx(wcorr.arc_kms(spec))
 
 
 @pytest.mark.parametrize('offset, warned', [(15., True), (0., False)])

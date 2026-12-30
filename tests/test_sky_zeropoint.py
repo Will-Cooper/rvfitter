@@ -93,11 +93,10 @@ def test_measure_never_changes_the_spectrum(caplog):
     assert abs(info['zp_sky_kms'] - np.mean(_dv_true(np.linspace(7900., 8800.)))) < 4.
     assert 'sky_zeropoint' in out.meta and 'wavelength_correction' not in out.meta
     assert np.isnan(info['zp_star_sky']) and not {'mode', 'applied', 'sky_tests'} & set(info)
-    assert 'rvfitter does not change wavelengths and that offset is not in the errors' in caplog.text
+    assert 'rvfitter does not change wavelengths, so sys_wavezp includes that offset' in caplog.text
     from rvfitter import systematics
-    # a measured offset's value is never an error: only the curve's uncertainty is counted
-    assert systematics.wavelength_zero_point(out) == pytest.approx(info['zp_sky_err'])
-    assert systematics.wavelength_zero_point(out) < abs(info['zp_sky_kms'])
+    # the offset is left in the wavelengths, so it is an error of the RV, with its uncertainty
+    assert systematics.wavelength_zero_point(out) == pytest.approx(np.hypot(info['zp_sky_err'], info['zp_sky_kms']))
     nosky = Spectrum(raw.wave, raw.flux, raw.sigma, raw.resolution, {}, 'x')
     _, info_n = wcorr.measure(nosky, nosky, config.Config(), 'X')
     assert info_n['zp_flags'] & wcorr.ZP_FLAGS['no_sky'] and np.isnan(info_n['zp_sky_kms'])
@@ -143,12 +142,11 @@ def test_wavelength_zero_point_systematic():
     raw = _sky_spectrum()
     c = Z.measure(raw).as_dict()
     spec = replace(raw, meta={**raw.meta, 'sky_zeropoint': c})
-    assert systematics.wavelength_zero_point(spec) == pytest.approx(c['zp_sky_err'])
-    # at the measurements' wavelengths: the curve's own error there, with the curve-model spread
+    assert systematics.wavelength_zero_point(spec) == pytest.approx(np.hypot(c['zp_sky_err'], c['zp_sky_kms']))
+    # at the measurements' wavelengths: the curve's shift and error there, with the curve-model spread
     lam = np.array([8190., 8520.])
     at = systematics.wavelength_zero_point(spec, wave=lam)
-    expect = np.hypot(np.sqrt(np.mean(Z.curve_at(c, lam)[1] ** 2)), c['zp_sky_model_spread'])
-    assert at == pytest.approx(expect)
-    assert at < np.min(np.abs(_dv_true(lam)))  # never the offset's value
+    dv, err = Z.curve_at(c, lam)
+    assert at == pytest.approx(np.sqrt(np.mean(dv ** 2) + np.mean(err ** 2) + c['zp_sky_model_spread'] ** 2))
     big = Spectrum(spec.wave, spec.flux, spec.sigma, 1600., {**spec.meta, 'wave_rms': 2.}, 'x')
     assert systematics.wavelength_zero_point(big) == pytest.approx(299792.458 * 2. / np.median(spec.wave))
