@@ -391,6 +391,13 @@ def test_unapplied_telluric_shift_is_counted_in_the_error():
     assert all(24. < t < 32. for t in terms[25.]) and all(t < 12. for t in terms[0.])
 
 
+def test_without_the_telluric_model_the_arc_rms_is_flagged_as_all_there_is(monkeypatch):
+    raw = _no_sky_input(corrected=False)
+    monkeypatch.setattr(wcorr.telluric, 'available', lambda *a, **k: False)
+    _, info = wcorr.measure(raw, raw, _arc_cfg(), 'X')
+    assert {'telluric_unavailable', 'wavezp_arc_only'} <= set(wcorr.zp_flag_names(info['zp_flags']))
+
+
 def test_unmeasurable_tellurics_allow_for_a_star_anywhere_in_the_slit(monkeypatch, caplog):
     """No usable telluric segment: the arc RMS says nothing about the star's shift, the slit width does"""
     raw = _no_sky_input(corrected=False)

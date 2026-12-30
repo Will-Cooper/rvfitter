@@ -327,6 +327,8 @@ def measure(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '') -> tuple[Sp
         if not telluric.available():
             tsrc = None
             info['zp_flags'] |= ZP_FLAGS['telluric_unavailable']
+            if zp is None:
+                info['zp_flags'] |= ZP_FLAGS['wavezp_arc_only']
             log.warning('%s: telluric zero point skipped: %s', name, telluric.unavailable_message())
         else:
             if source:
