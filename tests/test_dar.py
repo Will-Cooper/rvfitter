@@ -45,7 +45,8 @@ def test_dar_velocity_scale():
 
 def _tell(waves, dv, err):
     segs = [dict(band='H2O', wmin=w - 100., wmax=w + 100., used=True) for w in waves]
-    return TZ.TelluricZeroPoint(np.asarray(waves, float), np.asarray(dv, float), np.full(len(waves), err), segs)
+    return TZ.TelluricZeroPoint(np.asarray(waves, float), np.asarray(dv, float), np.full(len(waves), err),
+                                np.zeros(len(waves)), segs)
 
 
 @pytest.mark.parametrize('s_true', [-0.8, 0.05, 0.6])
