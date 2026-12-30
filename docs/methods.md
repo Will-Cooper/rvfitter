@@ -229,6 +229,9 @@ Against the offsets measured on the acquisition images (N = 42) the agreement do
 2MASS J1412+1633 stays an outlier (−31 ± 15 km/s, −2 km/s on the image), and its nodes now disagree openly (p = 0.004) instead of hiding the disagreement in their stellar velocities.
 We note that the shared velocity is 25 km/s (median, robust scatter 18 km/s) above the RV of the same stars' own lines, as the per-node velocities were (24 and 32 km/s), so the stellar models are systematically wrong in the telluric bands and Δ is not an RV.
 
+A segment that measures nothing has no say in Δ or in the zero point, and the others are fitted again without it: one whose fitted tellurics are shallower than 5 per cent, whose telluric velocity is beyond the slit (one resolution element, or the Earth's 30 km/s where that is larger, for a wrongly stated frame), or whose own best stellar velocity is at the edge of the search range.
+Without this, the 42 Å of the 7250 Å band left in the X-shooter spectra of the validation (cut at 7300 Å) gave zero points of up to ± 140 km/s, and total errors of up to 82 km/s.
+
 `telluric_ref` measures exactly this Δ in each segment and compares the segments, so there each segment keeps its own, within the range that they support together.
 The search now scans the star's velocity relative to the tellurics and the telluric velocity together, and no longer lets a segment's telluric velocity run away at a bounded stellar one.
 On the 69 UVES spectra whose cluster RV we could reproduce without the full pipeline, the `telluric_ref` RV changes by 0.06 km/s (median), and by more than its error in 14; its difference from `template_fit` stays the same (median +0.7 km/s, robust scatter 0.7 km/s).

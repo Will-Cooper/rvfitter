@@ -206,6 +206,33 @@ def test_star_has_one_velocity_in_all_nodes(star):
     assert np.max(np.abs(np.array(dv) / err)) < 4.5
 
 
+def test_segment_without_tellurics_in_its_fit_is_not_a_node(star):
+    """X-shooter's 40 Å of the 7250 Å band fitted with no water at all gave a zero point of +54 km/s"""
+    spec = _observed(rv_star=30., star=star, snr=50.)
+    bare = (spec.wave > 8100.) & (spec.wave < 8400.)
+    clear = telluric.transmission(spec.wave[bare] / broadening.doppler_factor(_dv_true(spec.wave[bare])), AIRMASS, PWV,
+                                  resolution=R)
+    spec.flux[bare] /= clear
+    zp = TZ.measure(spec, resolution=R, template=_template(star))
+    (empty,) = [s for s in zp.segments if s['band'] == 'H2O 8200']
+    assert not empty['used'] and 'fitted telluric depth' in empty['reason']
+    used = [s for s in zp.segments if s['used']]
+    assert len(used) >= 3 and all(abs(s['dv'] - _dv_true(s['centre'])) < 4. * s['err'] for s in used)
+
+
+def test_telluric_velocity_beyond_the_slit_is_not_a_node(star):
+    """The star cannot sit further from the slit's centre than about one resolution element: X-shooter's 40 Å of the
+    7250 Å band gave -113 km/s at R 14000"""
+    def one_band_off(wave):
+        return np.where((wave > 8100.) & (wave < 8400.), 80., 0.)
+    spec = _observed(dv_func=one_band_off, star=star, rv_star=30., snr=50., resolution=8000., pixel=0.45)
+    toy = Spectrum(star[0], star[1], np.full(len(star[0]), np.nan), None, {'object': 'toy'}, 'toy')
+    zp = TZ.measure(spec, resolution=8000., template=template_from_spectrum(toy, 8000., (7300., 10150.)))
+    (off,) = [s for s in zp.segments if s['band'] == 'H2O 8200']
+    assert not off['used'] and 'beyond the slit' in off['reason']
+    assert zp.n_used >= 3 and np.all(np.abs(zp.node_dv) < 4. * zp.node_err)
+
+
 def test_common_error_does_not_average_down():
     err, common = np.full(4, 5.), np.full(4, 3.)
     alone = TZ._fit_constant_dar(np.zeros(4), TZ._covariance(err, np.zeros(4)), None, None)

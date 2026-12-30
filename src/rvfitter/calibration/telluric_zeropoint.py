@@ -41,6 +41,7 @@ __all__ = ['TelluricZeroPoint', 'measure', 'star_minus_sky_direct', 'node_window
 
 log = logging.getLogger(__name__)
 
+_EARTH_KMS = 30.  # the Earth's orbital speed: the largest barycentric correction
 _A_BOUNDS = {'dry': (0.2, 10.), 'h2o': (0.005, 200.)}  # airmass; airmass × PWV [mm]
 _AIRMASS_DEFAULT = 1.2  # starting airmass without a header value (the scalings are fitted)
 _R_GUESS = 3000.  # resolving power used to size the segments before R is known or estimated
@@ -398,7 +399,27 @@ def _result(fitter: _Fitter, out: dict, fit: dict, cv: dict) -> dict:
                 reason='ok', a_dry=a['dry'], a_h2o=a['h2o'], n_pix=n)
 
 
-def _own_fits(fitters: list[_Fitter], outs: list[dict]) -> list[dict]:
+def _unusable(fitter: _Fitter, fit: dict, own: dict, min_depth: float) -> str | None:
+    """
+    Why a segment does not measure the zero point, or None: its fitted tellurics are too shallow (their velocity is then
+    that of anything else in the segment), they lie further off than the star can sit from the slit's centre (one
+    resolution element) or a wrongly stated frame puts it (`_EARTH_KMS`), or its `own` best stellar velocity is at the
+    edge of the search range
+    """
+    limit = max(_EARTH_KMS, C_KMS / fitter.resolution)
+    if abs(fit['vt']) > limit:
+        return f"telluric velocity {fit['vt']:+.0f} km/s is beyond the slit (± {limit:.0f} km/s)"
+    a = fitter.scalings(fit['p'])
+    depth = max(fitter.seg.depth(k, a[k], fitter.resolution) for k in fitter.names)
+    if depth < min_depth:
+        return f'fitted telluric depth {depth:.3f} < {min_depth}'
+    lo, hi = fitter.star_range
+    if fitter.star and not lo + fitter.step < own['vs'] - own['vt'] < hi - fitter.step:
+        return 'stellar velocity at the edge of the search range'
+    return None
+
+
+def _own_fits(fitters: list[_Fitter], outs: list[dict], min_depth: float) -> list[dict]:
     """Each segment fitted alone, with a stellar velocity of its own when it has a template"""
     results = []
     for f, out in zip(fitters, outs, strict=True):
@@ -406,10 +427,8 @@ def _own_fits(fitters: list[_Fitter], outs: list[dict]) -> list[dict]:
         out = dict(out, n_clipped=f.clip(fit))
         if out['n_clipped']:
             fit = f.best()
-        delta = fit['vs'] - fit['vt']
-        if f.star and not f.star_range[0] + f.step < delta < f.star_range[1] - f.step:
-            results.append(dict(out, dv=fit['vt'], v_star=fit['vs'],
-                                reason='stellar velocity at the edge of the search range'))
+        if reason := _unusable(f, fit, fit, min_depth):
+            results.append(dict(out, dv=fit['vt'], v_star=fit['vs'], reason=reason))
             continue
         cv = f.curvature(fit, _curvature_step(f.resolution))
         res = _result(f, out, fit, cv)
@@ -424,14 +443,15 @@ def _own_fits(fitters: list[_Fitter], outs: list[dict]) -> list[dict]:
     return results
 
 
-def _shared_star(fitters: list[_Fitter], outs: list[dict]) -> list[dict]:
+def _shared_star(fitters: list[_Fitter], outs: list[dict], min_depth: float) -> list[dict]:
     """
     The segments fitted with one velocity Δ of the star relative to the tellurics, which maximises their summed ln L
 
     Δ is searched over the whole range with every telluric velocity free, in rounds with the τ scalings, then refined
     with everything else re-optimised. Its error comes from the curvature of ln L, times √(S/(n − 1)) when the n
     segments' own optima lie S = 2Σ Δln L > n − 1 above the shared one. An error in Δ moves every node by its slope
-    dv/dΔ, all together: `err_common` (signed), included in `err`.
+    dv/dΔ, all together: `err_common` (signed), included in `err`. A segment which measures nothing (`_unusable`) has
+    no say in Δ: the others are fitted again without it.
     """
     ps, delta, clipped = [f.p0 for f in fitters], np.nan, None
     for _ in range(_MAX_ROUNDS):
@@ -470,6 +490,15 @@ def _shared_star(fitters: list[_Fitter], outs: list[dict]) -> list[dict]:
     delta += float(offset)
     fits = [f.at(delta, row[2]['vt'], row[2]['p']) for f, row in zip(fitters, rows, strict=True)]
     own = [f.best(fit['p']) for f, fit in zip(fitters, fits, strict=True)]
+    reasons = [_unusable(f, fit, o, min_depth) for f, fit, o in zip(fitters, fits, own, strict=True)]
+    if any(reasons):
+        kept = [i for i, reason in enumerate(reasons) if reason is None]
+        results = [dict(out, dv=fit['vt'], reason=reason) for out, fit, reason in zip(outs, fits, reasons, strict=True)]
+        if kept:
+            again = _shared_star([fitters[i] for i in kept], [outs[i] for i in kept], min_depth)
+            for i, res in zip(kept, again, strict=True):
+                results[i] = res
+        return results
     disagreement = 2. * sum(max(0., f.ln_like(o['chi2']) - f.ln_like(fit['chi2']))
                             for f, o, fit in zip(fitters, own, fits, strict=True))
     n = len(fitters)
@@ -501,7 +530,7 @@ def _fit_segments(segs: Sequence[_Segment | None], resolution: float, airmass: f
             where.append(i)
     if fitters:
         fit = _shared_star if fitters[0].star and not own_star else _own_fits
-        for i, res in zip(where, fit(fitters, outs), strict=True):
+        for i, res in zip(where, fit(fitters, outs, min_depth), strict=True):
             results[i] = res
     return results
 
@@ -633,6 +662,7 @@ def measure(spectrum: Spectrum, regions: Sequence[Region] | None = None, *, reso
     `regions` of kind 'telluric' replace the catalogue's bands. `resolution` defaults to `spectrum.resolution`,
     else is estimated from the telluric lines (a `template` needs it known). `seg_width` [Å] caps the segments,
     `degree` is the Legendre continuum degree, a species is fitted only where its model depth exceeds `min_depth`,
+    and a segment is used only if the fitted depth does too,
     and `max_lag_kms` / `star_rv_range` [km/s] bound the telluric velocity and the star's relative to it. `template`
     is a rest-frame stellar template at the data's resolution with ``at(wave, v)``. Catalogue bands that are not a safe
     reference at `teff` [K] are skipped. The fit is repeated with every template in `spread_templates`,
