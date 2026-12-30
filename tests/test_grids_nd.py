@@ -270,14 +270,14 @@ def seven_teffs(tmp_path, monkeypatch):
 
 
 def test_the_star_is_fitted_once_near_its_prior(seven_teffs):
-    """Teff is fitted within TEFF_WINDOW of the prior and no further; at that limit the user is told what to check"""
+    """Teff is fitted within TEFF_WINDOW of the prior and no further; that limit is flagged, without advice"""
     _, _, found = _star_at(seven_teffs, 2200., teff_prior=2000.)
     assert found.candidate.param_dict['teff'] == 2200. and not found.flag
     assert found.cfg.templates.teff_range == (2200., 2200.) and found.cfg.templates.teff_prior == 2000.
     _, _, limit = _star_at(seven_teffs, 2400., teff_prior=1900.)
     assert limit.candidate.param_dict['teff'] == 2200. and limit.flag == results.FLAGS['template_param_edge']
-    (edge,) = limit.diagnostics['template_summary']['edges']
-    assert edge['action'] == 'none' and 'Check the spectral type' in edge['message']
+    summary = limit.diagnostics['template_summary']
+    assert summary['template_at_edge'] and summary['edges'] == []
 
 
 def test_a_measured_teff_is_used_as_given(seven_teffs, monkeypatch):
