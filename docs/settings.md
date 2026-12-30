@@ -482,7 +482,8 @@ The full analysis is in [methods.md](methods.md#wavelength-zero-point-of-the-gtc
 ### The wavelength zero point (no correction)
 
 rvfitter does not correct the wavelengths (the option `calibration.wavelength_correction` was removed; a config that still has it raises an error saying so).
-It measures the OH sky curve Δv(λ) when a sky spectrum exists, and, when `calibration.telluric_source` is given (or, with no sky spectrum, when the input is known to be uncorrected, e.g. a PypeIt spec1d), the star's telluric zero point and the star − sky constant; these are reported (`zp_sky_*`, `zp_tell_*`, `zp_star_sky*`, `zp_flags`) and their uncertainties, not their values, enter the errors.
+It measures the OH sky curve Δv(λ) when a sky spectrum exists, and, when `calibration.telluric_source` is given (or, with no sky spectrum, when the input is known to be uncorrected, e.g. a PypeIt spec1d), the star's telluric zero point and the star − sky constant; these are reported (`zp_sky_*`, `zp_tell_*`, `zp_star_sky*`, `zp_flags`) and enter the errors: a shift that stays in the wavelengths is an error of the RV, so `sys_wavezp` holds its value and its uncertainty.
+When the tellurics are tried but cannot be measured, `sys_wavezp` allows for a star anywhere in the slit, c/(R √12) (WARNING, `zp_flags` bit `telluric_unmeasured`, 16777216).
 Without a sky spectrum, a `telluric_source` or evidence that the input is uncorrected, `sys_wavezp` is the arc RMS only, a lower bound (WARNING, `zp_flags` bit `wavezp_arc_only`, 524288).
 We removed the correction because on the GTC sample of 20 objects with literature RVs the sky correction gave no significant improvement ([methods.md](methods.md#sky-correction-on-the-gtc-sample)), and because arc-lamp solutions can be distorted by tens of km/s with a small arc RMS (on the GTC/OSIRIS spectrum of J1745−1640 the sky shows +5 to +38 km/s over 7700–8950 Å), which is for the reduction to correct.
 On 75 GTC/OSIRIS R2500I exposures whose wavelengths were already tied to the OH sky lines in the reduction, applying the star − sky constant brought the RVs of the 18 objects with literature values from a median offset of −15.9 to about −2.5 km/s ([methods.md](methods.md#the-star--sky-constant-on-sky-tied-spectra)); we therefore recommend applying it in the reduction and declaring it with [`calibration.star_sky_applied`](#calibration-star_sky_applied).
@@ -511,7 +512,7 @@ The sky curve is still measured and reported (`zp_sky_*`) as a check, and `wavez
 ### `calibration.star_sky_applied`
 
 Whether the reduction already applied the star − sky offset: true, false, or `"header:KEY"` (a true/false card read per spectrum); default false.
-When true, the measured constant (when `calibration.telluric_source` is given) is only a check, logged and reported, and `sys_star_sky` is [`calibration.slit_prior`](#calibration-slit_prior) as given, e.g. the reduction's own error of the offset.
+When true, the measured constant (when `calibration.telluric_source` is given) is only a check, logged and reported, `sys_wavezp` counts only the sky's shift, and `sys_star_sky` is [`calibration.slit_prior`](#calibration-slit_prior) as given, e.g. the reduction's own error of the offset.
 
 <a id="calibration-seeing_fwhm"></a>
 ### `calibration.seeing_fwhm`

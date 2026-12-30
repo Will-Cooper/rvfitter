@@ -10,6 +10,7 @@ from astropy.io import fits
 
 from rvfitter import config, io, pipeline, results, systematics
 from rvfitter.calibration import wavelength_correction as wcorr
+from rvfitter.calibration.sky_zeropoint import curve_at
 from rvfitter.types import Spectrum
 from test_telluric import SLIT_META, _budget_cfg, _observed, _star_and_sky
 
@@ -102,9 +103,8 @@ def test_coadd_cards_come_from_its_spec1d_tables(tmp_path):
 
 @pytest.mark.parametrize('applied', [False, True])
 def test_sys_wavezp_and_star_sky_pinned_and_not_double_counted(applied, monkeypatch):
-    """The numbers the code before the removal of wavelength_correction gave in its mode `none` for a measured
-    star - sky constant of 25 km/s: the constant never enters sys_wavezp or sys_star_sky, whether or not the
-    reduction applied it (calibration.star_sky_applied)"""
+    """A star - sky constant of 25 km/s is in sys_wavezp (the star's shift) unless the reduction applied it
+    (calibration.star_sky_applied: the sky's shift is left), and never in sys_star_sky"""
     from rvfitter.types import ObjectResult
     raw = _star_and_sky(25.)
     monkeypatch.setattr(wcorr, 'matching_object', lambda path, spec, *a, **k: spec)
@@ -115,8 +115,10 @@ def test_sys_wavezp_and_star_sky_pinned_and_not_double_counted(applied, monkeypa
     spec, info = wcorr.measure(raw, raw, cfg, 'X')
     wzp = float(systematics.wavelength_zero_point(spec, wave=at))
     ss = wcorr.star_sky_term(info, spec, at, cfg, 'X')['value']
-    assert wzp == pytest.approx(3.1877417775682213, rel=1e-12) and ss == pytest.approx(17.701215665065973, rel=1e-12)
-    assert info['zp_star_sky'] == pytest.approx(25.452115078746058, rel=1e-12)  # measured, reported, not an error
+    left = curve_at(spec.meta['sky_zeropoint' if applied else 'telluric_zeropoint'], at)[0]
+    assert wzp == pytest.approx(np.hypot(3.1877417775682213, np.sqrt(np.mean(left ** 2))), rel=1e-12)
+    assert ss == pytest.approx(17.701215665065973, rel=1e-12)
+    assert info['zp_star_sky'] == pytest.approx(25.452115078746058, rel=1e-12)
     res = ObjectResult(object='X', files=['x.fits'], methods={}, adopted={'median': 20., 'err': 3.},
                        systematics={'template_spread': 1., 'wavelength_zero_point': wzp, 'star_sky_systematic': ss,
                                     'floor': 0.}, barycentric={}, binary={}, config_hash='h', version='v')

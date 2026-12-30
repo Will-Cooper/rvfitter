@@ -258,7 +258,9 @@ def _wavelength_term(spec: Spectrum, w: np.ndarray | None, cfg: Any, name: str) 
     measured = float(systematics.wavelength_zero_point(spec, wave=w))
     tied = cfg.calibration.zero_point_tied
     if tied is None:
-        return measured, 'measured'
+        if spec.meta.get('sky_zeropoint') or spec.meta.get('telluric_zeropoint'):
+            return measured, 'measured'
+        return measured, 'star anywhere in the slit' if 'star_in_slit_kms' in spec.meta else 'arc RMS only'
     value = wcorr.setting_kms(tied, spec, 'calibration.zero_point_tied')
     log.info('%s: sys_wavezp = %.1f km/s, the reduction\'s tie to the sky (calibration.zero_point_tied = %s), '
              'replacing the measured %.1f km/s (the sky curve is reported as a check)', name, value, tied, measured)

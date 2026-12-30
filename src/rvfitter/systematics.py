@@ -215,9 +215,12 @@ def wavelength_zero_point(spectrum: Spectrum, *, wave: np.ndarray | Sequence[flo
     - Arc RMS (`wavelength_correction.arc_kms`): a lower bound, since an internally consistent arc fit can hide a
       distortion of the whole solution (J1745: arc RMS ≈3 km/s against a +10 to +25 km/s sky-line distortion).
     - Zero point: the RMS, over the measurements' wavelengths `wave`, of the uncertainty σ(λ) of the measured curve
-      (sky, else telluric); for a sky curve the model spread is added in quadrature. A measured offset's value is
-      never an error (the slit-centring prior covers it). Without `wave`, the curve's summary error. NaN if neither
-      term is known.
+      (sky, else telluric), with its model spread for a sky curve, and of the shift Δv(λ) itself: rvfitter leaves the
+      shift in the wavelengths, so the RV is wrong by it. The shift is the star's own (telluric curve); the sky's
+      without one, or when the reduction applied the star - sky offset. Without `wave`, the curves' summary values.
+    - Tellurics that could not be measured: a star anywhere in the slit (``meta['star_in_slit_kms']``).
+
+    NaN if neither term is known.
     """
     meta = spectrum.meta
     arc = arc_kms(spectrum)
@@ -225,14 +228,17 @@ def wavelength_zero_point(spectrum: Spectrum, *, wave: np.ndarray | Sequence[flo
     if lam is not None:
         lam = lam[np.isfinite(lam)]
         lam = lam if len(lam) else None
-    sky = bool(meta.get('sky_zeropoint'))
-    curve = meta.get('sky_zeropoint') or meta.get('telluric_zeropoint')
-    zp = np.nan
-    if curve and lam is None:
-        zp = float(curve.get('zp_sky_err' if sky else 'zp_tell_err', np.nan))
-    elif curve:
-        spread = curve.get('zp_sky_model_spread', np.nan) if sky else 0.
+    sky, star = meta.get('sky_zeropoint'), meta.get('telluric_zeropoint')
+    from_star = bool(star) and not (sky and meta.get('star_sky_applied'))
+    zp = meta.get('star_in_slit_kms', np.nan)
+    if (sky or star) and lam is None:
+        err = sky['zp_sky_err'] if sky else star['zp_tell_err']
+        zp = float(np.hypot(err, star['zp_tell_kms'] if from_star else sky['zp_sky_kms']))
+    elif sky or star:
+        lam = lam / frame_factor(meta)  # observatory frame
+        spread = sky.get('zp_sky_model_spread') if sky else None
         spread = float(spread) if spread is not None and np.isfinite(spread) else 0.
-        zp = float(np.hypot(rms(curve_at(curve, lam / frame_factor(meta))[1]), spread))  # observatory frame
+        err = np.hypot(rms(curve_at(sky or star, lam)[1]), spread)
+        zp = float(np.hypot(err, rms(curve_at(star if from_star else sky, lam)[0])))
     vals = [v for v in (arc, zp) if np.isfinite(v)]
     return float(max(vals)) if vals else np.nan
