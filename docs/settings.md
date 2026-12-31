@@ -366,7 +366,7 @@ The options most worth knowing are:
 - `ccf`, `template_fit`, `forward_mcmc`: `rv_min`, `rv_max` (the search range, −500 to +500 km/s), `resolution` (an R for this method only);
 - `ccf`, `template_fit`: `segment_res` (150), the longest window in resolution elements; longer ones are cut into segments, each a separate measurement (0: never cut);
 - `ccf`, `telluric_ref`: `vsini`, the rotation the template is broadened by; unset, it is the one `template_fit` measures when that runs and resolves it, else 0;
-- `linecentre`: `profile` (`voigt`, `gaussian` or `lorentzian`; default `voigt`), `joint` (one RV for every line; default false), `shape_correction` (default false);
+- `linecentre`: `profile` (`best`, `gaussian`, `lorentzian` or `voigt`; default `best`: all three are fitted and each line keeps the one that describes it best, by the Bayesian information criterion), `joint` (one RV for every line; default false), `shape_correction` (default false);
 - `lsd`: `mask` (`template` or `catalogue`);
 - `forward_mcmc`: `n_walkers` (32), `n_burn` (1000), `n_steps` (4000), `telluric` (false).
 

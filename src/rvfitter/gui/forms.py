@@ -172,7 +172,7 @@ METHOD_TIPS = {  # what each method does; the Setup tab adds why it is or is not
     'template_fit': 'Chi-squared fit of a (broadened, shifted) model-atmosphere template.',
     'ccf': 'Cross-correlation with the model template, one RV per window.',
     'telluric_ref': 'The star\'s velocity against the telluric lines of the same band.',
-    'linecentre': 'Fit a line profile (Gaussian, Lorentzian or Voigt) to each line core and measure its shift.',
+    'linecentre': 'Fit Gaussian, Lorentzian and Voigt profiles to each line core and measure the shift of the best.',
     'forward_mcmc': 'Pixel-level forward model (grid template, vsini, LSF, continuum) sampled by MCMC.',
     'lsd': 'Least-squares deconvolution: the mean line profile against a template line mask; RV and vsini.',
 }

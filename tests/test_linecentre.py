@@ -97,6 +97,18 @@ def test_unusable_inputs_raise():
         _measure(spec, [replace(r, continuum=()) for r in regs])
 
 
+@pytest.mark.parametrize(('line', 'profile'), [('gaussian', 'gaussian'), ('lorentzian', 'voigt')])
+def test_each_line_keeps_the_profile_that_describes_it(line, profile):
+    """By default all three are fitted. The Voigt profile contains the Gaussian but does not win for being freer; a
+    Lorentzian line seen through the (Gaussian) spectrograph is a Voigt profile"""
+    spec, _ = synth.make_spectrum(rv=RV, snr=300., template=_template(line), rng=np.random.default_rng(1))
+    res = _measure(spec, _line_regions(spec))
+    chosen = [m.diagnostics['profile'] for m in res.measurements]
+    assert chosen.count(profile) > len(chosen) / 2
+    assert all(set(m.diagnostics['rv_profiles']) == set(linecentre.PROFILES) for m in res.measurements)
+    assert abs(res.rv - RV) < 3. * res.rv_err
+
+
 def _pulls(profile: str, n: int, seed: int = 100, **opts):
     """Pulls (RV − truth)/σ of the unflagged measurements (per line, or the joint one) over n synthetic spectra"""
     tpl = _template(profile)

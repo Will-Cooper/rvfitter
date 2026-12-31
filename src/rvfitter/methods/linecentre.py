@@ -1,7 +1,8 @@
 """
 Line centring: per line window, a σ-weighted least-squares fit of m(λ) = (c₀ + c₁ x) · (1 − W φ(λ − λ_c)), with
 x = λ − λ_rest, λ_c = λ_rest D(v) (D the relativistic Doppler factor) and φ an area-normalised Gaussian,
-Lorentzian or Voigt profile (`scipy.special.voigt_profile`). The fit uses the line window (the core the catalogue
+Lorentzian or Voigt profile (`scipy.special.voigt_profile`). By default all three are fitted and each line keeps
+the one that describes it best (`_fit_profile`). The fit uses the line window (the core the catalogue
 gives; pressure-broadened alkali lines get core-only windows) and the region's continuum windows. The error is
 the covariance of v scaled by √max(1, χ²/ν). With `joint`, every line shares one v (the multi-feature fit).
 
@@ -42,8 +43,9 @@ log = logging.getLogger(__name__)
 
 METHOD = 'linecentre'
 PROFILES = {'gaussian': ('sigma',), 'lorentzian': ('gamma',), 'voigt': ('sigma', 'gamma')}  # free widths [Å]
+BEST = 'best'  # every profile is fitted, and each line keeps the one that describes it best
 DEFAULTS: dict[str, Any] = dict(
-    profile='voigt',  # 'gaussian' | 'lorentzian' | 'voigt'
+    profile=BEST,  # 'best' | 'gaussian' | 'lorentzian' | 'voigt'
     rv_min=-500., rv_max=500.,  # the velocity search at high R [km/s]
     joint=False,  # one RV shared by every line (per-line depth, widths and continuum)
     outlier_k=5.,  # gross-outlier rejection among lines (0: off)
@@ -71,12 +73,17 @@ class _Line:
     flux: np.ndarray
     sigma: np.ndarray
     core: np.ndarray  # pixels in the line window
-    p0: list[float]  # initial [W, *widths, c0, c1]
+    p0: tuple[float, float, float, float]  # initial W, width, c0, c1
     v0: float
     v_bounds: tuple[float, float]
 
 
-def _line(spectrum: Spectrum, region: Region, masks: Sequence[Region], widths: tuple[str, ...]) -> _Line:
+def _core_pixels(profile: str) -> int:
+    """The fewest line pixels a profile can be fitted to: its v, W and widths come from them"""
+    return 2 + len(PROFILES[profile])
+
+
+def _line(spectrum: Spectrum, region: Region, masks: Sequence[Region]) -> _Line:
     """The pixels of a line and its initial parameters; ValueError if it cannot be fitted"""
     if region.centre is None:
         raise ValueError('no rest wavelength')
@@ -89,7 +96,7 @@ def _line(spectrum: Spectrum, region: Region, masks: Sequence[Region], widths: t
     cont = C.in_any(p.wave, region.continuum) & ~core
     use = p.mask & (core | cont)
     n_core, n_cont = int((use & core).sum()), int((use & cont).sum())
-    if n_core < len(widths) + 2 or n_cont < 2:  # the line parameters (v, W, widths) need the core pixels
+    if n_core < _core_pixels('gaussian') or n_cont < 2:
         raise ValueError(f'{n_core} usable line pixels and {n_cont} continuum pixels')
     wave, flux = p.wave[use], p.flux[use]
     sigma = p.sigma[use] if p.sigma_known else np.ones(len(wave))
@@ -106,7 +113,7 @@ def _line(spectrum: Spectrum, region: Region, masks: Sequence[Region], widths: t
     v_bounds = (float(_velocity(region.wmin / region.centre)), float(_velocity(region.wmax / region.centre)))
     v0 = float(_velocity(wave[core][np.argmin(flux[core] / level[core])] / region.centre))
     return _Line(region, wave, flux / scale, sigma / scale, core,
-                 [max(ew, 1e-3 * width0), *[width0] * len(widths), c0 / scale, c1 / scale], v0, v_bounds)
+                 (max(ew, 1e-3 * width0), width0, c0 / scale, c1 / scale), v0, v_bounds)
 
 
 def _absorption_scan(p: C.Prepared, centres: Sequence[float], rv: np.ndarray, fwhms: np.ndarray
@@ -233,7 +240,8 @@ def _fit(lines: list[_Line], profile: str, sigma_known: bool, name: str) -> tupl
         span = ln.region.wmax - ln.region.wmin
         lo += [0., hp, *[0.] * (len(names) - 1), -np.inf, -np.inf]
         hi += [np.inf, *[2. * span] * len(names), np.inf, np.inf]
-        p0 += ln.p0
+        w0, width0, *cont0 = ln.p0
+        p0 += [w0, *[width0] * len(names), *cont0]
     flux = np.concatenate([ln.flux for ln in lines])
     sigma = np.concatenate([ln.sigma for ln in lines])
     nb = len(names) + 3
@@ -242,8 +250,7 @@ def _fit(lines: list[_Line], profile: str, sigma_known: bool, name: str) -> tupl
                                 p0=p0, sigma=sigma, absolute_sigma=sigma_known, bounds=(lo, hi), method='trf',
                                 x_scale='jac')
     except RuntimeError as err:  # no convergence
-        log.warning('%s %s: fit failed (%s)', METHOD, name, err)
-        return np.nan, np.nan, C.FLAG_FIT_FAILED, np.nan, dict(profile=profile, error=str(err))
+        return np.nan, np.nan, C.FLAG_FIT_FAILED, np.nan, dict(profile=profile, no_line=f'fit failed: {err}')
     fit = _model(lines, profile, params)
     chi2 = float(np.sum(((flux - fit) / sigma) ** 2))
     dof = max(len(flux) - len(params), 1)
@@ -257,36 +264,54 @@ def _fit(lines: list[_Line], profile: str, sigma_known: bool, name: str) -> tupl
     widths = sum(params[2 + j::nb] for j in range(len(names)))  # σ + γ for a Voigt profile
     unresolved = widths <= half_pix * (1. + 1e-3)  # a width at its bound: a noise spike, not a line
     detection = _detection(lines, chi2, dof, sigma_known)
-    if absent.all() or unresolved.any() or detection < DETECTION:
+    no_line = ('no absorption' if absent.all() else 'unresolved' if unresolved.any() else
+               f'detected at {detection:.1f} σ, needs {DETECTION:g}' if detection < DETECTION else '')
+    if no_line:
         flag |= C.FLAG_FIT_FAILED
-        log.warning('%s %s: no line fitted (%s)', METHOD, name, 'no absorption' if absent.all() else
-                    'unresolved' if unresolved.any() else f'detected at {detection:.1f} σ, needs {DETECTION:g}')
     per_line = {ln.region.name: dict(zip(['ew', *names, 'c0', 'c1'], map(float, params[1 + k * nb:1 + (k + 1) * nb]),
                                          strict=True)) for k, ln in enumerate(lines)}
     diag = dict(profile=profile, lines=per_line, rest_wave=[ln.region.centre for ln in lines],
                 fit_wave=[ln.region.centre * broadening.doppler_factor(v) for ln in lines],
-                chi2=chi2, dof=dof,
+                chi2=chi2, dof=dof, bic=len(flux) * np.log(chi2) + len(params) * np.log(len(flux)), no_line=no_line,
                 detection=detection, chi2_scale=chi2_scale, cov_err=float(np.sqrt(cov[0, 0])), v_bounds=(v_lo, v_hi),
                 n_pix=len(flux), wave=np.concatenate([ln.wave for ln in lines]), data=flux, model=fit, sigma=sigma)
     return v, err, flag, chi2 / dof, diag
 
 
-def _shape_offsets(spectrum: Spectrum, template: Any, groups: list[list[_Line]], names: list[str],
-                   masks: Sequence[Region], profile: str) -> np.ndarray:
+def _fit_profile(lines: list[_Line], profile: str, sigma_known: bool, name: str
+                 ) -> tuple[float, float, int, float, dict]:
     """
-    The error [km/s] of the RV the fit measures on a noise-free template on the data's pixels, per group; the template
-    is at the velocity of the group's windows
+    `_fit` with `profile`, or with `BEST` the fit that describes the lines best: of those that found a line (if any
+    did), the lowest Bayesian information criterion n ln χ² + k ln n (Schwarz 1978), which does not need the scale of
+    the errors. The RV of every profile is kept in the diagnostics (`rv_profiles`).
+    """
+    n_core = min(int(ln.core.sum()) for ln in lines)
+    fits = [_fit(lines, q, sigma_known, name) for q in (PROFILES if profile == BEST else [profile])
+            if n_core >= _core_pixels(q)]
+    if not fits:
+        raise ValueError(f'{name}: {n_core} usable line pixels, too few for a {profile} profile')
+    v, err, flag, chi2_red, diag = min(fits, key=lambda f: (bool(f[2] & C.SERIOUS), f[4].get('bic', np.inf)))
+    if diag['no_line']:
+        log.warning('%s %s: no line fitted (%s)', METHOD, name, diag['no_line'])
+    return v, err, flag, chi2_red, {**diag, 'rv_profiles': {f[4]['profile']: f[0] for f in fits}}
+
+
+def _shape_offsets(spectrum: Spectrum, template: Any, groups: list[list[_Line]], names: list[str],
+                   masks: Sequence[Region], profiles: list[str]) -> np.ndarray:
+    """
+    The error [km/s] of the RV the fit measures on a noise-free template on the data's pixels, per group and with the
+    profile of its fit; the template is at the velocity of the group's windows
     """
     out = []
-    for g, n in zip(groups, names, strict=True):
+    for g, n, profile in zip(groups, names, profiles, strict=True):
         ref = g[0].region
         v = float(_velocity(0.5 * (ref.wmin + ref.wmax) / ref.centre))
         flux = template.at(spectrum.wave, v)
         synth = replace(spectrum, flux=flux, sigma=np.abs(flux) * 1e-3,
                         meta={**spectrum.meta, 'telluric_absorption': None})  # the template has no atmosphere
         try:
-            sg = [_line(synth, ln.region, masks, PROFILES[profile]) for ln in g]
-            out.append(_fit(sg, profile, True, f'{n} (template {template.label})')[0] - v)
+            sg = [_line(synth, ln.region, masks) for ln in g]
+            out.append(_fit_profile(sg, profile, True, f'{n} (template {template.label})')[0] - v)
         except ValueError as err:
             log.warning('%s %s: no shape offset from template %s (%s)', METHOD, n, template.label, err)
             out.append(np.nan)
@@ -294,7 +319,7 @@ def _shape_offsets(spectrum: Spectrum, template: Any, groups: list[list[_Line]],
 
 
 def _shape_corrected(spectrum: Spectrum, cfg: Any, groups: list[list[_Line]], names: list[str], fits: list,
-                     masks: Sequence[Region], profile: str) -> list:
+                     masks: Sequence[Region]) -> list:
     """`fits` with each group's template-calibrated offset subtracted and its grid-neighbour spread in the error"""
     from .telluric_ref import neighbour_templates, prior_template
     res = spectrum.resolution or cfg.input.resolution
@@ -304,7 +329,8 @@ def _shape_corrected(spectrum: Spectrum, cfg: Any, groups: list[list[_Line]], na
     nominal = prior_template(cfg, res, wr)
     alts = neighbour_templates(cfg, res, wr)
     tpls = [nominal, *alts]
-    offs = np.array([_shape_offsets(spectrum, t, groups, names, masks, profile) for t in tpls])
+    profiles = [diag['profile'] for *_, diag in fits]
+    offs = np.array([_shape_offsets(spectrum, t, groups, names, masks, profiles) for t in tpls])
     log.info('%s: shape_correction on: per-line offsets from template %s (spread over %s) are subtracted; the '
              'method is now template-dependent and no longer a model-free cross-check', METHOD, nominal.label,
              ', '.join(t.label for t in alts) or 'no neighbours')
@@ -329,14 +355,23 @@ def _fit_all(spectrum: Spectrum, targets: Sequence[Region], masks: Sequence[Regi
     lines = []
     for region in targets:
         try:
-            lines.append(_line(spectrum, region, masks, PROFILES[profile]))
+            lines.append(_line(spectrum, region, masks))
         except ValueError as err:
             log.warning('%s: skipping %s (%s)', METHOD, region.name, err)
     if not lines:
         raise ValueError('no fittable line regions (each needs a rest wavelength, line pixels and continuum windows)')
     groups = [lines] if joint else [[ln] for ln in lines]
     names = [('joint: ' if joint else '') + ', '.join(ln.region.name for ln in g) for g in groups]
-    return groups, names, [_fit(g, profile, sigma_known, n) for g, n in zip(groups, names, strict=True)]
+    out = []
+    for g, n in zip(groups, names, strict=True):
+        try:
+            out.append((g, n, _fit_profile(g, profile, sigma_known, n)))
+        except ValueError as err:
+            log.warning('%s: skipping %s (%s)', METHOD, n, err)
+    if not out:
+        raise ValueError('no line has the pixels its profile needs')
+    groups, names, fits = map(list, zip(*out, strict=True))
+    return groups, names, fits
 
 
 def _combined(groups: list[list[_Line]], names: list[str], fits: list, sigma_known: bool, opts: dict
@@ -380,8 +415,8 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     resolution = C.resolution_of(spectrum, cfg, opts)  # an unknown R is estimated (WARNING)
     C.check_resolution(METHOD, resolution)
     profile = opts['profile']
-    if profile not in PROFILES:
-        raise ValueError(f'linecentre profile must be one of {sorted(PROFILES)}, not {profile!r}')
+    if profile not in (BEST, *PROFILES):
+        raise ValueError(f'linecentre profile must be one of {[BEST, *sorted(PROFILES)]}, not {profile!r}')
     masks = [r for r in regions if r.kind in C.MASK_KINDS]
     targets = [r for r in regions if r.kind == 'line']
     sigma_known = bool(np.any(np.isfinite(spectrum.sigma) & (spectrum.sigma > 0)))
@@ -397,7 +432,7 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     if not any(d.get('detection', 0.) >= DETECTION for *_, d in fits):  # says nothing about another method's velocity
         raise ValueError(f'none of the lines is detected at {DETECTION:g} σ: {", ".join(names)}')
     if opts['shape_correction']:
-        fits = _shape_corrected(spectrum, cfg, groups, names, fits, masks, profile)
+        fits = _shape_corrected(spectrum, cfg, groups, names, fits, masks)
     else:  # model-free: NIST rest wavelengths only
         fits = [(v, e, f, c, {**d, 'shape_correction': False}) for v, e, f, c, d in fits]
     result = _combined(groups, names, fits, sigma_known, opts)
