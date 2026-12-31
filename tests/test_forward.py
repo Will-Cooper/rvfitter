@@ -117,7 +117,7 @@ def _bt_settl_trial(seed: int) -> tuple[float, float, bool]:
                                           'logg_range': (5., 5.)},
                             'methods': {'options': {'forward_mcmc': {'segment_res': 0.},
                                                     'template_fit': {'segment_res': 0.}}}})
-    with mock.patch.dict(T.BLENDED_LINES, clear=True):
+    with mock.patch.object(T, 'BLENDED_LINES', ()):
         m = forward.measure(spec, [Region('all', 'band', 8020., 8780.)], cfg,
                             rng=np.random.default_rng(seed + 1000)).measurements[0]
     return m.rv, m.rv_err, m.diagnostics['converged']
