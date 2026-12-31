@@ -44,7 +44,7 @@ def test_optical_only():
     spec = _synth((7400., 9000.))
     res = select(spec, teff=1800., methods=METHODS)
     names = [r.name for r in res['linecentre']]
-    assert {'Rb I 7802', 'Rb I 7949', 'Na I 8185', 'Cs I 8523'} <= set(names) and 'Na I 8197' not in names  # a blend
+    assert {'Rb I 7802', 'Rb I 7949', 'Na I 8185', 'Na I 8197', 'Cs I 8523'} <= set(names)
     assert not any(n.startswith(('K I 11', 'K I 12', 'Al', 'Fe')) for n in names)
     for m, regs in res.items():
         assert _inside(spec, regs), m

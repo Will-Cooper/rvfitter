@@ -115,7 +115,7 @@ def test_pulls(profile, joint):
     pull = _pulls(profile, 200 if joint else 60, joint=joint)  # one pull per spectrum when joint
     log.info('%s%s: %d pulls, mean %.3f, std %.3f', profile, ' joint' if joint else '', len(pull), pull.mean(),
              pull.std(ddof=1))
-    assert len(pull) > 190  # 4 lines per spectrum (Na I 8197 and Cs I 8946 are blended)
+    assert len(pull) > 190  # at least 4 lines per spectrum
     assert abs(pull.mean()) < 0.2
     assert 0.8 < pull.std(ddof=1) < 1.2
 
@@ -195,12 +195,11 @@ def test_default_is_model_free_and_shape_correction_opt_in(monkeypatch, caplog):
         assert m.rv == pytest.approx(m0.rv - d['shape_offset'])
 
 
-def test_blended_lines_not_for_line_centring():
-    """Blended lines are dropped from line centring below the catalogue's r_min_centring"""
+def test_lines_not_for_line_centring():
+    """The catalogue keeps blended lines, and lithium, out of line centring"""
     from rvfitter.features import features
-    always = {'Cs I 8946', 'K I 11776', 'Fe I 11886', 'Fe I 11887', 'Li I 6710'}
-    for R, blocked in ((2602., always | {'Na I 8197'}), (4500., always)):
-        assert {f.name for f in features() if f.kind == 'line' and not f.line_centring(R)} == blocked
+    blocked = {'Cs I 8946', 'K I 11776', 'Fe I 11886', 'Fe I 11887', 'Li I 6710'}
+    assert {f.name for f in features() if f.kind == 'line' and not f.line_centring} == blocked
     spec, _ = synth.make_spectrum(rv=RV, snr=300., wave_range=(8400., 9000.), rng=np.random.default_rng(1))
     names = {r.name for r in regions.select(spec, teff=2000., methods=['linecentre'])['linecentre']}
     assert 'Cs I 8523' in names and 'Cs I 8946' not in names
@@ -257,10 +256,10 @@ def test_high_resolution_without_lines_has_no_velocity():
 @pytest.mark.data
 @pytest.mark.slow
 def test_j1745_rereduced():
-    """J1745−1640 on the re-reduced spectra (examples/gtc_osiris_rereduced): the science value, 27.9 km/s
+    """J1745−1640 on the re-reduced spectra (examples/gtc_osiris_rereduced): the science value, 29.3 km/s
     (literature 26.2 ± 2.3), line centring + the template fit, star-sky and sky-tie
     errors from the reduction headers. Pinned to catch change, not tuned.
-    The Na I window of this reduction is at 54 km/s (over-corrected water bands), which widens the error."""
+    Na I is at 43-54 km/s in this reduction (over-corrected water bands), which widens the error."""
     from rvfitter import pipeline, results, templates
     ex = Path(__file__).parent.parent / 'examples' / 'gtc_osiris_rereduced'
     if not os.environ.get('RVFITTER_TESTDATA') or not (templates.cache_dir() / 'bt-settl-cifist').is_dir():
@@ -268,6 +267,6 @@ def test_j1745_rereduced():
     c = config.load(ex / 'rvfitter.toml')
     obj = pipeline.run(c, [str(ex / 'DENISJ174534.6-164053_tellcorr.fits')], n_procs=1)[0]
     row = results.to_table([obj]).iloc[0]
-    assert float(row['rv_adopted']) == pytest.approx(27.85, abs=0.1)
-    assert float(row['rv_adopted_err']) == pytest.approx(5.70, abs=0.1)
-    assert float(row['rv_total_err']) == pytest.approx(7.73, abs=0.1)
+    assert float(row['rv_adopted']) == pytest.approx(29.29, abs=0.1)
+    assert float(row['rv_adopted_err']) == pytest.approx(5.83, abs=0.1)
+    assert float(row['rv_total_err']) == pytest.approx(7.82, abs=0.1)
