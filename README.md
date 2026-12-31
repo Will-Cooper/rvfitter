@@ -11,7 +11,7 @@ Every RV is measured in two independent ways, and the two are combined:
 
 ![The steps from a spectrum to the adopted RV, and what changes with resolution](docs/how_it_works.png)
 
-Nothing in rvfitter is fitted to published RVs, and there are no corrections for single instruments. Thresholds were set on noise-free models and on stars' own high-resolution spectra blurred down; published RVs serve only to test the result. [Which lines are used, and why the others are not](docs/lines_used.png).
+No RV is ever adjusted towards a published one, and there are no corrections for single instruments. The rules for lines and windows were set on noise-free models and on stars' own high-resolution spectra blurred down; published RVs serve to test the result. One limit was chosen with their help: when the two methods differ by more than 3 resolution elements no RV is given, because such RVs were wrong. It can withhold an RV, never move it. [Which lines are used, and why the others are not](docs/lines_used.png).
 
 ## Get started
 
