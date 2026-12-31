@@ -2,6 +2,17 @@
 
 Radial velocities of brown dwarfs from any reduced 1D spectrum, with several independent techniques combined into one adopted RV and an error budget that includes the systematics.
 
+## How it works
+
+Every RV is measured in two independent ways, and the two are combined:
+
+- **Line centring** needs no model, no temperature and no spectral type. The same atomic lines are tried in every star, and a line counts only if the spectrum shows it: 5σ above the noise, and 4σ above the star's molecular bands around it, so that a band is not taken for a line. The RV is the shift of the line's centre from its laboratory wavelength.
+- **The template fit** slides one model spectrum along in velocity. The model is chosen once per star, near a starting temperature: that of the spectral type you give, or of the type on which every published spectral index of ultracool dwarfs that the spectrum covers (optical or near infrared) agrees best. That type is only a starting point for the temperature fit.
+
+![The steps from a spectrum to the adopted RV, and what changes with resolution](docs/how_it_works.png)
+
+Nothing in rvfitter is fitted to published RVs, and there are no corrections for single instruments. Thresholds were set on noise-free models and on stars' own high-resolution spectra blurred down; published RVs serve only to test the result. [Which lines are used, and why the others are not](docs/lines_used.png).
+
 ## Get started
 
 Download the standalone app (no Python needed) from the [latest release](https://github.com/Will-Cooper/rvfitter/releases/latest), unzip it and run it:
@@ -13,11 +24,11 @@ Download the standalone app (no Python needed) from the [latest release](https:/
 | Linux (x86-64) | [rvfitter-gui-linux-x86_64.tar.gz](https://github.com/Will-Cooper/rvfitter/releases/latest/download/rvfitter-gui-linux-x86_64.tar.gz) |
 
 1. Press **Open spectra** and choose a file, a folder or a `.zip`.
-2. Look at the **Setup** tab. Give the **spectral type** if you know it (e.g. M8): it picks the template grid and the temperatures to search. Without it, rvfitter estimates the type from the spectrum and tells you. The other boxes (resolving power, wavelength medium, methods, velocity frame) fill themselves from the data, each tagged with where its value came from. Check them, and change any that are wrong; **Advanced settings…** has everything else.
+2. Look at the **Setup** tab. Give the **spectral type** if you know it (e.g. M8): it tells the template fit where to start. Without it, rvfitter estimates the type from the spectrum and tells you; line centring never needs it. The other boxes (resolving power, wavelength medium, methods, velocity frame) fill themselves from the data, each tagged with where its value came from. Check them, and change any that are wrong; **Advanced settings…** has everything else.
 3. Press **Measure RVs**. The progress bar shows the object and method being run; the adopted RV appears next to each object, and the **Results** and **Diagnostics** tabs show the fits.
 
 Results are saved as a table together with `results_config.toml`, the settings actually used, so any result can be reproduced (File > Open settings…).
-[examples/](examples/README.md) has three ultracool dwarfs (optical and near-infrared) to try; [docs/install.md](docs/install.md) covers other install routes and troubleshooting; [docs/settings.md](docs/settings.md) explains every setting, why its default is what it is, and which settings suit your data; [docs/methods.md](docs/methods.md) describes the methods ([in one picture](docs/how_it_works.png)), the benchmark and the validation.
+[examples/](examples/README.md) has three ultracool dwarfs (optical and near-infrared) to try; [docs/install.md](docs/install.md) covers other install routes and troubleshooting; [docs/settings.md](docs/settings.md) explains every setting, why its default is what it is, and which settings suit your data; [docs/methods.md](docs/methods.md) describes the methods, the benchmark and the validation.
 
 > **One setting that moves RVs by tens of km/s.** Check it for every new data set; the GUI's Setup tab says what it will do to the selected spectrum, and Measure RVs never runs on a guessed frame.
 >
@@ -37,7 +48,7 @@ uv tool install "rvfitter[all] @ git+https://github.com/Will-Cooper/rvfitter@mai
 rvfitter doctor                                   # check the installation
 rvfitter templates download --teff 1500 2500      # model grids: downloaded, or --from DIR of original files (docs/install.md)
 rvfitter measure my_spectra.zip --out results.csv # file, folder, .zip or tarball
-rvfitter measure spectrum.fits --spt M8           # the spectral type picks the templates: more reliable than letting rvfitter estimate it
+rvfitter measure spectrum.fits --spt M8           # the spectral type starts the template fit; without it, it is estimated
 rvfitter gui                                      # the same in a window
 ```
 

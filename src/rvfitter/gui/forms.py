@@ -95,8 +95,9 @@ TIPS = {
                              'point nearest the alpha prior (or the grid default).',
     'templates.ranges': 'Ranges of any other grid axes (JSON), e.g. {"co": [0.5, 1]}, or one value, {"co": 1}. An '
                         'axis without a range is held at its default.',
-    'templates.teff_prior': 'Expected Teff [K] (e.g. from the spectral type), used to choose the features and the '
-                            'templates, e.g. 1800 or 2400. Empty = estimated from the spectrum.',
+    'templates.teff_prior': 'Expected Teff [K] (e.g. from the spectral type), where the search for the template '
+                            'starts, e.g. 1800 or 2400. Line centring does not use it. Empty = estimated from '
+                            'the spectrum.',
     'templates.teff_prior_err': 'Error of the Teff [K], only if it is a measured one, e.g. 110. The template nearest '
                                 'the Teff (and log g) above is then used as it is, and this error goes into the RV '
                                 'error. Empty = the Teff is a guess, and is fitted.',

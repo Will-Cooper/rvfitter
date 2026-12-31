@@ -10,6 +10,25 @@ This document records the radial-velocity (RV) techniques in rvfitter, the resul
 
 `python tools/draw_rules.py` redraws both from the code.
 
+### Which lines a star has
+
+Line centring tries the same lines in every star; no list of spectral types or temperatures says which.
+A line counts if its fit is 5σ above the photon noise, and if its depth is 4σ above the structure of the star's own spectrum around it: the scatter of depths measured in the same way at every place within 3000 km/s of the line, away from other catalogue lines, less the photon noise in it.
+The second condition is needed because the TiO and VO bands of an M dwarf are deep, so at the wavelengths of Rb I and Cs I there is a significant dip that is not the line.
+
+Table: line-centring RV of public spectra blurred to R 2602, minus that of the same star at full resolution (median ± robust scatter [km/s]; spectra more than 15 km/s off; in brackets, the spectra that keep a line RV with both conditions). No published RV enters.
+
+| Stars | Spectra | With a list of types | 5σ above the noise only | and 4σ above its surroundings |
+|---|---|---|---|---|
+| M4–M7 | 52 (50) | +2.7 ± 2.2; 1 | −5.2 ± 5.7; 14 | +2.0 ± 2.6; 2 |
+| M8–M9 | 83 (75) | −1.0 ± 5.9; 4 | −7.5 ± 6.5; 19 | +1.6 ± 3.8; 3 |
+| L0–L2 | 96 (88) | −2.1 ± 3.8; 11 | −2.2 ± 3.9; 11 | −0.6 ± 3.5; 4 |
+| L3–L9 | 36 (35) | +0.1 ± 2.8; 0 | +0.2 ± 3.4; 0 | −0.4 ± 3.2; 1 |
+
+The 4σ was chosen on these spectra: at 3σ the medians of M dwarfs are −2 to −3 km/s; at 5σ a quarter of the M8–L2 dwarfs lose their line RV.
+At full resolution the RVs with and without a list of types differ by at most 0.1 km/s in the median for M4 to L9.
+The rule also refuses fits which the list let through: the K I lines at 1.52 µm do not stand out in any of the 15 IGRINS spectra where they were fitted.
+
 ## Benchmark: J1745−1640
 
 DENIS J174534.6−164053 (Gaia DR3 4123874907297370240; L1.5; *G*\,=\,18.42 mag; parallax 50.9 mas).

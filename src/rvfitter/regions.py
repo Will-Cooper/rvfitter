@@ -29,7 +29,7 @@ from .features import Feature, features
 from .io import estimate_resolution
 from .types import Region, Spectrum
 
-__all__ = ['SelectOptions', 'select', 'prior_refusal', 'signal_refusal', 'der_snr', 'rv_precision', 'LINE_METHODS',
+__all__ = ['SelectOptions', 'select', 'signal_refusal', 'der_snr', 'rv_precision', 'LINE_METHODS',
            'TELLURIC_METHODS']
 
 log = logging.getLogger(__name__)
@@ -500,8 +500,9 @@ def _apply_overrides(auto: list[Region], entries: Sequence[Any], method: str, ct
 
 
 # ---------------------------------------------------------------------------------------------------- per method
-def _select_lines(ctx: _Context, feats: Sequence[Feature], masks, teff, drops: Counter,
+def _select_lines(ctx: _Context, feats: Sequence[Feature], masks, drops: Counter,
                   strict: float | None = None) -> list[Region]:
+    """Every line the spectrum could show, whatever the star; the fit decides which it has (`linecentre._stands_out`)"""
     o = ctx.opts
     lines = [f for f in feats if f.kind == 'line']
     avoid = _avoid_windows(ctx, masks)  # all catalogue lines and the masks: continuum windows stay feature-free
@@ -509,7 +510,7 @@ def _select_lines(ctx: _Context, feats: Sequence[Feature], masks, teff, drops: C
     cands = []
     for f in lines:
         a, b = _line_window(ctx, f)
-        why = cat = (_rejected(f, teff, ctx) or (None if f.line_centring else 'not for line centring')
+        why = cat = (_rejected(f, None, ctx) or (None if f.line_centring else 'not for line centring')
                      or (None if ctx.covered(a, b) else 'outside coverage'))
         if why is None:
             half = (0. if mode < 0.75 else o.k_core * ctx.fwhm(f.wave_vac) if mode < 1.5 else b - f.wave_vac)
@@ -536,7 +537,7 @@ def _select_lines(ctx: _Context, feats: Sequence[Feature], masks, teff, drops: C
     for sig, f, a, b, snr in ranked:
         cont = _continuum(ctx, a, b, [w for w in avoid if w[2] != f.name])
         width = 'core-only' if f.core_only else f'+-{o.k_line:g} FWHM + {o.intrinsic_kms:g} km/s'
-        reason = (f'{f.species} line, Teff {f.teff_min:.0f}-{f.teff_max:.0f} K, R {ctx.R:.0f} >= {f.r_min:.0f}; '
+        reason = (f'{f.species} line, R {ctx.R:.0f} >= {f.r_min:.0f}; '
                   f'window {width}; SNR {snr:.1f}; sigma_RV~{sig:.2f} km/s (Bouchy)'
                   f'; {len(cont)} continuum window(s)')
         regions.append(Region(f.name, 'line', float(a), float(b), float(f.wave_vac), cont, reason))
@@ -743,7 +744,7 @@ def select(spectrum: Spectrum, *, teff: float | None = None, methods: Iterable[s
     for method in methods:
         drops: Counter = Counter()
         if method in LINE_METHODS:
-            regs = _select_lines(ctx, feats, line_masks, teff, drops, line_strict)
+            regs = _select_lines(ctx, feats, line_masks, drops, line_strict)
         elif method in TELLURIC_METHODS:
             regs = _select_telluric(ctx, feats, drops)
         else:
@@ -784,21 +785,3 @@ def signal_refusal(spectrum: Spectrum, *, teff: float | None, method: str, optio
         return None
     return (f'too little signal: the S/N is {der_snr(spectrum.flux):.1f} per pixel (median), and no region reaches the '
             f'{options.snr_min:g} that a measurement needs (regions.min_snr)')
-
-
-def prior_refusal(spectrum: Spectrum, *, teff: float | None, method: str, options: Any = None) -> str | None:
-    """
-    Why `method` has no regions when the Teff prior alone empties its selection: the prior and the features it
-    drops with their catalogue Teff ranges. None without a prior, if the method has regions with it, or if it has
-    none without it either.
-    """
-    if teff is None or select(spectrum, teff=teff, methods=[method], options=options)[method]:
-        return None
-    free = select(spectrum, teff=None, methods=[method], options=options)[method]
-    if not free:
-        return None
-    feats = {f.name: f for f in features()}
-    named = [f'{r.name} ({feats[r.name].teff_min:.0f}-{feats[r.name].teff_max:.0f} K)' if r.name in feats
-             else r.name for r in free]
-    return (f'the Teff prior {teff:.0f} K (templates.teff_prior) drops every feature {method} needs: '
-            f'{", ".join(named)}; set a prior inside their Teff ranges or disable {method}')

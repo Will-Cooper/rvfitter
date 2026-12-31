@@ -41,6 +41,19 @@ def test_type_estimated_from_an_index(bands, value, spt):
     assert spectral_type.estimate(_with_index(*bands, value)).spt == spt
 
 
+def test_every_index_of_the_type_is_used():
+    """The indices calibrated for the type they agree on; one more than 3 subtypes off is left out"""
+    spec = _with_index(*PC3, 2.)
+    assert spectral_type.estimate(spec).indices == ('PC3',)  # flat elsewhere: VO2 says M2
+    wave = np.arange(7300., 8700., 2.)
+    flux = np.where((wave >= 8230.) & (wave <= 8270.), 1.9, 1.)
+    flux[(wave >= 7430.) & (wave <= 7470.)] = 0.84  # VO-a 1.19 (mean of its bands): M8.8
+    flux[(wave >= 7920.) & (wave <= 7960.)] = 0.4  # VO2: M8.2
+    flux[(wave >= 8440.) & (wave <= 8470.)] = 0.5  # TiO7: M8.2
+    est = spectral_type.estimate(Spectrum(wave, flux, flux / 100., 2000., {}, 'synthetic'))
+    assert est.spt == 'M8' and est.indices == ('PC3', 'VO-a', 'VO2', 'TiO7')
+
+
 @pytest.mark.parametrize('kw', [dict(value=20.), dict(value=-1.), dict(value=2., snr=0.3),
                                 dict(value=2., resolution=40000.)])
 def test_no_type_where_the_index_does_not_hold(kw):
@@ -82,3 +95,22 @@ def test_settle_tries_the_recommended_grids_without_an_index():
     assert 'every template temperature' in note
     cfg.templates.grid = 'sand'  # chosen by the user
     assert spectral_type.settle(cfg, [echelle])[0].templates.grid == 'sand'
+
+
+def test_no_index_goes_first():
+    """Three indices that agree outvote PC3, however wide its calibration"""
+    wave = np.arange(7300., 8700., 2.)
+    flux = np.ones(len(wave))
+    flux[(wave >= 8230.) & (wave <= 8270.)] = 4.5  # PC3: L3
+    flux[(wave >= 7430.) & (wave <= 7470.)] = 0.84  # VO-a: M9, and VO1: M7
+    flux[(wave >= 7920.) & (wave <= 7960.)] = 0.4  # VO2: M8.2
+    flux[(wave >= 8440.) & (wave <= 8470.)] = 0.5  # TiO7: M8.2
+    est = spectral_type.estimate(Spectrum(wave, flux, flux / 100., 2000., {}, 'synthetic'))
+    assert est.spt == 'M8' and 'PC3' not in est.indices and {'VO2', 'TiO7'} <= set(est.indices)
+
+
+def test_coarse_pixels_are_no_gap():
+    """A prism's pixels (35 A) are a third of the narrow bands: these indices still count"""
+    wave = np.arange(10000., 24000., 35.)
+    names = spectral_type.estimate(Spectrum(wave, np.ones(len(wave)), np.full(len(wave), 0.01), 120., {}, 'x')).indices
+    assert {'H2O-1', 'H2O-2', 'FeH'} & set(names)

@@ -30,7 +30,7 @@ R_LOW, R_HIGH = REGIME_EDGES
 R_SEARCH = 24. * 299792.458 / 1000.  # `_common.range_resolved` for the default range of ±500 km/s
 GRIDS = {'phoenix-newera': 'PHOENIX NewEra', 'sonora-diamondback': 'Sonora Diamondback',
          'sonora-flameskimmer': 'Sonora Flame Skimmer'}
-TEFF = 2300.  # [K] every catalogue line is within its Teff range here
+TEFF = 2300.  # [K] of the template windows shown; the lines do not depend on it
 CASES = [('R 2600', 2600.), ('R 8000', 8000.), ('R 40 000', 40000.)]
 REASONS = {  # why, and who or what shows it ('tested': the numbers are in the caveats of features.ecsv)
     'Li I 6710': 'Most field dwarfs have burnt their lithium: no line to measure (Kirkpatrick+99; tested)',
@@ -44,8 +44,7 @@ REASONS = {  # why, and who or what shows it ('tested': the numbers are in the c
     'Fe I 11886': 'Blended with Fe I 11887, only 31 km/s away (tested)',
     'Fe I 11887': 'Blended with Fe I 11886, only 31 km/s away (tested)',
     'Fe I 11976': 'Blended with FeH at low resolution: 4 to 8 km/s off (McLean+03; tested)',
-    'Al I 13127': 'Blended at low resolution: 10 to 77 km/s off (tested). Gone in L dwarfs (McLean+07)',
-    'Al I 13154': 'Gone in L dwarfs, as grains form (McLean+07)',
+    'Al I 13127': 'Blended at low resolution: 10 to 77 km/s off (tested)',
     'K I 15167': 'Merges with K I 15173, only 105 km/s away (tested; one line at R 2000 in Cushing+05)',
     'K I 15173': 'Merges with K I 15167, only 105 km/s away (tested; one line at R 2000 in Cushing+05)',
 }
@@ -69,12 +68,12 @@ def _arrow(ax, start, end, label='', dx=1., ha='left'):
 
 
 def _grid_text():
-    """'PHOENIX NewEra (2300 K and hotter)'..., the recommended grids with their Teff coverage"""
+    """'PHOENIX NewEra (from 2300 K)'..., the recommended grids with their Teff coverage"""
     out = []
     for g in GRID_ORDER[0][1]:
         lo, hi = templates.KNOWN_GRIDS[g].coverage['teff']
-        out.append(f'{GRIDS[g]} ({f"{lo:.0f} K and hotter" if hi > 4000. else f"{lo:.0f} to {hi:.0f} K"})')
-    return ', '.join(out[:2]) + ',\n' + out[2]
+        out.append(f'{GRIDS[g]} ({f"from {lo:.0f} K" if hi > 4000. else f"{lo:.0f} to {hi:.0f} K"})')
+    return '\n'.join(out)
 
 
 def flow():
@@ -82,35 +81,37 @@ def flow():
     fig, (ax, bars) = plt.subplots(2, 1, figsize=(11.5, 15.), height_ratios=(3.6, 1.), layout='constrained')
     ax.set(xlim=(0, 100), ylim=(0, 104))
     ax.axis('off')
-    _box(ax, 20, 98, 60, 5, 'Reduced 1D spectrum (+ spectral type, if known)', fill='#EEF3F8')
+    _box(ax, 20, 98, 60, 5, 'Reduced 1D spectrum', fill='#EEF3F8')
     _arrow(ax, (50, 98), (50, 95.3))
     _box(ax, 20, 87.3, 60, 8, '1. Read', 'Wavelengths to vacuum; corrected for the Earth\'s motion')
     _arrow(ax, (50, 87.3), (50, 84.6))
-    _box(ax, 12, 73.6, 76, 11, '2. Measure our own atmosphere in the star\'s spectrum',
+    _box(ax, 4, 71.1, 92, 13.5, '2. Measure our own atmosphere in the star\'s spectrum',
          'Its absorption is divided out; pixels that lose more than half their light to it are dropped.\n'
-         'Its lines should not move, so their shift is an error of the wavelengths')
-    _arrow(ax, (31, 73.6), (31, 69.6), f'R {R_LOW:.0f} or more, and well measured', -1., 'right')
-    _arrow(ax, (69, 73.6), (69, 69.6), 'otherwise')
-    _box(ax, 12, 64.1, 37, 5.5, 'Shift taken out of the wavelengths', edge=GOLD)
-    _box(ax, 51, 64.1, 37, 5.5, 'Shift counted in the error', edge=GOLD)
-    _arrow(ax, (31, 64.1), (31, 61.2))
-    _arrow(ax, (69, 64.1), (69, 61.2))
-    _box(ax, 12, 48.2, 76, 13, '3. Choose the star\'s model once, then freeze it',
-         f'Temperature within {_common.TEFF_WINDOW:.0f} K of the spectral type\'s, with gravity and metallicity.\n'
-         'Type not known: estimated from a spectral index (from R ' + f'{R_HIGH:,.0f}'.replace(',', ' ')
-         + ': every model tried).\n'
+         'Its lines should not move, so their shift is an error of the wavelengths: taken out\n'
+         f'if well measured at R {R_LOW:.0f} or more, else counted in the error of the RV')
+    _arrow(ax, (26, 71.1), (26, 67.6))
+    _arrow(ax, (74, 71.1), (74, 67.6))
+    _box(ax, 4, 31.2, 44, 36.4, '3a. Line centring',
+         'No model, no temperature, no spectral type\n\n'
+         'The same atomic lines are tried in every star.\n'
+         'Gaussian, Lorentzian and Voigt profiles are\nfitted, and the best is kept.\n'
+         'Velocity = its centre against the wavelength\nmeasured in the laboratory.\n\n'
+         'A line counts only if it is\n'
+         f'{linecentre.DETECTION:.0f}σ above the noise, and\n'
+         f'{linecentre.STANDS_OUT:.0f}σ above the bands around it', fill='#EEF3F8')
+    _box(ax, 52, 56.9, 44, 10.7, '3b. Starting temperature',
+         'From the spectral type you give, or from\nevery spectral index of ultracool dwarfs\n'
+         'that the spectrum covers, optical or near-IR')
+    _arrow(ax, (74, 56.9), (74, 55.2))
+    _box(ax, 52, 40.6, 44, 14.6, '3c. Choose the star\'s model once',
+         f'Temperature fitted within {_common.TEFF_WINDOW:.0f} K of that start,\nwith gravity; then frozen.\n'
          + _grid_text())
-    _arrow(ax, (27, 48.2), (27, 45.2))
-    _arrow(ax, (73, 48.2), (73, 45.2))
-    _box(ax, 4, 31.2, 45, 14, '4a. Line centring (no model)',
-         'Gaussian, Lorentzian and Voigt profiles, best\nkept; centre against the laboratory wavelength.\n'
-         f'A line must stand {linecentre.DETECTION:.0f}σ above the noise to count', fill='#EEF3F8')
-    _box(ax, 51, 31.2, 45, 14, '4b. Template fit (model)',
-         'The frozen model is slid in velocity until\nit matches the spectrum; nothing else\nof the star changes',
-         fill='#EEF3F8')
-    _arrow(ax, (27, 31.2), (27, 28))
-    _arrow(ax, (73, 31.2), (73, 28))
-    _box(ax, 12, 17.5, 76, 10.5, f'5. Do the two agree within {METHOD_AGREEMENT_RESEL:.0f} resolution elements?',
+    _arrow(ax, (74, 40.6), (74, 39.))
+    _box(ax, 52, 31.2, 44, 7.8, '3d. Template fit',
+         'The frozen model is slid in velocity\nuntil it matches the spectrum', fill='#EEF3F8')
+    _arrow(ax, (26, 31.2), (26, 28))
+    _arrow(ax, (74, 31.2), (74, 28))
+    _box(ax, 12, 17.5, 76, 10.5, f'4. Do the two agree within {METHOD_AGREEMENT_RESEL:.0f} resolution elements?',
          'If one could not run on this spectrum, the other stands alone.\n'
          'If one tried the same data and none of its fits held, there is no RV')
     _arrow(ax, (31, 17.5), (31, 12.9), 'yes', -1., 'right')
@@ -125,6 +126,8 @@ def flow():
                                f'find the star first, then line cores ({linecentre.MAX_FWHM:.0f} km/s)')]),
             ('Template windows', [(1000, R_LOW, GOLD, 'around atomic lines, CO'),
                                   (R_LOW, 1e5, BLUE, 'everything outside strong telluric bands')]),
+            ('Start, if no type given', [(1000, R_HIGH, GOLD, 'spectral indices'),
+                                         (R_HIGH, 1e5, BLUE, 'every model is tried')]),
             ('Rotation', [(1000, R_LOW, GOLD, 'not resolved: set to 0'), (R_LOW, 1e5, BLUE, 'fitted')]),
             ('Check (not adopted)', [(1000, R_HIGH, GOLD, 'cross-correlation'),
                                      (R_HIGH, 1e5, BLUE, 'star against telluric lines')])]
@@ -153,19 +156,15 @@ def _used(resolution, corrected):
 
 
 def lines():
-    """Every catalogue line: its Teff range, whether line centring uses it at three resolutions, and why not"""
+    """Every catalogue line: whether line centring uses it at three resolutions, and why not"""
     lines_ = sorted((f for f in features() if f.kind == 'line'), key=lambda f: f.wave_vac)
-    if bad := [f.name for f in lines_ if not f.teff_ok(TEFF)]:
-        raise ValueError(f'{bad} not used at {TEFF:.0f} K: choose a Teff within the range of every line')
     used = {(r, c): _used(r, c)[0] for _, r in CASES for c in (False, True)}
     windows = _used(CASES[0][1], False)[1]
-    fig, (ax, grid, why) = plt.subplots(1, 3, figsize=(16., 9.), width_ratios=(1.5, 1.2, 2.6), sharey=True,
-                                        layout='constrained')
+    fig, (grid, why) = plt.subplots(1, 2, figsize=(13., 9.), width_ratios=(1.2, 2.4), sharey=True,
+                                    layout='constrained')
     for i, f in enumerate(lines_):
         states = [BLUE if f.name in used[r, False] else GOLD if f.name in used[r, True] else GREY for _, r in CASES]
         fitted = BLUE if any(w.wmin <= f.wave_vac <= w.wmax for w in windows) else GREY
-        ax.barh(i, f.teff_max - f.teff_min, left=f.teff_min, height=.5,
-                color=BLUE if BLUE in states else GOLD if GOLD in states else GREY)
         for x, colour in enumerate([*states, fitted]):
             grid.add_patch(plt.Rectangle((x + .06 + .25 * (x == 3), i - .4), .88, .8, color=colour))
             grid.text(x + .5 + .25 * (x == 3), i, 'yes' if colour == BLUE else 'if corr.' if colour == GOLD else 'no',
@@ -174,27 +173,26 @@ def lines():
             raise ValueError(f'{f.name} is not used everywhere and REASONS has no reason for it')
         why.text(0., i, REASONS.get(f.name, 'Used'), va='center', fontsize=11,
                  color='black' if f.name in REASONS else '#777777')
-    ax.set(xlabel='Star\'s temperature [K]', ylim=(len(lines_) - .4, -.6), xlim=(900, 3750))
-    ax.set_yticks(range(len(lines_)), [f.name for f in lines_], fontsize=11)
-    ax.set_title('Star temperatures it is used for', fontsize=12, weight='bold')
-    ax.grid(axis='x', color='#DDDDDD', lw=.6)
-    ax.set_axisbelow(True)
-    grid.set(xlim=(0, 4.3))
+    grid.set_yticks(range(len(lines_)), [f.name for f in lines_], fontsize=11)
+    grid.set(xlim=(0, 4.3), ylim=(len(lines_) - .4, -.6))
     grid.set_xticks([.5, 1.5, 2.5, 3.75], [*(n.replace('R ', 'Lines\nR ') for n, _ in CASES), 'Template\nR 2600'],
                     fontsize=10)
     grid.set_title('Used from the ground?', fontsize=12, weight='bold')
     why.set_title('Why it is left out, where it is', fontsize=12, weight='bold', loc='left')
     why.set(xlim=(0, 1), xticks=[])
     for a in (grid, why):
-        a.tick_params(length=0, labelleft=False)
+        a.tick_params(length=0, labelleft=a is grid)
         a.spines[:].set_visible(False)
     fig.suptitle('Atomic lines in rvfitter: which are used, and why the others are not', fontsize=15, weight='bold')
     fig.supxlabel(
-        'Lines: line centring, for a star of 2300 K; "if corr.": only when the reduction has removed the atmosphere. '
-        f'Template: windows of the template fit below R {R_LOW:.0f};\nabove, it uses everything outside strong '
-        'telluric bands. A blend spoils the centre of a single line but not the template fit, whose model contains the '
-        'blend too.\nIn each spectrum a line must also have S/N of 3 and be detected at 5σ, and one more than 5σ away '
-        'from the star\'s other lines is set aside (2 of 667 in the public spectra).', fontsize=10.5)
+        'Lines: line centring, the same for every star; "if corr.": only when the reduction has removed the '
+        f'atmosphere. Template: windows of the template fit below R {R_LOW:.0f}\n(here for a star of {TEFF:.0f} K); '
+        'above, it uses everything outside strong telluric bands. A blend spoils the centre of a single line\n'
+        'but not the template fit, whose model contains the blend too. Which of these lines a star has is decided by\n'
+        'its spectrum: a line counts at '
+        f'{linecentre.DETECTION:.0f}σ above the noise and {linecentre.STANDS_OUT:.0f}σ above the spectrum around it. '
+        '\nOne more than 5σ away from the star\'s other lines is set aside (2 of 987 in the public spectra).',
+        fontsize=10.5)
     fig.savefig(DOCS / 'lines_used.png', dpi=150)
 
 

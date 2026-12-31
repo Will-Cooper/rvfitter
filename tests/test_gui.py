@@ -404,7 +404,8 @@ def test_template_needs_of_objects_without_a_type(monkeypatch):
     from rvfitter import spectral_type
     from rvfitter.gui.backend import LazyBackend
     be, cfg = LazyBackend(), config.Config()
-    types = {'a': spectral_type.Estimate('M8', 1., 'PC3'), 'b': spectral_type.Estimate('L2', 1., 'PC3'), 'c': None}
+    types = {'a': spectral_type.Estimate('M8', 1., ('PC3',)),
+             'b': spectral_type.Estimate('L2', 1., ('PC3',)), 'c': None}
     monkeypatch.setattr(spectral_type, 'estimate', types.get)
     t = be.template_needs(cfg, ['a', 'b']).templates
     assert t.grid == ['phoenix-newera', 'sonora-diamondback'] and t.teff_range == (1760., 2870.)

@@ -89,7 +89,8 @@ class SetupPanel(QWidget):
         self.spt = QLineEdit()  # fills templates.teff_prior and the Templates box; not a setting of its own
         self.spt.setPlaceholderText('optional, e.g. M8 or L2.5')
         self.spt.setToolTip('The spectral type of the star (of every object opened). It chooses the template grid and '
-                            'the temperatures to search. Empty: it is estimated from the spectrum.')
+                            'the temperatures to search; line centring does not use it. Empty: it is estimated '
+                            'from the spectrum.')
         self.spt.textEdited.connect(self._spt_edited)
         self.spt_status = QLabel()
         self.spt_error = ''  # why the box's text is not a usable spectral type (Measure RVs then refuses)

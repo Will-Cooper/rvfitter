@@ -34,6 +34,7 @@ from scipy.special import voigt_profile
 
 from .. import broadening
 from ..constants import C_KMS
+from ..features import features
 from ..types import MethodResult, NoVelocityError, Region, Spectrum
 from . import _common as C
 
@@ -54,6 +55,12 @@ DEFAULTS: dict[str, Any] = dict(
 # [km/s] the widest line of the search: an alkali line's core. Wider windows reach its blends, which moved Na I 8185 and
 # 8197 by -5 and +3 km/s on noise-free models of 1800-2600 K (now within about 1, and 2 at R 8900)
 MAX_FWHM = 60.
+# [σ] a line must stand out this far of the star's own spectrum around it, else it may be a molecular band, so that no
+# line needs a list of spectral types. Of 0, 3, 4 and 5, 4 kept the RVs of 489 public spectra at R 2602 closest to those
+# of the same star at full R; 5 loses a quarter of the late M dwarfs
+STANDS_OUT = 4.
+AROUND = 3000.  # [km/s] how far around a line its surroundings reach
+BLENDED = 100.  # [km/s] surroundings this close to a catalogue line are not used
 DETECTION = 5.  # [σ] a weaker line is not there, and its fit takes any dip of the window (√Δχ², as `C.joint_velocity`)
 FOLLOW_STEPS = 6  # at low R, the most times the windows are moved to the lines' velocity
 _EDGE_FRAC = 0.01  # v within this fraction of its range from a bound: at the edge of the line window
@@ -76,6 +83,46 @@ class _Line:
     p0: tuple[float, float, float, float]  # initial W, width, c0, c1
     v0: float
     v_bounds: tuple[float, float]
+
+
+def _stands_out(spectrum: Spectrum, region: Region, masks: Sequence[Region], resolution: float
+                ) -> tuple[np.ndarray, np.ndarray]:
+    """
+    How far an absorption line at the velocities (first array, km/s) stands out of the star's own spectrum around it
+    (second array, σ); NaN where too little of it is covered
+
+    The depth of a window of ± 1 FWHM against its two sides is measured at the line and everywhere within `AROUND` of
+    it, away from other catalogue lines. The scatter of those depths, less that of the photon noise (`DETECTION` deals
+    with it), is what the star's molecular bands do; a line has to beat it. A band at the wavelength of a line can be
+    deep, but it does not stand out of its like. inf where the spectrum around the line is smooth within the noise.
+    """
+    fwhm = float(np.hypot(C_KMS / resolution, MAX_FWHM))
+    reach = (AROUND + 3. * fwhm) / C_KMS
+    span = replace(region, wmin=region.centre * (1. - reach), wmax=region.centre * (1. + reach))
+    p = C.prepare(spectrum, span, masks)
+    v, flux = _velocity(p.wave[p.mask] / region.centre), p.flux[p.mask]
+    variance = p.sigma[p.mask] ** 2 if p.sigma_known else np.zeros(len(flux))
+    trial = np.arange(-AROUND, AROUND + 1., fwhm / 5.)
+
+    def mean(lo: float, hi: float) -> tuple[np.ndarray, np.ndarray]:
+        """The mean flux between trial + lo and trial + hi FWHM, and its variance"""
+        a, b = np.searchsorted(v, trial + lo * fwhm), np.searchsorted(v, trial + hi * fwhm)
+        n = np.where(b - a >= 3, b - a, np.nan)
+        return tuple((np.r_[0., np.cumsum(x)][b] - np.r_[0., np.cumsum(x)][a]) / k
+                     for x, k in ((flux, n), (variance, n ** 2)))
+    (core, var_core), *sides = mean(-1., 1.), mean(-3., -1.5), mean(1.5, 3.)
+    level = 0.5 * (sides[0][0] + sides[1][0])
+    ratio = core / level
+    noise = (var_core + ratio ** 2 * 0.25 * (sides[0][1] + sides[1][1])) / level ** 2  # variance of the depth
+    lines = [float(_velocity(f.wave_vac / region.centre)) for f in features() if f.kind == 'line']
+    at_line = np.min(np.abs(trial[:, None] - np.array([*lines, 0.])), axis=1) < BLENDED + fwhm
+    around = ~at_line & np.isfinite(ratio)
+    if around.sum() < 10:
+        return trial, np.full(len(trial), np.nan)
+    middle = float(np.median(ratio[around]))
+    scatter = 1.4826 * float(np.median(np.abs(ratio[around] - middle)))
+    bands = float(np.sqrt(max(scatter ** 2 - float(np.median(noise[around])), 0.)))
+    return trial, (middle - ratio) / bands if bands > 0. else np.full(len(trial), np.inf)
 
 
 def _core_pixels(profile: str) -> int:
@@ -350,8 +397,14 @@ def _shape_corrected(spectrum: Spectrum, cfg: Any, groups: list[list[_Line]], na
 
 
 def _fit_all(spectrum: Spectrum, targets: Sequence[Region], masks: Sequence[Region], profile: str, joint: bool,
-             sigma_known: bool) -> tuple[list[list[_Line]], list[str], list]:
-    """The lines fitted together (each alone, or all with `joint`), the name of each group and its fit"""
+             sigma_known: bool, prominence: dict[str, tuple[np.ndarray, np.ndarray]]
+             ) -> tuple[list[list[_Line]], list[str], list]:
+    """
+    The lines fitted together (each alone, or all with `joint`), the name of each group and its fit
+
+    A line which does not stand out at the fitted velocity (`prominence`, from `_stands_out`) is flagged, or left out of
+    a joint fit.
+    """
     lines = []
     for region in targets:
         try:
@@ -365,7 +418,18 @@ def _fit_all(spectrum: Spectrum, targets: Sequence[Region], masks: Sequence[Regi
     out = []
     for g, n in zip(groups, names, strict=True):
         try:
-            out.append((g, n, _fit_profile(g, profile, sigma_known, n)))
+            found = _fit_profile(g, profile, sigma_known, n)
+            sigmas = {ln.region.name: float(np.interp(found[0], *prominence[ln.region.name])) for ln in g}
+            clear = [ln for ln in g if not sigmas[ln.region.name] < STANDS_OUT]  # NaN, too little around it: kept
+            if clear and len(clear) < len(g):
+                g, n = clear, 'joint: ' + ', '.join(ln.region.name for ln in clear)
+                found = _fit_profile(g, profile, sigma_known, n)
+            v, err, flag, chi2_red, diag = found
+            if not clear:
+                flag |= C.FLAG_FIT_FAILED
+                diag['no_line'] = diag['no_line'] or (
+                    f'stands out of the spectrum around it by {max(sigmas.values()):.1f} σ, needs {STANDS_OUT:g}')
+            out.append((g, n, (v, err, flag, chi2_red, {**diag, 'stands_out': sigmas})))
         except ValueError as err:
             log.warning('%s: skipping %s (%s)', METHOD, n, err)
     if not out:
@@ -423,14 +487,17 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     if not sigma_known:
         log.warning('%s: no flux errors; errors scaled by the fit residuals', METHOD)
 
+    prominence = {r.name: _stands_out(spectrum, r, masks, resolution) for r in targets if r.centre is not None}
+
     def fit(regs: Sequence[Region]) -> tuple[list[list[_Line]], list[str], list]:
-        return _fit_all(spectrum, regs, masks, profile, opts['joint'], sigma_known)
+        return _fit_all(spectrum, regs, masks, profile, opts['joint'], sigma_known, prominence)
     if targets and C.range_resolved(opts['rv_min'], opts['rv_max'], resolution):
         groups, names, fits = fit(_at_star(spectrum, targets, masks, resolution, opts['rv_min'], opts['rv_max']))
     else:
         groups, names, fits = _follow(fit, targets, resolution, opts)
-    if not any(d.get('detection', 0.) >= DETECTION for *_, d in fits):  # says nothing about another method's velocity
-        raise ValueError(f'none of the lines is detected at {DETECTION:g} σ: {", ".join(names)}')
+    if all(d['no_line'] for *_, d in fits):  # says nothing about another method's velocity
+        raise ValueError('none of the lines is detected: '
+                         + '; '.join(f'{n} {d["no_line"]}' for n, (*_, d) in zip(names, fits, strict=True)))
     if opts['shape_correction']:
         fits = _shape_corrected(spectrum, cfg, groups, names, fits, masks)
     else:  # model-free: NIST rest wavelengths only

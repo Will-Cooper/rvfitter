@@ -183,7 +183,7 @@ def _run_methods(spec: Spectrum, sel: dict, names: list[str], cfg: Any, fixed: S
         regs = sel.get(m, [])
         if not regs:
             given = dict(teff=cfg.templates.teff_prior, method=m, options=regions.options_for(cfg))
-            if why := regions.signal_refusal(spec, **given) or regions.prior_refusal(spec, **given):
+            if why := regions.signal_refusal(spec, **given):
                 raise ValueError(why)
         of_star = _star_for(fixed, m, cfg)
         cfg_m = cfg if of_star is None else of_star.cfg
