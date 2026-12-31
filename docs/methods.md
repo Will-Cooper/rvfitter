@@ -186,7 +186,7 @@ We measured that shift in 93 UVES and 61 X-shooter spectra of ultracool dwarfs w
 
 - UVES: −0.5 km/s for M dwarfs and −0.2 km/s for L dwarfs (medians), up to several km/s in single spectra. X-shooter: +2.1 and +1.3 km/s, with a scatter of 3 to 6 km/s.
 - A separate measurement on the oxygen A and B bands and water alone, without rvfitter's code, agrees with it: the median difference is 0.0 km/s, with a scatter of 0.2 km/s, for UVES.
-- The correction is made for 87 of the 93 UVES and 59 of the 61 X-shooter spectra. The others have bands that disagree with each other or a shift that is not measured well enough, so there the shift stays in the error.
+- The correction is made for 86 of the 93 UVES and 58 of the 61 X-shooter spectra. The others have bands that disagree with each other, a shift that is not measured well enough, or R below 4500, so there the shift stays in the error.
 - The same UVES spectra blurred to R 2602 give the shift 3 to 4 km/s too red and only to ±10 km/s per band, because the star's blended lines lie among the water lines. Below R 4500 the shift is therefore measured and counted in the error, but not removed.
 
 The depths of the water lines matter as well.
