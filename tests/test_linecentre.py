@@ -257,6 +257,16 @@ def test_high_resolution_finds_a_fast_star(rv):
     assert abs(res.rv - rv) < 4. * res.rv_err + 0.3 and res.rv_err < 2.
 
 
+def test_high_resolution_windows_keep_to_the_core():
+    """A blend in the wing of every pressure-broadened line does not move the line's core"""
+    wave, flux = _template('lorentzian')
+    for c in synth.ANCHOR_LINES:
+        flux = flux * (1. - 0.1 * np.exp(-0.5 * ((wave / c - 1. - 130. / C_KMS) * C_KMS / 15.) ** 2))
+    spec, _ = synth.make_spectrum(rv=RV, resolution=20_000., snr=500., template=(wave, flux),
+                                  rng=np.random.default_rng(1))
+    assert abs(_measure(spec, _line_regions(spec)).rv - RV) < 2.
+
+
 def test_high_resolution_without_lines_has_no_velocity():
     wave, _ = _template('gaussian')
     spec, _ = synth.make_spectrum(rv=0., snr=40., resolution=40000., template=(wave, np.ones_like(wave)),

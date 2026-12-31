@@ -49,7 +49,9 @@ DEFAULTS: dict[str, Any] = dict(
     outlier_k=5.,  # gross-outlier rejection among lines (0: off)
     shape_correction=False,  # subtract the template-calibrated per-line fit bias (makes the method model-dependent)
 )
-MAX_FWHM = 200.  # [km/s] the widest line of the search: a pressure-broadened alkali core
+# [km/s] the widest line of the search: an alkali line's core. Wider windows reach its blends, which moved Na I 8185 and
+# 8197 by -5 and +3 km/s on noise-free models of 1800-2600 K (now within about 1, and 2 at R 8900)
+MAX_FWHM = 60.
 DETECTION = 5.  # [σ] a weaker line is not there, and its fit takes any dip of the window (√Δχ², as `C.joint_velocity`)
 FOLLOW_STEPS = 6  # at low R, the most times the windows are moved to the lines' velocity
 _EDGE_FRAC = 0.01  # v within this fraction of its range from a bound: at the edge of the line window
