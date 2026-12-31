@@ -407,6 +407,14 @@ def test_the_shift_of_the_stars_own_telluric_lines_is_removed_where_resolved(res
         assert terms[25.] == pytest.approx(terms[0.], abs=2.)
 
 
+def test_scalings_leave_out_fits_at_a_bound_and_species_not_fitted():
+    def seg(free, dry, h2o):
+        return dict(used=True, free=free, a_dry=dry, a_h2o=h2o)
+    tzp = TZ.TelluricZeroPoint(*np.zeros((4, 3)), [seg('dry', 10., 3.), seg('h2o', 1.2, 4.), seg('h2o', 1.2, 200.)],
+                               airmass=1.2)
+    assert tzp.scalings() == (1.2, 4.)
+
+
 def test_the_measured_absorption_is_divided_out():
     """The pixels of a star without lines are flat again at the scalings its own telluric lines give"""
     from rvfitter.methods import _common as C
