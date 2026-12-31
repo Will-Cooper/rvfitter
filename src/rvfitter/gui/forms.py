@@ -86,7 +86,7 @@ TIPS = {
                            '(e.g. spectra.zip), use "Use files I already have…" at Measure RVs instead.',
     'templates.medium': 'Medium of the template wavelengths; leave at (none) to take it from the grid\'s metadata.',
     'templates.teff_range': 'Teff range fitted [K], e.g. 1500, 2500, or one grid value, e.g. 2000 (fewer templates '
-                            'to download and fit). Empty = the Teff prior ± 300 K, or the whole grid without a prior.',
+                            'to download and fit). Empty = the Teff prior ± 300 K.',
     'templates.logg_range': 'log g range searched [dex, cgs], e.g. 4.5, 5.5, or one grid value, e.g. 5.0. Empty = '
                             'the whole grid.',
     'templates.met_range': 'Metallicity range searched [dex], or one grid value. Empty = held at the grid point '
@@ -95,8 +95,9 @@ TIPS = {
                              'point nearest the alpha prior (or the grid default).',
     'templates.ranges': 'Ranges of any other grid axes (JSON), e.g. {"co": [0.5, 1]}, or one value, {"co": 1}. An '
                         'axis without a range is held at its default.',
-    'templates.teff_prior': 'Expected Teff [K] (e.g. from the spectral type), used to choose the features and the '
-                            'templates, e.g. 1800 or 2400.',
+    'templates.teff_prior': 'Expected Teff [K] (e.g. from the spectral type), where the search for the template '
+                            'starts, e.g. 1800 or 2400. Line centring does not use it. Empty = estimated from '
+                            'the spectrum.',
     'templates.teff_prior_err': 'Error of the Teff [K], only if it is a measured one, e.g. 110. The template nearest '
                                 'the Teff (and log g) above is then used as it is, and this error goes into the RV '
                                 'error. Empty = the Teff is a guess, and is fitted.',
@@ -172,7 +173,7 @@ METHOD_TIPS = {  # what each method does; the Setup tab adds why it is or is not
     'template_fit': 'Chi-squared fit of a (broadened, shifted) model-atmosphere template.',
     'ccf': 'Cross-correlation with the model template, one RV per window.',
     'telluric_ref': 'The star\'s velocity against the telluric lines of the same band.',
-    'linecentre': 'Fit a line profile (Gaussian, Lorentzian or Voigt) to each line core and measure its shift.',
+    'linecentre': 'Fit Gaussian, Lorentzian and Voigt profiles to each line core and measure the shift of the best.',
     'forward_mcmc': 'Pixel-level forward model (grid template, vsini, LSF, continuum) sampled by MCMC.',
     'lsd': 'Least-squares deconvolution: the mean line profile against a template line mask; RV and vsini.',
 }

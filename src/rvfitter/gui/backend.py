@@ -1,6 +1,7 @@
 """Thin adapter between the GUI and the rvfitter core; tests substitute a fake :class:`Backend`."""
 from __future__ import annotations
 
+import copy
 import logging
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -58,6 +59,8 @@ class Backend(Protocol):
     def refit(self, result: Any, cfg: Any, suggestion: Mapping[str, Any]) -> tuple[Any, Any]: ...
 
     def template_status(self, cfg: Any) -> dict[str, tuple[float, float] | None]: ...
+
+    def template_needs(self, cfg: Any, spectra: Sequence[Any]) -> Any: ...
 
     def missing_templates(self, cfg: Any) -> list[str]: ...
 
@@ -197,6 +200,21 @@ class LazyBackend:
             directory = C.grid_directory(cfg.templates, name)
             out[name] = None if directory is None else \
                 templates.TemplateGrid(directory, grid=name, verify=False).bounds()['teff']
+        return out
+
+    def template_needs(self, cfg: Any, spectra: Sequence[Any]) -> Any:
+        """``cfg`` with the grids and Teff range which the objects of ``spectra`` need together, where the spectral type
+        is not given and each object's is estimated in the run (`spectral_type.settle`); else ``cfg`` itself"""
+        from rvfitter import spectral_type
+        from rvfitter.methods import _common as C
+        settled = [spectral_type.settle(cfg, [s])[0] for s in spectra]
+        if not settled or settled[0] is cfg:
+            return cfg
+        out = copy.deepcopy(cfg)
+        out.templates.grid = list(dict.fromkeys(g for c in settled for g in C.grid_names(c.templates)))
+        ranges = [C.search_teff_range(c.templates) for c in settled]
+        if None not in ranges:
+            out.templates.teff_range = min(r[0] for r in ranges), max(r[1] for r in ranges)
         return out
 
     def missing_templates(self, cfg: Any) -> list[str]:

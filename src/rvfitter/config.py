@@ -146,7 +146,7 @@ class TemplatesConfig:
     alpha_range: tuple[float, float] | None = field(default=None, metadata=SINGLE)  # [dex]
     # extra grid axes, e.g. {co = [0.5, 1]} or {co = 1}
     ranges: dict[str, tuple[float, float]] = field(default_factory=dict, metadata=SINGLE)
-    teff_prior: float | None = None  # expected Teff [K] (e.g. from the spectral type), used to select features
+    teff_prior: float | None = None  # expected Teff [K] (e.g. from the spectral type), where the template search starts
     teff_prior_err: float | None = None  # its error [K], for a measured Teff: nothing is fitted, the nearest grid
     # point (with logg_prior) is the template, and this error replaces one grid step in sys_template
     logg_prior: float | None = None

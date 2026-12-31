@@ -753,7 +753,8 @@ class MainWindow(QMainWindow):
             unknown = {n: st for n, spec in self.first_spectra.items()
                        if (st := self.backend.frame_status(spec, cfg)).state == 'unknown'}
             needs = self.backend.template_methods(cfg)
-            missing = self.backend.missing_templates(cfg) if needs else []
+            wanted = self.backend.template_needs(cfg, list(self.first_spectra.values())) if needs else cfg
+            missing = self.backend.missing_templates(wanted) if needs else []
         except Exception as exc:
             self._error('Invalid settings', str(exc))
             return None
@@ -763,14 +764,14 @@ class MainWindow(QMainWindow):
             return self._start(cfg)
         choice = self._ask_missing_templates(missing, needs)
         if choice == 'download':
-            self._download_then_start(cfg, missing)
+            self._download_then_start(cfg, wanted, missing)
             return None
         if choice == 'folder':
             folder = QFileDialog.getExistingDirectory(
                 self, f'Folder with the original {", ".join(missing)} files', self._last_dir('templates'))
             if folder:
                 self._remember('templates', folder)
-                self._download_then_start(cfg, missing, folder)
+                self._download_then_start(cfg, wanted, missing, folder)
             return None
         if choice == 'without':
             cfg.methods.enabled = [m for m in cfg.methods.enabled if m not in needs]
@@ -843,9 +844,10 @@ class MainWindow(QMainWindow):
         box.exec()
         return buttons.get(box.clickedButton(), 'cancel')
 
-    def _download_then_start(self, cfg: Any, grids: list[str], source_dir: str | None = None) -> JobWorker:
-        """Download `grids` (or convert them from the original files in `source_dir`) in the background (busy
-        bar), then measure with `cfg`"""
+    def _download_then_start(self, cfg: Any, wanted: Any, grids: list[str], source_dir: str | None = None
+                             ) -> JobWorker:
+        """Download `grids` (or convert them from the original files in `source_dir`) as `wanted` says
+        (`Backend.template_needs`) in the background (busy bar), then measure with `cfg`"""
         verb = f'Converting templates from {source_dir}' if source_dir else 'Downloading templates'
         self.measure_btn.setEnabled(False)
         self.progress.setRange(0, 0)
@@ -868,7 +870,7 @@ class MainWindow(QMainWindow):
                 'have…"') + '; or choose "Measure without template methods"; or point templates.local_dir '
                 '(Advanced settings) at a grid you have already converted.')
 
-        return self._job(lambda: self.backend.download_templates(cfg, grids, source_dir), ok, fail)
+        return self._job(lambda: self.backend.download_templates(wanted, grids, source_dir), ok, fail)
 
     def _start(self, cfg: Any) -> RunWorker:
         n_procs = cfg.parallel.n_procs
@@ -1018,7 +1020,7 @@ class MainWindow(QMainWindow):
         rv, err = self._adopted(res.object) or (None, None)
         edge = 'Needs attention: the best template is at the edge of the searched grid.' \
             if res.object in self.guidance else ''
-        notes = (edge, self.backend.few_regions_note(res))
+        notes = (res.star_note, edge, self.backend.few_regions_note(res))
         self.diagnostics.show_result(res, rv, err, '\n'.join(t for t in notes if t))
 
     # ---- template guidance and refits ----------------------------------------------------------------------

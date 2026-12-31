@@ -2,6 +2,33 @@
 
 This document records the radial-velocity (RV) techniques in rvfitter, the results on the primary benchmark, the wavelength zero-point analysis and the validation on published spectra.
 
+## How an RV is made
+
+![The steps from a spectrum to the adopted RV, and what changes with resolution](how_it_works.png)
+
+![The atomic lines, where each is used and why it is left out elsewhere](lines_used.png)
+
+`python tools/draw_rules.py` redraws both from the code.
+
+### Which lines a star has
+
+Line centring tries the same lines in every star; no list of spectral types or temperatures says which.
+A line counts if its fit is 5σ above the photon noise, and if its depth is 4σ above the structure of the star's own spectrum around it: the scatter of depths measured in the same way at every place within 3000 km/s of the line, away from other catalogue lines, less the photon noise in it.
+The second condition is needed because the TiO and VO bands of an M dwarf are deep, so at the wavelengths of Rb I and Cs I there is a significant dip that is not the line.
+
+Table: line-centring RV of public spectra blurred to R 2602, minus that of the same star at full resolution (median ± robust scatter [km/s]; spectra more than 15 km/s off; in brackets, the spectra that keep a line RV with both conditions). No published RV enters.
+
+| Stars | Spectra | With a list of types | 5σ above the noise only | and 4σ above its surroundings |
+|---|---|---|---|---|
+| M4–M7 | 52 (50) | +2.7 ± 2.2; 1 | −5.2 ± 5.7; 14 | +2.0 ± 2.6; 2 |
+| M8–M9 | 83 (75) | −1.0 ± 5.9; 4 | −7.5 ± 6.5; 19 | +1.6 ± 3.8; 3 |
+| L0–L2 | 96 (88) | −2.1 ± 3.8; 11 | −2.2 ± 3.9; 11 | −0.6 ± 3.5; 4 |
+| L3–L9 | 36 (35) | +0.1 ± 2.8; 0 | +0.2 ± 3.4; 0 | −0.4 ± 3.2; 1 |
+
+The 4σ was chosen on these spectra: at 3σ the medians of M dwarfs are −2 to −3 km/s; at 5σ a quarter of the M8–L2 dwarfs lose their line RV.
+At full resolution the RVs with and without a list of types differ by at most 0.1 km/s in the median for M4 to L9.
+The rule also refuses fits which the list let through: the K I lines at 1.52 µm do not stand out in any of the 15 IGRINS spectra where they were fitted.
+
 ## Benchmark: J1745−1640
 
 DENIS J174534.6−164053 (Gaia DR3 4123874907297370240; L1.5; *G*\,=\,18.42 mag; parallax 50.9 mas).
@@ -205,7 +232,8 @@ The opt-in `shape_correction` subtracts, line by line, the RV that the same prof
 At R ≈ 2600 a single Voigt profile is biased on lines blended with neighbouring atomic and molecular features: on noise-free BT-Settl templates it returns −7.1 km/s for Rb I 7802, −5.1 km/s for Na I 8197, −0.4 km/s for Na I 8185 and +7.7 km/s for Rb I 7949.
 These per-line offsets partly cancel in the combined RV but inflate the line-to-line scatter (τ_line), and they do not average out when only some lines survive the selection.
 `shape_correction` calibrates these offsets on the template, but it makes the method depend on the model, so we keep it off: the adopted RV needs line centring free of the bias of a grid.
-Cs I 8946 is no longer used for line centring: its catalogue caveat now says it is blended at R ≈ 2600 (BT-Settl fits of it range from −54 to +3 km/s).
+Cs I 8946 is used from R 4000: below, it blends with a feature of the star itself at 8942 Å, and its centre depends on the window (−15 to +21 km/s from the star's own RV in public L-dwarf spectra blurred to R 2602).
+Above, it agrees with the star's other lines (34 public L dwarfs: +0.4 ± 1.7 km/s below 2000 K, −1.8 ± 1.2 km/s above).
 
 Table: J1745−1640 line centring (Voigt; R 2602; `sky_source` and `telluric_source` = the Science spec1d; `input.raw_header_dir` = the raw headers), with the default (model-free) and with `shape_correction`.
 

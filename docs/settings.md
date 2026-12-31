@@ -207,11 +207,10 @@ The model-atmosphere grid used by `template_fit`, `ccf`, `lsd`, `forward_mcmc` a
 <a id="templates-grid"></a>
 ### `templates.grid`
 
-The grid name, or a list of names; default `phoenix-newera`, which starts at 2300 K: give the spectral type of an L, T or Y dwarf, or a grid that covers it.
+The grid name, or a list of names; default `phoenix-newera`, which starts at 2300 K. Without a [Teff prior](#templates-teff_prior), a grid that does not reach the star's estimated temperature is replaced by the recommended one, and the log says so.
 Templates are downloaded and cached on first use.
 With several grids, all are searched together; the spread of their RVs is reported as a diagnostic (column `template_grid_sd_kms`), not added to the error, because the grids differ in their physics and the choice between them is a choice of model.
-It is the default because it covers 1200–7000 K at solar metallicity and its medium has been verified against the NIST alkali lines.
-We recommend it for L dwarfs in optical spectra below R 4500; for every other target, see [Choosing a model grid](#choosing-a-model-grid).
+It is the default because it covers M dwarfs and its lines agree with the laboratory; for cooler stars, see [Choosing a model grid](#choosing-a-model-grid).
 Listing two physically different grids is the most direct way to see how much the RV depends on the model physics.
 
 <a id="templates-local_dir"></a>
@@ -291,12 +290,15 @@ Free these only when the spectrum's band shapes clearly depend on them (e.g. T d
 ### `templates.teff_prior`
 
 The expected Teff, in K (e.g. from the spectral type); default unset.
-It chooses the features (each catalogue feature has a Teff range in which it is useful; e.g. Rb I 1000–2400 K, TiO 1900–3500 K) and centres the template search.
-If the prior drops every feature a method needs (e.g. `linecentre` at 3300 K, above every optical alkali line's range), that method fails with an error naming the prior and the dropped features with their Teff ranges.
-We recommend always setting it, most easily from the spectral type: the **Spectral type** box of the Setup tab or `--spt L1` on the command line sets this and the recommended [`templates.grid`](#templates-grid) together (a grid you chose yourself is kept).
+It centres the search for the star's template and chooses the windows of the template methods below R 4500 (each catalogue feature has a Teff range in which the models show it; e.g. TiO 1900–3500 K).
+Line centring does not use it: it tries the same lines in every star, and a line counts if the spectrum shows it (see [`methods.options`](#methods-options)).
+We recommend setting it whenever the spectral type is known: the **Spectral type** box of the Setup tab or `--spt L1` on the command line sets this and the recommended [`templates.grid`](#templates-grid) together (a grid you chose yourself is kept).
 `rvfitter.spectral_type.teff('L1')` gives the Teff of a dwarf spectral type (O3 to Y4) from E. Mamajek's mean dwarf sequence (version 2022.04.16; Pecaut & Mamajek 2013, ApJS 208, 9).
 It is a first guess, and the Teff is fitted near it (see [`templates.teff_range`](#templates-teff_range)), unless you give its error ([`templates.teff_prior_err`](#templates-teff_prior_err)).
-Without it, every feature in the catalogue is considered and the whole grid is searched, which is slower and can admit features that are absent or blended at the target's Teff.
+Without it (and without a [`templates.teff_range`](#templates-teff_range)), rvfitter estimates the spectral type of each star itself and says so in the log and beside the result:
+
+- Below R 20 000 it measures every published spectral index of ultracool dwarfs that the spectrum covers: 7 in the optical (PC3 of Martín et al. 1999, VO-a of Cruz & Reid 2002, VO1, VO2 and TiO7 of Lépine et al. 2003, TiO 8465 and c81 of Riddick et al. 2007) and 18 in the near infrared (Reid et al. 2001, Testi et al. 2001, McLean et al. 2003, Slesnick et al. 2004, Burgasser 2007, Allers & Liu 2013). None goes first. Each index holds only over the types it was calibrated for, and many turn back outside them, so for each trial type the indices calibrated for it are compared with it, and the type most of them agree on is kept (the weighted mean of those within 3 subtypes of it). This follows SPLAT (Burgasser & Splat Development Team 2017), whose own iteration from the mean of all indices sent L dwarfs up to 1000 K wrong in the optical. The Teff of that type then serves as the prior, and the Teff is fitted within 300 K of it. In our tests on public spectra of known type, 380 of 409 optical and 1514 of 1630 near-infrared (SpeX) spectra came within 300 K. Optical spectra make L dwarfs later than L5 too early (PC3 is the only index left there), so give the type of those.
+- At higher R, or with no index covered, the three recommended grids are fitted at every temperature. An index compares the flux at two distant wavelengths, which echelle reductions do not keep. The temperature found this way is poor (often too cool), but on 17 APOGEE and IGRINS spectra the RV moved by 0.0 km/s in the median and 2.4 km/s at most.
 A prior (Teff, or a set log g, [M/H] or [α/M] prior) more than one grid step beyond a configured grid that is available stops the run before anything is read, with an error naming the grid, its range and the request; within one step, the nearest grid point is used and the measurement flagged `template_grid_edge`.
 This is because a fit at the edge template is biased, not merely less precise: with a cache holding only BT-Settl-CIFIST 2600–4500 K, every L dwarf (1700–2100 K) was fitted with the 2600 K template, which shifted the whole sample by about +14 km/s.
 
@@ -366,7 +368,7 @@ The options most worth knowing are:
 - `ccf`, `template_fit`, `forward_mcmc`: `rv_min`, `rv_max` (the search range, −500 to +500 km/s), `resolution` (an R for this method only);
 - `ccf`, `template_fit`: `segment_res` (150), the longest window in resolution elements; longer ones are cut into segments, each a separate measurement (0: never cut);
 - `ccf`, `telluric_ref`: `vsini`, the rotation the template is broadened by; unset, it is the one `template_fit` measures when that runs and resolves it, else 0;
-- `linecentre`: `profile` (`voigt`, `gaussian` or `lorentzian`; default `voigt`), `joint` (one RV for every line; default false), `shape_correction` (default false);
+- `linecentre`: `profile` (`best`, `gaussian`, `lorentzian` or `voigt`; default `best`: all three are fitted and each line keeps the one that describes it best, by the Bayesian information criterion), `joint` (one RV for every line; default false), `shape_correction` (default false);
 - `lsd`: `mask` (`template` or `catalogue`);
 - `forward_mcmc`: `n_walkers` (32), `n_burn` (1000), `n_steps` (4000), `telluric` (false).
 
@@ -744,7 +746,7 @@ wave_rms_kms = 5.0                # your estimate; otherwise rv_total_err is und
 We recommend the low-R defaults, as in the optical: every grid whose files we have checked covers 0.6–15 µm or more, the J, H and K bands included ([Choosing a model grid](#choosing-a-model-grid)).
 We note candidly that the near-infrared validation ran line centring only, because our local BT-Settl-CIFIST grid had been cut to 4000–11 000 Å before rvfitter read it, so the template methods are not yet validated in this band.
 Without a grid, `enabled = ["linecentre"]` (the setting of `examples/near_infrared/`) runs on the J-band lines with no download.
-At R ≈ 2000 (SXD) the features that survive are K I (from R 1000), Na I 11385, 11407 (from R 1500) and the CO bandheads (from R 1000); ARCoIRIS at R ≈ 3500 adds Al I 13127, 13154 (from R 3000); Fe I needs R ≥ 4000 ([Features by band](#features-by-band) gives the Teff ranges).
+At R ≈ 2000 (SXD) the features that survive are K I (from R 1000), Na I 11385, 11407 (from R 1500) and the CO bandheads (from R 1000); ARCoIRIS at R ≈ 3500 adds Al I 13154 (from R 2500; seen in M dwarfs); Fe I needs R ≥ 4000 ([Features by band](#features-by-band) gives the Teff ranges).
 Spextool files record no arc RMS and no sky, so no sky zero point can be measured and the calibration term needs [`calibration.wave_rms_kms`](#calibration-wave_rms_kms); the `auto` slit prior is computed from the slit width (`SLTW_ARC`) and the plate scale of `data/instruments.csv`, with the assumed [`calibration.seeing_fwhm`](#calibration-seeing_fwhm), because Spextool records no trace FWHM.
 Below R 1000 the catalogue offers no near-infrared feature (the lowest `r_min` there is 1000), so line centring gets no regions and the template methods fall back to the full spans, each with a WARNING; all three methods then refuse the spectrum (R below their minimum of 1000, an ERROR per method), and no RV is reported for it.
 This holds, for example, for a T dwarf at R 750 and for SpeX prism spectra (R ≈ 80–220), as intended: such R cannot constrain an RV, so the only thing to do is check that the R used is right (set [`input.resolution`](#input-resolution) if the header or the pixel-spacing estimate is wrong), not raise it to get past the limit.
@@ -843,19 +845,19 @@ For galaxy kinematics we suggest `pPXF` (Cappellari & Emsellem 2004; Cappellari 
 <a id="features-by-band"></a>
 ### Features by band
 
-The table lists the non-telluric features of the catalogue (`src/rvfitter/data/features.ecsv`), with the Teff range [K] and the minimum R at which each is used.
+The table lists the non-telluric features of the catalogue (`src/rvfitter/data/features.ecsv`), with the minimum R at which each is used and the Teff range [K] in which the template windows use it (line centring takes no Teff range: the spectrum decides).
 Line centring uses the atomic lines; the template methods use windows around the well-modelled features (atomic lines and CO bandheads) below R 4500, and fall back to the full non-telluric spans, with a WARNING, when none applies; the poorly modelled bands enter only through the full spans.
 Li I 6710 is the exception among the atomic lines: it is measured by line centring but is no template window, because the grids keep their full lithium while most field dwarfs have burnt theirs, and a template with a line the star lacks can lock hundreds of km/s away.
 
 | Band | Atomic lines (line centring and feature windows) | Well-modelled bandheads | Poorly modelled bands |
 |---|---|---|---|
-| Optical (6500–10 000 Å) | Hα 6565 (1500–3500, R 1000); Li I 6710 (1500–3000, R 2000); K I 7667, 7701 (1200–3650, R 1000); Rb I 7802, 7949 (1000–2400, R 1500); Na I 8185, 8197 (1300–3650, R 1000); Cs I 8523, 8946 (1000–2300, R 1500) | – | TiO 7054, 7591, 8434 (1900–3500); VO 7334, 7851 (1700–3000); CrH 8613 (1300–2600); FeH 8694, 9899 (1300–3200) |
-| J (1.1–1.35 µm) | Na I 11385, 11407 (1500–3650, R 1500); K I 11693, 11776, 12436, 12526 (1000–3650, R 1000); Fe I 11886, 11887, 11976 (1800–3500, R 4000); Al I 13127, 13154 (1800–3200, R 3000) | – | – |
+| Optical (6500–10 000 Å) | Hα 6565 (1500–3500, R 1000); Li I 6710 (1500–3000, R 2000); K I 7667, 7701 (1200–3650, R 1000); Rb I 7802, 7949 (1000–2400, R 1500); Na I 8185, 8197 (1300–3650, R 1000); Cs I 8523 (1000–2300, R 1500), 8946 (1000–2300, R 4000) | – | TiO 7054, 7591, 8434 (1900–3500); VO 7334, 7851 (1700–3000); CrH 8613 (1300–2600); FeH 8694, 9899 (1300–3200) |
+| J (1.1–1.35 µm) | Na I 11385, 11407 (1500–3650, R 1500); K I 11693, 11776, 12436, 12526 (1000–3650, R 1000); Fe I 11886, 11887, 11976 (1800–3500, R 4000); Al I 13127 (2300–3200, R 8000), 13154 (2300–3200, R 2500) | – | – |
 | H (1.4–1.8 µm) | – | – | H2O 1.4 µm (500–3000); CH4 1.6 µm (400–1500) |
 | K (1.9–2.4 µm) | – | CO 22935, 23227, 23535 (1200–3500, R 1000) | H2O 1.9 µm (500–3000); CH4 2.2 µm (400–1500) |
 | L and M (2.9–5 µm) | – | – | – |
 
-For example, an M5 dwarf (about 3000 K) in the near infrared gets the J-band K I (R ≥ 1000), Na I (R ≥ 1500), Al I (R ≥ 3000) and Fe I (R ≥ 4000) lines and the K-band CO bandheads (R ≥ 1000), so at R 2000 only the K I and Na I lines and the CO bandheads survive; a T5 dwarf (about 1100 K) at J, H and K gets only the four J-band K I lines; and an L or T dwarf at 2.9–4.1 µm gets no catalogue feature, so line centring cannot run and the template methods use the full spans.
+For example, an M5 dwarf (about 3000 K) in the near infrared gets the J-band K I (R ≥ 1000), Na I (R ≥ 1500), Al I (R ≥ 2500) and Fe I (R ≥ 4000) lines and the K-band CO bandheads (R ≥ 1000), so at R 2000 only the K I and Na I lines and the CO bandheads survive; a T5 dwarf (about 1100 K) at J, H and K gets only the four J-band K I lines; and an L or T dwarf at 2.9–4.1 µm gets no catalogue feature, so line centring cannot run and the template methods use the full spans.
 
 <a id="choosing-a-model-grid"></a>
 ## Choosing a model grid

@@ -99,7 +99,7 @@ def _from_dict(d: dict) -> FakeConfig:
 
 
 def make_result(name: str, rv: float = 10.0):
-    return SimpleNamespace(object=name, files=[f'{name}.txt'], rv=rv, methods={}, adopted={},
+    return SimpleNamespace(object=name, files=[f'{name}.txt'], rv=rv, methods={}, adopted={}, star_note='',
                            barycentric={'applied_kms': -12.345, 'source': 'computed', 'frame': 'barycentric'},
                            systematics={'zp_applied_kms': -0.53})
 
@@ -270,6 +270,9 @@ class FakeBackend:
     def template_status(self, cfg):
         grids = [cfg.templates.grid] if isinstance(cfg.templates.grid, str) else cfg.templates.grid
         return {g: None if g in self.missing_grids else (1200., 3000.) for g in grids}
+
+    def template_needs(self, cfg, spectra):
+        return cfg
 
     def missing_templates(self, cfg):
         return [g for g, t in self.template_status(cfg).items() if t is None]

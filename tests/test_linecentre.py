@@ -14,6 +14,7 @@ from rvfitter import config, regions
 from rvfitter.constants import C_KMS
 from rvfitter.methods import REGISTRY, linecentre
 from rvfitter.methods import _common as C
+from rvfitter.types import Spectrum
 
 log = logging.getLogger(__name__)
 RV = 23.4
@@ -97,13 +98,30 @@ def test_unusable_inputs_raise():
         _measure(spec, [replace(r, continuum=()) for r in regs])
 
 
+@pytest.mark.parametrize(('line', 'profile'), [('gaussian', 'gaussian'), ('lorentzian', 'voigt')])
+def test_each_line_keeps_the_profile_that_describes_it(line, profile):
+    """By default all three are fitted. The Voigt profile contains the Gaussian but does not win for being freer; a
+    Lorentzian line seen through the (Gaussian) spectrograph is a Voigt profile"""
+    spec, _ = synth.make_spectrum(rv=RV, snr=300., template=_template(line), rng=np.random.default_rng(1))
+    res = _measure(spec, _line_regions(spec))
+    chosen = [m.diagnostics['profile'] for m in res.measurements]
+    assert chosen.count(profile) > len(chosen) / 2
+    assert all(set(m.diagnostics['rv_profiles']) == set(linecentre.PROFILES) for m in res.measurements)
+    assert abs(res.rv - RV) < 3. * res.rv_err
+
+
 def _pulls(profile: str, n: int, seed: int = 100, **opts):
     """Pulls (RV − truth)/σ of the unflagged measurements (per line, or the joint one) over n synthetic spectra"""
     tpl = _template(profile)
     out = []
     for i in range(n):
         spec, _ = synth.make_spectrum(rv=RV, snr=30., template=tpl, rng=np.random.default_rng(seed + i))
-        res = _measure(spec, _line_regions(spec), profile=profile, **opts)
+        try:
+            res = _measure(spec, _line_regions(spec), profile=profile, **opts)
+        except ValueError as err:  # the noise hides every line of this spectrum: no RV, so no pull
+            if 'none of the lines is detected' not in str(err):
+                raise
+            continue
         out += [(m.rv - RV) / m.rv_err for m in res.measurements if not m.flag]
     return np.array(out)
 
@@ -198,11 +216,19 @@ def test_default_is_model_free_and_shape_correction_opt_in(monkeypatch, caplog):
 def test_lines_not_for_line_centring():
     """The catalogue keeps blended lines, and lithium, out of line centring"""
     from rvfitter.features import features
-    blocked = {'Cs I 8946', 'K I 11776', 'Fe I 11886', 'Fe I 11887', 'Li I 6710'}
+    blocked = {'K I 11776', 'Fe I 11886', 'Fe I 11887', 'Li I 6710'}
     assert {f.name for f in features() if f.kind == 'line' and not f.line_centring} == blocked
-    spec, _ = synth.make_spectrum(rv=RV, snr=300., wave_range=(8400., 9000.), rng=np.random.default_rng(1))
+    spec, _ = synth.make_spectrum(rv=RV, snr=300., wave_range=(11600., 12600.), rng=np.random.default_rng(1))
     names = {r.name for r in regions.select(spec, teff=2000., methods=['linecentre'])['linecentre']}
-    assert 'Cs I 8523' in names and 'Cs I 8946' not in names
+    assert 'K I 11693' in names and 'K I 11776' not in names
+
+
+@pytest.mark.parametrize(('resolution', 'used'), [(2602., False), (8000., True)])
+def test_cs_8946_needs_the_resolution_to_part_from_its_blend(resolution, used):
+    spec, _ = synth.make_spectrum(rv=RV, resolution=resolution, snr=300., wave_range=(8400., 9000.),
+                                  rng=np.random.default_rng(1))
+    names = {r.name for r in regions.select(spec, teff=2000., methods=['linecentre'])['linecentre']}
+    assert 'Cs I 8523' in names and ('Cs I 8946' in names) == used
 
 
 def test_a_line_that_is_not_there_is_not_measured():
@@ -278,11 +304,12 @@ def test_high_resolution_without_lines_has_no_velocity():
 @pytest.mark.data
 @pytest.mark.slow
 def test_j1745_rereduced():
-    """J1745−1640 on the re-reduced spectra (examples/gtc_osiris_rereduced): the science value, 27.0 km/s
+    """J1745−1640 on the re-reduced spectra (examples/gtc_osiris_rereduced): the science value, 27.1 km/s
     (literature 26.2 ± 2.3), line centring + the template fit, star-sky and sky-tie
     errors from the reduction headers. Pinned to catch change, not tuned.
     It was 29.3 with the line windows at rest: moved to the star, the K I lines give 31 and 36 km/s, not 37 and 41, and
-    Na I 8197 (54) has too few unmasked pixels."""
+    Na I 8197 (54) has too few unmasked pixels. It was 27.0 with a Voigt profile for every
+    line, not the best of three."""
     from rvfitter import pipeline, results, templates
     ex = Path(__file__).parent.parent / 'examples' / 'gtc_osiris_rereduced'
     if not os.environ.get('RVFITTER_TESTDATA') or not (templates.cache_dir() / 'bt-settl-cifist').is_dir():
@@ -290,6 +317,24 @@ def test_j1745_rereduced():
     c = config.load(ex / 'rvfitter.toml')
     obj = pipeline.run(c, [str(ex / 'DENISJ174534.6-164053_tellcorr.fits')], n_procs=1)[0]
     row = results.to_table([obj]).iloc[0]
-    assert float(row['rv_adopted']) == pytest.approx(26.98, abs=0.1)
+    assert float(row['rv_adopted']) == pytest.approx(27.13, abs=0.1)
     assert float(row['rv_adopted_err']) == pytest.approx(5.75, abs=0.1)
     assert float(row['rv_total_err']) == pytest.approx(7.77, abs=0.1)
+
+
+def test_a_band_is_not_a_line():
+    """A dip at Rb I 7802 as deep as the molecular bands around it is not a line, however well it is detected; the
+    same dip in a smooth spectrum is one"""
+    wave = np.exp(np.arange(np.log(7600.), np.log(8000.), 1. / 7800.))
+    velocity = C_KMS * np.log(wave / 7802.41)
+    dip = 1. - 0.3 * np.exp(-0.5 * (velocity / 80.) ** 2)
+    rng = np.random.default_rng(4)
+    places = [v for v in np.arange(-3600., 3601., 400.) if v]
+    bands = np.prod([1. - d * np.exp(-0.5 * ((velocity - v) / 80.) ** 2)
+                     for v, d in zip(places, rng.uniform(0.1, 0.5, len(places)), strict=True)], axis=0)
+    region = regions.Region('Rb I 7802', 'line', 7797., 7808., centre=7802.41,
+                            continuum=((7789., 7796.), (7809., 7816.)), reason='test')
+    for flux, found in ((dip, True), (dip * bands, False)):
+        spec = Spectrum(wave, flux, np.full(len(wave), 0.005), 2600., {}, 'x')
+        trial, sigmas = linecentre._stands_out(spec, region, [], 2600.)
+        assert (np.interp(0., trial, sigmas) >= linecentre.STANDS_OUT) == found

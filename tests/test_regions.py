@@ -133,12 +133,16 @@ def test_low_resolution_drops_high_r_lines():
     assert lo & {'K I 11693', 'K I 12436'}
 
 
-def test_teff_prior():
+def test_lines_do_not_depend_on_the_star():
+    """Line centring is offered every line whatever the temperature (the fit finds which are there); the template
+    windows follow it, since the model does"""
     spec = _synth((7400., 9000.))
-    cool = {r.name for r in select(spec, teff=900., methods=['linecentre'])['linecentre']}
-    assert not cool  # all optical alkali lines are for Teff >= 1200 K
-    none = {r.name for r in select(spec, teff=None, methods=['linecentre'])['linecentre']}
-    assert 'Rb I 7802' in none
+    every = select(spec, teff=None, methods=['linecentre'])['linecentre']
+    assert 'Rb I 7802' in {r.name for r in every}
+    for teff in (900., 1800., 3800.):
+        assert select(spec, teff=teff, methods=['linecentre'])['linecentre'] == every
+    windows = [select(spec, teff=t, methods=['template_fit'])['template_fit'] for t in (1800., 3500.)]
+    assert windows[0] != windows[1]
 
 
 def test_gaps_and_nan(caplog):
@@ -369,22 +373,3 @@ def test_a_spectrum_without_signal_is_refused_in_plain_words():
     assert why.startswith('too little signal: the S/N is 0.')
     empty = _synth((9950., 10050.))  # no line there at any S/N: not a question of signal
     assert signal_refusal(empty, teff=3800., method='linecentre', options=opts) is None
-
-
-def test_prior_refusal_names_the_prior_and_features():
-    """A prior that empties linecentre fails it, naming the prior and the features with their Teff ranges"""
-    from rvfitter import config, pipeline
-    from rvfitter.regions import prior_refusal
-    spec = _synth((7400., 9000.))
-    assert prior_refusal(spec, teff=None, method='linecentre') is None
-    assert prior_refusal(spec, teff=1800., method='linecentre') is None  # the prior leaves lines
-    assert prior_refusal(_synth((9950., 10050.)), teff=3800., method='linecentre') is None  # no lines at all
-    why = prior_refusal(spec, teff=3800., method='linecentre')
-    assert 'Teff prior 3800 K' in why and 'Na I 8185 (1300-3650 K)' in why
-    cfg = config.Config()
-    cfg.templates.teff_prior = 3800.
-    failures = []
-    sel = select(spec, teff=3800., methods=['linecentre'])
-    pipeline._run_methods(spec, sel, ['linecentre'], cfg, None, None, {'linecentre': np.random.default_rng(1)}, 'x',
-                          None, failures)
-    assert failures == [('x linecentre', f'ValueError: {why}')]

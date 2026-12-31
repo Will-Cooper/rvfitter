@@ -8,7 +8,7 @@ the Na I 8190 doublet alone and ran to 3000-3200 K.
 import copy
 import dataclasses
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import Executor
 from dataclasses import dataclass, field
 from functools import partial
@@ -54,15 +54,38 @@ def _score(cand: C.Candidate, epochs: Sequence[dict], opts: dict) -> float:
     return sum(template_fit._score_candidate(cand, opts=opts, **e) for e in epochs)
 
 
+def _near_best_teff(cands: list[C.Candidate], score: Callable, executor: Executor | None) -> list[C.Candidate]:
+    """
+    The candidates within TEFF_WINDOW of the best Teff, of its grid, for a star of unknown temperature: every Teff is
+    tried with the log g and [M/H] nearest a field dwarf's (5.0 and solar) only, or the search takes many times longer.
+    The best Teff itself is a poor one (M8 dwarfs in the H band: 1400 K), but on 17 APOGEE and IGRINS spectra the RV
+    moved by 0.0 km/s in the median and 2.4 at most from that with the known type.
+    """
+    def off_field(c: C.Candidate) -> float:
+        return abs(c.param_dict['logg'] - 5.) + abs(c.param_dict.get('met', 0.))
+    nearest: dict[tuple[str, float], float] = {}
+    for c in cands:
+        key = c.grid.name, c.param_dict['teff']
+        nearest[key] = min(nearest.get(key, np.inf), off_field(c))
+    field_like = [c for c in cands if off_field(c) <= nearest[c.grid.name, c.param_dict['teff']] + 1e-9]
+    scores = np.array(C.pmap(score, field_like, executor))
+    if not np.isfinite(scores).any():
+        return field_like
+    best = field_like[int(np.nanargmin(scores))]
+    log.info('template: no temperature given; %s fits best of %d', best.label, len(field_like))
+    return [c for c in cands if c.grid is best.grid
+            and abs(c.param_dict['teff'] - best.param_dict['teff']) <= C.TEFF_WINDOW]
+
+
 def fix(spectra: Sequence[Spectrum], cfg: Any, *, executor: Executor | None = None) -> Star:
     """
     The one template of a star, for every method and every epoch
 
     Every candidate (`methods._common.candidates`: Teff within TEFF_WINDOW of its prior or in templates.teff_range,
-    every log g, [M/H] in its range) is fitted to all the non-telluric spectrum of every epoch together, with
-    `template_fit`'s model (a polynomial continuum per window, velocity and at high R vsini free), and the lowest χ²
-    is kept. With one candidate (every value given, or a measured Teff and log g: templates.teff_prior_err) nothing
-    is fitted. ValueError when no epoch has a usable window.
+    every log g, [M/H] in its range; without either, `_near_best_teff`) is fitted to all the non-telluric spectrum of
+    every epoch together, with `template_fit`'s model (a polynomial continuum per window, velocity and at high R vsini
+    free), and the lowest χ² is kept. With one candidate (every value given, or a measured Teff and log g:
+    templates.teff_prior_err) nothing is fitted. ValueError when no epoch has a usable window.
     """
     opts = C.options(cfg, template_fit.METHOD, template_fit.DEFAULTS) | dict(template=None)
     cands = C.candidates(cfg, opts)
@@ -88,7 +111,10 @@ def fix(spectra: Sequence[Spectrum], cfg: Any, *, executor: Executor | None = No
                            wave_range=(min(d.wave[0] for d in datas), max(d.wave[-1] for d in datas))))
     if not epochs:
         raise ValueError('the template cannot be fitted: the spectrum has no usable window outside the telluric bands')
-    scores = C.pmap(partial(_score, epochs=epochs, opts=opts), cands, executor)
+    score = partial(_score, epochs=epochs, opts=opts)
+    if cfg.templates.teff_prior is None and cfg.templates.teff_range is None:
+        cands = _near_best_teff(cands, score, executor)
+    scores = C.pmap(score, cands, executor)
     if not np.isfinite(scores).any():
         raise ValueError(f'the template cannot be fitted: none of {len(cands)} templates fits the spectrum')
     best = cands[int(np.argmin(scores))]
