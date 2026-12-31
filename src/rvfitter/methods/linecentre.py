@@ -8,6 +8,7 @@ the covariance of v scaled by √max(1, χ²/ν). With `joint`, every line share
 At high R (`_common.range_resolved`) a line window at rest is narrower than the star's velocity and than the line
 itself. There every line is first searched over `rv_min`-`rv_max` for the one velocity they share (`_at_star`:
 absorption at the NIST wavelengths, no template), and its window is moved to it and widened to the width found.
+Below it the lines are fitted at rest, and their windows moved to the velocity they give until it settles (`_follow`).
 
 By default the method is model-free: the RVs come from the NIST rest wavelengths alone, with no template
 involvement, so it is the template-independent cross-check of the template methods. With `shape_correction`
@@ -21,7 +22,7 @@ A resolving power below `_common.min_resolution` (the smallest catalogue r_min o
 R is estimated by the template fit first (WARNING), as for the template methods.
 """
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import Executor
 from dataclasses import dataclass, replace
 from typing import Any
@@ -50,6 +51,7 @@ DEFAULTS: dict[str, Any] = dict(
 )
 MAX_FWHM = 200.  # [km/s] the widest line of the search: a pressure-broadened alkali core
 DETECTION = 5.  # [σ] a weaker line is not there, and its fit takes any dip of the window (√Δχ², as `C.joint_velocity`)
+FOLLOW_STEPS = 6  # at low R, the most times the windows are moved to the lines' velocity
 _EDGE_FRAC = 0.01  # v within this fraction of its range from a bound: at the edge of the line window
 
 
@@ -171,18 +173,22 @@ def _at_star(spectrum: Spectrum, lines: Sequence[Region], masks: Sequence[Region
     except NoVelocityError as err:  # a few lines, not the spectrum: no evidence against another method's velocity
         raise ValueError(f'the atomic lines do not show the velocity by themselves ({err})') from err
     at = int(np.argmin(np.abs(rv - v)))
-    factor = broadening.doppler_factor(v)
     out = []
     for g, (_, width) in zip(kept, scans, strict=True):
         for r in g:
-            stretch = max(1., width[at] / C_KMS * r.centre / (0.5 * (r.wmax - r.wmin)))
-
-            def move(w: float, c: float = r.centre, k: float = stretch) -> float:
-                return float(factor * (c + k * (w - c)))
-            out.append(replace(r, wmin=move(r.wmin), wmax=move(r.wmax),
-                               continuum=tuple((move(a), move(b)) for a, b in r.continuum),
-                               reason=f'{r.reason}; moved to {v:.1f} km/s, window x {stretch:.1f}'))
+            out.append(_moved(r, v, max(1., width[at] / C_KMS * r.centre / (0.5 * (r.wmax - r.wmin)))))
     return out
+
+
+def _moved(region: Region, v: float, stretch: float = 1.) -> Region:
+    """A line region at the velocity v [km/s], its windows `stretch` times wider about the line"""
+    factor = broadening.doppler_factor(v)
+
+    def move(w: float) -> float:
+        return float(factor * (region.centre + stretch * (w - region.centre)))
+    return replace(region, wmin=move(region.wmin), wmax=move(region.wmax),
+                   continuum=tuple((move(a), move(b)) for a, b in region.continuum),
+                   reason=f'{region.reason}; moved to {v:.1f} km/s, window x {stretch:.1f}')
 
 
 def _model(lines: list[_Line], profile: str, params: np.ndarray) -> np.ndarray:
@@ -267,14 +273,15 @@ def _shape_offsets(spectrum: Spectrum, template: Any, groups: list[list[_Line]],
                    masks: Sequence[Region], profile: str) -> np.ndarray:
     """
     The error [km/s] of the RV the fit measures on a noise-free template on the data's pixels, per group; the template
-    is at the velocity of the group's windows (0 unless `_at_star` moved them)
+    is at the velocity of the group's windows
     """
     out = []
     for g, n in zip(groups, names, strict=True):
         ref = g[0].region
         v = float(_velocity(0.5 * (ref.wmin + ref.wmax) / ref.centre))
         flux = template.at(spectrum.wave, v)
-        synth = replace(spectrum, flux=flux, sigma=np.abs(flux) * 1e-3)
+        synth = replace(spectrum, flux=flux, sigma=np.abs(flux) * 1e-3,
+                        meta={**spectrum.meta, 'telluric_absorption': None})  # the template has no atmosphere
         try:
             sg = [_line(synth, ln.region, masks, PROFILES[profile]) for ln in g]
             out.append(_fit(sg, profile, True, f'{n} (template {template.label})')[0] - v)
@@ -314,6 +321,52 @@ def _shape_corrected(spectrum: Spectrum, cfg: Any, groups: list[list[_Line]], na
     return out
 
 
+def _fit_all(spectrum: Spectrum, targets: Sequence[Region], masks: Sequence[Region], profile: str, joint: bool,
+             sigma_known: bool) -> tuple[list[list[_Line]], list[str], list]:
+    """The lines fitted together (each alone, or all with `joint`), the name of each group and its fit"""
+    lines = []
+    for region in targets:
+        try:
+            lines.append(_line(spectrum, region, masks, PROFILES[profile]))
+        except ValueError as err:
+            log.warning('%s: skipping %s (%s)', METHOD, region.name, err)
+    if not lines:
+        raise ValueError('no fittable line regions (each needs a rest wavelength, line pixels and continuum windows)')
+    groups = [lines] if joint else [[ln] for ln in lines]
+    names = [('joint: ' if joint else '') + ', '.join(ln.region.name for ln in g) for g in groups]
+    return groups, names, [_fit(g, profile, sigma_known, n) for g, n in zip(groups, names, strict=True)]
+
+
+def _combined(groups: list[list[_Line]], names: list[str], fits: list, sigma_known: bool, opts: dict
+              ) -> MethodResult:
+    """The method's result from the fit of each group"""
+    windows = [g[0].region if len(g) == 1 else
+               Region(n, 'line', min(ln.region.wmin for ln in g), max(ln.region.wmax for ln in g),
+                      reason=f'joint {opts["profile"]} fit of {len(g)} lines')
+               for g, n in zip(groups, names, strict=True)]
+    return C.finish(METHOD, [C.window_measurement(METHOD, win, v, err, flag, chi2_red, sigma_known, diag)
+                             for win, (v, err, flag, chi2_red, diag) in zip(windows, fits, strict=True)],
+                    opts['outlier_k'])
+
+
+def _follow(fit: Callable[[Sequence[Region]], tuple], targets: Sequence[Region], resolution: float, opts: dict
+            ) -> tuple[list[list[_Line]], list[str], list]:
+    """
+    The fits with every window at the velocity which the lines give together
+
+    A window left at rest cuts a moving star's lines off-centre, with other blends in it: the Na I doublet of an M8
+    dwarf at R 2602 then changed by over 20 km/s between -60 and +60 km/s.
+    """
+    v, tolerance = 0., 0.02 * C_KMS / resolution
+    for _ in range(FOLLOW_STEPS):
+        out = fit([_moved(r, v) if r.centre is not None else r for r in targets])
+        new = _combined(*out, True, opts).rv
+        if not np.isfinite(new) or abs(new - v) < tolerance:
+            break
+        v = float(np.clip(new, opts['rv_min'], opts['rv_max']))
+    return out
+
+
 def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor: Executor | None = None,
             rng: np.random.Generator) -> MethodResult:
     """
@@ -329,38 +382,24 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
         raise ValueError(f'linecentre profile must be one of {sorted(PROFILES)}, not {profile!r}')
     masks = [r for r in regions if r.kind in C.MASK_KINDS]
     targets = [r for r in regions if r.kind == 'line']
-    if targets and C.range_resolved(opts['rv_min'], opts['rv_max'], resolution):
-        targets = _at_star(spectrum, targets, masks, resolution, opts['rv_min'], opts['rv_max'])
-    lines = []
-    for region in targets:
-        try:
-            lines.append(_line(spectrum, region, masks, PROFILES[profile]))
-        except ValueError as err:
-            log.warning('%s: skipping %s (%s)', METHOD, region.name, err)
-    if not lines:
-        raise ValueError('no fittable line regions (each needs a rest wavelength, line pixels and continuum windows)')
     sigma_known = bool(np.any(np.isfinite(spectrum.sigma) & (spectrum.sigma > 0)))
     if not sigma_known:
         log.warning('%s: no flux errors; errors scaled by the fit residuals', METHOD)
-    if opts['joint']:
-        groups = [lines]
-        names = ['joint: ' + ', '.join(ln.region.name for ln in lines)]
-        windows = [Region(names[0], 'line', min(ln.region.wmin for ln in lines),
-                          max(ln.region.wmax for ln in lines), reason=f'joint {profile} fit of {len(lines)} lines')]
+
+    def fit(regs: Sequence[Region]) -> tuple[list[list[_Line]], list[str], list]:
+        return _fit_all(spectrum, regs, masks, profile, opts['joint'], sigma_known)
+    if targets and C.range_resolved(opts['rv_min'], opts['rv_max'], resolution):
+        groups, names, fits = fit(_at_star(spectrum, targets, masks, resolution, opts['rv_min'], opts['rv_max']))
     else:
-        groups = [[ln] for ln in lines]
-        names = [ln.region.name for ln in lines]
-        windows = [ln.region for ln in lines]
-    fits = [_fit(g, profile, sigma_known, n) for g, n in zip(groups, names, strict=True)]
+        groups, names, fits = _follow(fit, targets, resolution, opts)
     if not any(d.get('detection', 0.) >= DETECTION for *_, d in fits):  # says nothing about another method's velocity
         raise ValueError(f'none of the lines is detected at {DETECTION:g} σ: {", ".join(names)}')
     if opts['shape_correction']:
         fits = _shape_corrected(spectrum, cfg, groups, names, fits, masks, profile)
     else:  # model-free: NIST rest wavelengths only
         fits = [(v, e, f, c, {**d, 'shape_correction': False}) for v, e, f, c, d in fits]
-    measurements = [C.window_measurement(METHOD, win, v, err, flag, chi2_red, sigma_known, diag)
-                    for win, (v, err, flag, chi2_red, diag) in zip(windows, fits, strict=True)]
-    result = C.finish(METHOD, measurements, opts['outlier_k'])
-    log.info('%s: %.2f ± %.2f km/s (%s profile, %d line(s)%s)', METHOD, result.rv, result.rv_err, profile, len(lines),
+    result = _combined(groups, names, fits, sigma_known, opts)
+    log.info('%s: %.2f ± %.2f km/s (%s profile, %d line(s)%s)', METHOD, result.rv, result.rv_err, profile,
+             sum(map(len, groups)),
              ', joint' if opts['joint'] else '')
     return result

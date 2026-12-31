@@ -311,7 +311,7 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
         s.meta.get('resolution_source', '') for s in spectra))
     select = region_selector(cfg, names)
 
-    # wavelength zero point: measured, never applied
+    # wavelength zero point: measured, and removed where the star's own telluric lines fix it
     cal_infos = []
     for k, (raw, spec) in enumerate(zip(spectra, corrected, strict=True)):
         corrected[k], info = wcorr.measure(raw, spec, cfg, name)

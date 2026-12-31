@@ -16,7 +16,7 @@ When a spectrum is opened, the GUI's Setup tab fills the resolving power, medium
 >
 > - **Velocity frame** ([`velocity_frame.correction`](#velocity_frame-correction); default `auto`). If a header keyword says the spectrum is already corrected (`VEL_TYPE`, `SPECSYS`, `VHELIO`), or it is a product documented to be (JWST, SDSS/BOSS, DESI, MagE reduced with MASE), nothing is applied; else rvfitter computes the barycentric correction from RA/Dec, mid-exposure time and site; else the frame is unknown, and the GUI asks you whether the spectrum is already corrected (the command line warns and flags `frame_unknown`). A wrong answer shifts every RV by up to ±30 km/s: the Earth's orbital speed, 29.8 km/s, times the cosine of the target's ecliptic latitude. Check: the Setup tab's status line, or `bary_source` and `bary_kms` in the results; if your reduction corrected the wavelengths without saying so in the header, set `skip`.
 
-rvfitter makes no wavelength corrections other than this one: it never changes the wavelengths it is given. The wavelength zero point is measured and reported (`zp_sky_kms` and the other `zp_*` columns) and enters the error as `sys_wavezp` and `sys_star_sky`; a reduction that corrected it declares so with [`calibration.star_sky_applied`](#calibration-star_sky_applied). A leftover `calibration.wavelength_correction` key in a config raises an error.
+rvfitter makes one other wavelength correction: when the star's own spectrum still has its telluric lines and they fix the shift of its wavelengths, that shift is removed (`zp_applied_kms`; [The wavelength zero point](#calibration-zero-point)). Everything else about the wavelength zero point is measured and reported (`zp_sky_kms` and the other `zp_*` columns) and enters the error as `sys_wavezp` and `sys_star_sky`; a reduction that corrected it declares so with [`calibration.star_sky_applied`](#calibration-star_sky_applied). A leftover `calibration.wavelength_correction` key in a config raises an error.
 
 ## Contents
 
@@ -104,7 +104,7 @@ When R is unknown, the low-resolution defaults are used, with a WARNING.
 
 Whether the spectra are already telluric-corrected.
 True or false; default unset, which acts as false for the masking but declares nothing.
-Setting it explicitly also tells rvfitter whether the tellurics are still in the input: with no sky spectrum and no `calibration.telluric_source`, `false` makes it measure the star's telluric zero point from the input itself, whereas `true` (or unset, with no reader evidence) does not, and `sys_wavezp` is then the arc RMS, a lower bound (`zp_flags` bit `wavezp_arc_only`).
+Setting it explicitly also tells rvfitter whether the tellurics are still in the input: with no sky spectrum and no `calibration.telluric_source`, `false` makes it measure the star's telluric zero point from the input itself and correct the wavelengths for it, whereas `true` (or unset, with no reader evidence) does not, and `sys_wavezp` is then the arc RMS, a lower bound (`zp_flags` bit `wavezp_arc_only`).
 A setting that contradicts the reader (e.g. a PypeIt spec1d, which is uncorrected) wins, with a WARNING.
 When true, the telluric masking of the regions is relaxed, since the bands no longer absorb.
 Set it for telluric-corrected coadds and for all space data (JWST), which has no telluric absorption.
@@ -481,18 +481,27 @@ We keep it at 0 because the measured systematics (`sys_template`, `sys_wavezp`, 
 <a id="calibration"></a>
 ## Calibration
 
-The wavelength zero-point measurements and the zero-point terms of the error budget (rvfitter never changes the wavelengths).
-The rule throughout is that an offset is either applied in the reduction, with its error carried as a systematic, or unknown, with a physically motivated prior width; a measured offset's value is never added to the error.
+The wavelength zero-point measurements and the zero-point terms of the error budget .
+The rule throughout is that an offset is either applied, with its error carried as a systematic, or left in the wavelengths, where it is an error of the RV.
 The full analysis is in [methods.md](methods.md#wavelength-zero-point-of-the-gtc-spectra-sky-lines).
 
 <a id="calibration-zero-point"></a>
-### The wavelength zero point (no correction)
+### The wavelength zero point
 
-rvfitter does not correct the wavelengths (the option `calibration.wavelength_correction` was removed; a config that still has it raises an error saying so).
-It measures the OH sky curve Δv(λ) when a sky spectrum exists, and, when `calibration.telluric_source` is given (or, with no sky spectrum, when the input is known to be uncorrected, e.g. a PypeIt spec1d), the star's telluric zero point and the star − sky constant; these are reported (`zp_sky_*`, `zp_tell_*`, `zp_star_sky*`, `zp_flags`) and enter the errors: a shift that stays in the wavelengths is an error of the RV, so `sys_wavezp` holds its value and its uncertainty.
+The Earth's atmosphere is at rest in the observatory frame, so the shift of its absorption lines in the star's own spectrum is an error of the wavelengths, usually from where the star sat in the slit.
+rvfitter removes that shift, as one velocity, when the input has no sky spectrum, is known to contain its tellurics (`input.telluric_corrected = false`, or the reader's evidence: a PypeIt spec1d, or the ESO archive's own UVES and X-shooter reductions), R is at least 4500 (below it the star's blended lines move the measured shift by several km/s), and the error and scatter of its telluric bands together are smaller than a star anywhere in the slit would allow, c/(R √12).
+The amount is `zp_applied_kms`, `sys_wavezp` then holds only what is left, and there is no slit-centring term, because the star and its telluric lines share one place in the slit.
+Otherwise a WARNING says that the shift is not removed, and it stays an error.
+At R above about 9000 (where the ±400 km/s searched is resolved) the telluric fit takes the star as smooth instead of using a stellar template, so the shift depends on no model.
+We made this correction because the shift was the main offset of high-resolution RVs: the UVES spectra are typically 0.5 km/s and the X-shooter spectra 1.6 to 2.0 km/s from the telluric lines, and the shifts of single oxygen bands agree with it ([methods.md](methods.md#the-shift-of-the-stars-own-telluric-lines)).
+
+The same fit gives the depth of the oxygen and water lines, and every method divides that absorption out of its pixels (pixels with less than half the light left are masked); `telluric_ref`, which needs the lines, still sees them.
+
+No other correction is made (the option `calibration.wavelength_correction` was removed; a config that still has it raises an error saying so).
+rvfitter measures the OH sky curve Δv(λ) when a sky spectrum exists, and, when `calibration.telluric_source` is given (or, with no sky spectrum, when the input is known to be uncorrected, e.g. a PypeIt spec1d), the star's telluric zero point and the star − sky constant; these are reported (`zp_sky_*`, `zp_tell_*`, `zp_star_sky*`, `zp_flags`) and enter the errors: a shift that stays in the wavelengths is an error of the RV, so `sys_wavezp` holds its value and its uncertainty.
 When the tellurics are tried but cannot be measured, `sys_wavezp` allows for a star anywhere in the slit, c/(R √12) (WARNING, `zp_flags` bit `telluric_unmeasured`, 16777216).
 Without a sky spectrum, a `telluric_source` or evidence that the input is uncorrected, `sys_wavezp` is the arc RMS only, a lower bound (WARNING, `zp_flags` bit `wavezp_arc_only`, 524288).
-We removed the correction because on the GTC sample of 20 objects with literature RVs the sky correction gave no significant improvement ([methods.md](methods.md#sky-correction-on-the-gtc-sample)), and because arc-lamp solutions can be distorted by tens of km/s with a small arc RMS (on the GTC/OSIRIS spectrum of J1745−1640 the sky shows +5 to +38 km/s over 7700–8950 Å), which is for the reduction to correct.
+The sky's shift is not applied because on the GTC sample of 20 objects with literature RVs the sky correction gave no significant improvement ([methods.md](methods.md#sky-correction-on-the-gtc-sample)), and because arc-lamp solutions can be distorted by tens of km/s with a small arc RMS (on the GTC/OSIRIS spectrum of J1745−1640 the sky shows +5 to +38 km/s over 7700–8950 Å), which is for the reduction to correct.
 On 75 GTC/OSIRIS R2500I exposures whose wavelengths were already tied to the OH sky lines in the reduction, applying the star − sky constant brought the RVs of the 18 objects with literature values from a median offset of −15.9 to about −2.5 km/s ([methods.md](methods.md#the-star--sky-constant-on-sky-tied-spectra)); we therefore recommend applying it in the reduction and declaring it with [`calibration.star_sky_applied`](#calibration-star_sky_applied).
 The O2 A band is not a telluric node below 2800 K (the `teff_min` of O2 A in the feature catalogue), because the pressure-broadened K I 7667/7701 wings fill it; for L dwarfs the star − sky constant therefore rests on the H2O nodes alone.
 `telluric` is refused when the regions lie more than 250 Å from every usable telluric node, as for the optical alkali lines; the WARNING names each such region, its nearest node and the distance (e.g. `Rb I 7802: 429 Å from H2O 8200 (node at 8231 Å)`).
@@ -565,7 +574,7 @@ Narrower segments follow a distortion more closely but hold fewer OH lines each,
 ### `calibration.telluric_source`
 
 An uncorrected file with the input's wavelength solution, for the star's own zero point from its telluric lines; default unset.
-It is needed for the telluric zero point and the star − sky constant (it is only measured when this file is given).
+It is needed for the star − sky constant, and for the telluric zero point of a telluric-corrected input; a shift from this file is an error term and is not removed.
 
 <a id="calibration-telluric_segment_width"></a>
 ### `calibration.telluric_segment_width`
@@ -707,7 +716,7 @@ sky_source = "spec1d_....fits"    # the spec1d of the same exposure: zp_sky_kms 
 # telluric_source = "spec1d_....fits"  # measures the star - sky constant (reported, never applied)
 ```
 
-The low-R defaults apply: vsini fixed at 0, feature windows, and no wavelength correction (the sky zero point is measured and reported).
+The low-R defaults apply: vsini fixed at 0, feature windows, and no correction to the sky lines (the sky zero point is measured and reported).
 `PypeIt` corrected this coadd to the heliocentre, but its headers carry no `VEL_TYPE` (nor coordinates and time), so under `auto` its frame is unknown and the GUI asks; `skip` says so in the settings.
 `skip` applies no correction, and `frame` then only labels the output: here the RVs are heliocentric, as `PypeIt` made them.
 Leaving `frame = "barycentric"` would mislabel them by at most about 0.013 km/s ([`velocity_frame.frame`](#velocity_frame-frame)).

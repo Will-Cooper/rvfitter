@@ -236,6 +236,18 @@ def test_line_outside_its_window():
         _measure(shifted(900.), lines)
 
 
+def test_low_resolution_windows_follow_the_star():
+    """A blend beside each line shifts its RV equally at every velocity of the star, as the windows move with it"""
+    wave, flux = _template('gaussian')
+    for c in synth.ANCHOR_LINES:
+        flux = flux * (1. - 0.2 * np.exp(-0.5 * ((wave - c * (1. + 350. / C_KMS)) / 0.5) ** 2))
+    offsets = []
+    for rv in (-120., 0., 120.):
+        spec, _ = synth.make_spectrum(rv=rv, snr=1e4, template=(wave, flux), rng=np.random.default_rng(1))
+        offsets.append(_measure(spec, _line_regions(spec)).rv - rv)
+    assert np.ptp(offsets) < 2.
+
+
 @pytest.mark.parametrize('rv', [-180., 0., 95.])
 def test_high_resolution_finds_a_fast_star(rv):
     """At R 40 000 a window at rest is ±7 km/s wide: the lines are searched for the star's velocity first"""

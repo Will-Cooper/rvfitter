@@ -18,6 +18,7 @@ from .. import broadening
 from .. import features as _features
 from .. import regions as _regions
 from .. import templates as T
+from ..calibration import telluric
 from ..combine import combine_regions
 from ..constants import C_KMS
 from ..results import FLAGS as _FLAGS
@@ -41,6 +42,7 @@ JOINT_RESEL = 3.  # segments are refined within ± this many resolution elements
 JOINT_MIN_SIGMA = 5.  # a joint velocity must beat the best one elsewhere by this much, √(2 Δln L)
 
 MASK_KINDS = ('telluric', 'unmodelled')  # masked out of the fitting windows
+MIN_TRANSMISSION = 0.5  # of the atmosphere: a deeper line leaves more of its model's error than of the star
 SKIP_KINDS = ('telluric', 'continuum', 'unmodelled')
 
 #: options shared by the template methods (ccf, template_fit)
@@ -157,6 +159,8 @@ def prepare(spectrum: Spectrum, window: Region, masks: Sequence[Region], flux: n
     The observed pixels keep the noise independent and avoid the extra smoothing of a resampling, which the
     template rows would not share (on J1745-like BT-Settl injections the resampling biased the CCF by −0.1 to
     −0.55 km/s per feature window, noiseless). `flux` replaces the spectrum's flux (Monte Carlo trials).
+    The absorption of the Earth's atmosphere, where the spectrum's own telluric lines measured it
+    (``meta['telluric_absorption']``), is divided out, and the pixels below `MIN_TRANSMISSION` are masked out.
     """
     flux = spectrum.flux if flux is None else flux
     inwin = (spectrum.wave >= window.wmin) & (spectrum.wave <= window.wmax)
@@ -168,6 +172,10 @@ def prepare(spectrum: Spectrum, window: Region, masks: Sequence[Region], flux: n
     mask = np.isfinite(f) & ~in_any(w, [(m.wmin, m.wmax) for m in masks])
     if sigma_known:
         mask &= np.isfinite(s) & (s > 0)
+    if air := spectrum.meta.get('telluric_absorption'):
+        t = telluric.transmission(w / air['factor'], air['dry'], air['h2o'] / air['dry'], resolution=air['resolution'])
+        mask &= t > MIN_TRANSMISSION
+        f, s = f / np.where(mask, t, 1.), s / np.where(mask, t, 1.)
     return Prepared(w, f, s, mask, float(np.median(np.diff(np.log(w)))) * C_KMS, sigma_known, window)
 
 

@@ -771,7 +771,7 @@ def select(spectrum: Spectrum, *, teff: float | None = None, methods: Iterable[s
                  (' ...' if len(regs) > 8 else ''), f'; dropped {dict(drops)}' if drops else '')
         for r in regs:
             log.debug('  %s [%s] %.2f-%.2f: %s', r.name, r.kind, r.wmin, r.wmax, r.reason)
-    if not opts.telluric_corrected:
+    if not opts.telluric_corrected and 'telluric_absorption' not in spectrum.meta:
         _warn_tellurics(result)
     return result
 

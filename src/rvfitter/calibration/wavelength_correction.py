@@ -1,9 +1,10 @@
 """
-Wavelength zero-point measurement: measure the sky and telluric zero points of a spectrum (`measure`; the
-wavelengths are never changed) and give the star's absolute zero-point term (`star_sky_term`).
+Wavelength zero-point measurement: measure the sky and telluric zero points of a spectrum (`measure`) and give the
+star's absolute zero-point term (`star_sky_term`).
 
-A measured offset's value never becomes an error: only its uncertainty does, and the slit-centring prior covers the
-absolute zero point.
+The atmosphere's lines are at rest in the observatory frame, so the shift they show in the star's own spectrum is an
+error of its wavelengths, and it is removed (`_remove_shift`) when they fix it better than the slit does. A shift from a
+sky spectrum or another file (`calibration.telluric_source`) is only measured, and counted as an error.
 """
 import logging
 from collections.abc import Sequence
@@ -15,8 +16,8 @@ import numpy as np
 from astropy.io import fits
 from scipy.ndimage import median_filter
 
-from .. import barycentric, io
-from ..config import HEADER_PREFIX
+from .. import barycentric, broadening, io
+from ..config import HEADER_PREFIX, REGIME_EDGES
 from ..constants import C_KMS
 from ..features import features
 from ..numerics import rms
@@ -30,8 +31,9 @@ __all__ = ['measure', 'star_sky_term', 'combine_epochs', 'setting_value', 'setti
 
 log = logging.getLogger(__name__)
 
+STAR_RV_RANGE = (-400., 400.)  # [km/s] the star's velocity in the telluric fit
 ZP_KEYS = ('zp_sky_kms', 'zp_sky_err', 'zp_sky_slope', 'zp_sky_model_spread', 'zp_tell_kms', 'zp_tell_err',
-           'zp_star_sky', 'zp_star_sky_err', 'zp_star_sky_n', 'zp_dar_s', 'zp_dar_s_err')
+           'zp_applied_kms', 'zp_star_sky', 'zp_star_sky_err', 'zp_star_sky_n', 'zp_dar_s', 'zp_dar_s_err')
 
 #: Bits of the ``zp_flags`` results column: what the wavelength zero-point step did, and why
 ZP_FLAGS: dict[str, int] = {
@@ -97,8 +99,8 @@ def _assume_arc(spec: Spectrum, cfg: Any, name: str, info: dict) -> Spectrum:
 def _warn_unapplied(name: str, what: str, zp_kms: float, zp_err: float, span: tuple[float, float]) -> None:
     """WARNING for a measured zero point beyond 3σ: rvfitter leaves it in the wavelengths and counts it as an error"""
     if abs(zp_kms) > 3. * zp_err:
-        log.warning('%s: the %s say the wavelength solution is offset by %+.1f ± %.1f km/s (%.0f-%.0f Å); rvfitter '
-                    'does not change wavelengths, so sys_wavezp includes that offset (correct it in the reduction)',
+        log.warning('%s: the %s say the wavelength solution is offset by %+.1f ± %.1f km/s (%.0f-%.0f Å); that is '
+                    'not removed, so sys_wavezp includes it (correct it in the reduction)',
                     name, what, zp_kms, zp_err, *span)
 
 
@@ -224,14 +226,16 @@ def matching_object(path: str, raw: Spectrum, cfg: Any, name: str, what: str = '
 def _telluric_zeropoint(src: Spectrum, cfg: Any, name: str):
     """
     The star's telluric zero point; the star is modelled with the template nearest the priors when available, and
-    each node's error includes the spread over the neighbouring templates (± one Teff grid step)
+    each node's error includes the spread over the neighbouring templates (± one Teff grid step). Where the lines are
+    resolved they stand out by themselves: the star is taken as smooth, so the shift depends on no model.
     """
+    from ..methods._common import range_resolved
     from ..methods.telluric_ref import neighbour_templates, prior_template
     width = cfg.calibration.telluric_segment_width
     teff = cfg.templates.teff_prior
     resolution = cfg.input.resolution or src.resolution
     template, alts = None, []
-    if cfg.calibration.telluric_template:
+    if cfg.calibration.telluric_template and not (resolution and range_resolved(*STAR_RV_RANGE, resolution)):
         if resolution is None:  # a first pass without the template measures R from the telluric lines
             first = telluric_zeropoint.measure(src, seg_width=width, teff=teff)
             resolution = first.resolution if first is not None else None
@@ -277,15 +281,16 @@ def _telluric_corrected(raw: Spectrum, cfg: Any, name: str) -> bool | None:
 
 def measure(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '') -> tuple[Spectrum, dict]:
     """
-    Measure the wavelength zero point of one spectrum; the wavelengths are never changed
+    Measure the wavelength zero point of one spectrum, and remove the shift its own telluric lines show
 
     ``raw`` is the spectrum as read, ``spec`` as it will be measured (e.g. barycentric-corrected). The sky is
     measured when a sky spectrum exists (in the file, else ``calibration.sky_source``), the star's telluric zero
     point when ``calibration.telluric_source`` is given or, with no sky, when the input is known to be uncorrected
     (``input.telluric_corrected`` or the reader's ``meta['telluric_corrected']`` False), and the star − sky constant
     when both curves exist. Returns the spectrum
-    (the same wavelengths and fluxes, with meta['sky_zeropoint'], ['telluric_zeropoint'] and ['star_minus_sky'] when
-    measured) and {'zp_flags', 'star_sky', 'slit', 'dar', *ZP_KEYS}.
+    (with meta['sky_zeropoint'], ['telluric_zeropoint'] and ['star_minus_sky'] when measured, and its wavelengths
+    corrected when its own telluric lines fix their shift: `_remove_shift`) and {'zp_flags', 'star_sky', 'slit',
+    'dar', *ZP_KEYS}.
     """
     cal = cfg.calibration
     nan = float('nan')
@@ -364,11 +369,11 @@ def measure(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '') -> tuple[Sp
             elif not ss['consistent']:
                 info['zp_flags'] |= ZP_FLAGS['star_sky_inconsistent']
             spec = replace(spec, meta={**spec.meta, 'star_minus_sky': ss})
-    log.info('%s: wavelengths unchanged%s', name,
-             '; the measured shift and its uncertainty are counted in sys_wavezp' if zp or tzp else '')
     if zp is not None:
         _warn_unapplied(name, 'OH sky lines', zp.zp_kms, zp.zp_err, zp.main_span)
-    if tzp is not None:
+    if tzp is not None and not source and src is None:  # from this spectrum itself, which has no sky
+        spec = _with_absorption(_remove_shift(spec, tzp, name, info), tzp)
+    elif tzp is not None:
         _warn_unapplied(name, 'telluric lines', tzp.zp_kms, tzp.zp_err, (tzp.node_wave.min(), tzp.node_wave.max()))
     if np.isfinite(info['zp_star_sky']) and _star_sky_done(spec, cfg, name, info):
         spec = replace(spec, meta={**spec.meta, 'star_sky_applied': True})  # only the sky's shift is left
@@ -377,6 +382,46 @@ def measure(raw: Spectrum, spec: Spectrum, cfg: Any, name: str = '') -> tuple[Sp
                  "the star's telluric shift, an error in sys_wavezp", name, info['zp_star_sky'],
                  info['zp_star_sky_err'], info['zp_star_sky_n'])
     return spec, info
+
+
+def _slit_kms(resolution: float) -> float:
+    """Standard deviation [km/s] of the shift of a star anywhere in a slit of one resolution element"""
+    return float(C_KMS / resolution / np.sqrt(12.))
+
+
+def _remove_shift(spec: Spectrum, tzp: telluric_zeropoint.TelluricZeroPoint, name: str, info: dict) -> Spectrum:
+    """
+    ``spec`` with the shift of the star's own telluric lines (`tzp`, one velocity) taken out of its wavelengths
+
+    Only where the lines are resolved (`config.REGIME_EDGES`: at R 2602 the star's own lines among them move the shift
+    by +3 to +4 km/s), and what the bands leave uncertain (the error and the scatter of the bands, which is large for a
+    distorted wavelength solution) is less than the slit allows without them (`_slit_kms`). What is left
+    of the curve stays in ``meta['telluric_zeropoint']``: `systematics.wavelength_zero_point` takes the error from it.
+    """
+    v = tzp.zp_kms
+    left = float(np.hypot(tzp.zp_err, rms(tzp.node_dv - v)))
+    if tzp.resolution < REGIME_EDGES[0]:
+        _warn_unapplied(name, 'telluric lines', v, tzp.zp_err, (tzp.node_wave.min(), tzp.node_wave.max()))
+        return spec
+    if not left < _slit_kms(tzp.resolution):
+        log.warning('%s: the telluric lines show a shift of the wavelengths of %+.1f km/s but do not fix it (%d '
+                    'band(s), uncertain by %.1f km/s): it is not removed, and is part of the error', name, v,
+                    len(tzp.node_dv), left)
+        return spec
+    info['zp_applied_kms'] = v
+    log.info('%s: the telluric lines are at %+.2f ± %.2f km/s: the wavelengths are corrected for it', name, v, left)
+    curve = {**spec.meta['telluric_zeropoint'], 'zp_tell_kms': 0., 'node_dv': tzp.node_dv - v}
+    return replace(spec, wave=spec.wave / broadening.doppler_factor(v),
+                   meta={**spec.meta, 'telluric_zeropoint': curve, 'zp_applied_kms': v})
+
+
+def _with_absorption(spec: Spectrum, tzp: telluric_zeropoint.TelluricZeroPoint) -> Spectrum:
+    """``spec`` with the absorption its telluric lines show (``meta['telluric_absorption']``), at its wavelengths"""
+    dry, h2o = tzp.scalings()
+    factor = float(telluric_zeropoint.frame_factor(spec.meta) * broadening.doppler_factor(
+        tzp.zp_kms - spec.meta.get('zp_applied_kms', 0.)))
+    return replace(spec, meta={**spec.meta, 'telluric_absorption': dict(dry=dry, h2o=h2o, resolution=tzp.resolution,
+                                                                      factor=factor)})
 
 
 def _star_anywhere_in_slit(spec: Spectrum, cfg: Any, name: str, info: dict) -> Spectrum:
@@ -391,7 +436,7 @@ def _star_anywhere_in_slit(spec: Spectrum, cfg: Any, name: str, info: dict) -> S
         log.warning('%s: the telluric lines do not give the shift of the wavelengths; sys_wavezp is the arc RMS, a '
                     'lower bound', name)
         return spec
-    kms = float(C_KMS / resolution / np.sqrt(12.))
+    kms = _slit_kms(resolution)
     info['zp_flags'] |= ZP_FLAGS['telluric_unmeasured']
     log.warning('%s: the telluric lines do not give the shift of the wavelengths, so sys_wavezp allows for a star '
                 'anywhere in the slit: %.1f km/s', name, kms)
@@ -557,7 +602,8 @@ def star_sky_term(info: dict, spec: Spectrum, waves: np.ndarray | None, cfg: Any
     """
     The star's absolute zero-point term (``sys_star_sky``) of one epoch
 
-    None (0) for a spectrum without a slit (``meta['no_slit']``, e.g. an IFU cube extraction), with
+    None (0) for a spectrum without a slit (``meta['no_slit']``, e.g. an IFU cube extraction), when the star's own
+    telluric lines gave the shift that was removed (they share its place in the slit; only the DAR term is left), with
     ``calibration.zero_point_known`` or with slit_prior 'none' (warned); otherwise the
     slit-centring prior (``calibration.slit_prior``: a number [km/s], or 'auto' for `slit.prior_kms` at the
     measurements' wavelengths, with the assumed ``calibration.seeing_fwhm`` when the trace FWHM is unknown). The
@@ -588,6 +634,9 @@ def star_sky_term(info: dict, spec: Spectrum, waves: np.ndarray | None, cfg: Any
     if spec.meta.get('no_slit'):
         out.update(value=0., term=f"none: {spec.meta['no_slit']} (no slit)")
         log.info('%s: %s: no slit, so no slit-centring term', name, spec.meta['no_slit'])
+    elif 'zp_applied_kms' in spec.meta:
+        out.update(value=out['dar'] if np.isfinite(out['dar']) else 0.,
+                   term="DAR (the star's telluric lines give the rest)")
     elif cfg.calibration.zero_point_known:
         out.update(value=0., term='none: calibration.zero_point_known')
         log.info('%s: calibration.zero_point_known: no slit-centring term', name)
