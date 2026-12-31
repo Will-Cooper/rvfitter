@@ -9,7 +9,7 @@ Python package, command line and Qt GUI that measure radial velocities of ultrac
 - `src/rvfitter/gui/`: PySide6 front end. Own CLAUDE.md.
 - `src/rvfitter/data/`: packaged tables: `features.ecsv` (the only place wavelength windows are written), `instruments.csv` (per-instrument scales and accuracies), `mamajek_teff.csv`, `nist_lines.csv`, `oh_sky_vacuum.csv`. Each value carries its source; an unsourced one stays empty.
 - `tests/`: pytest suite and synthetic-data helpers. Own CLAUDE.md.
-- `tools/`: rebuild the NIST line reference and the telluric model. `packaging/`: PyInstaller launcher and smoke test.
+- `tools/`: rebuild the NIST line reference and the telluric model; `draw_rules.py` redraws `docs/how_it_works.png` and `docs/lines_used.png` from the code (run it when a rule or a line changes). `packaging/`: PyInstaller launcher and smoke test.
 - `docs/`: `install.md`, `settings.md` (every setting and why its default is what it is), `methods.md` (benchmark, zero points, validation). `examples/`: runnable configs with data.
 
 ## Commands

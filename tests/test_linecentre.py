@@ -198,11 +198,19 @@ def test_default_is_model_free_and_shape_correction_opt_in(monkeypatch, caplog):
 def test_lines_not_for_line_centring():
     """The catalogue keeps blended lines, and lithium, out of line centring"""
     from rvfitter.features import features
-    blocked = {'Cs I 8946', 'K I 11776', 'Fe I 11886', 'Fe I 11887', 'Li I 6710'}
+    blocked = {'K I 11776', 'Fe I 11886', 'Fe I 11887', 'Li I 6710'}
     assert {f.name for f in features() if f.kind == 'line' and not f.line_centring} == blocked
-    spec, _ = synth.make_spectrum(rv=RV, snr=300., wave_range=(8400., 9000.), rng=np.random.default_rng(1))
+    spec, _ = synth.make_spectrum(rv=RV, snr=300., wave_range=(11600., 12600.), rng=np.random.default_rng(1))
     names = {r.name for r in regions.select(spec, teff=2000., methods=['linecentre'])['linecentre']}
-    assert 'Cs I 8523' in names and 'Cs I 8946' not in names
+    assert 'K I 11693' in names and 'K I 11776' not in names
+
+
+@pytest.mark.parametrize(('resolution', 'used'), [(2602., False), (8000., True)])
+def test_cs_8946_needs_the_resolution_to_clear_the_water_band(resolution, used):
+    spec, _ = synth.make_spectrum(rv=RV, resolution=resolution, snr=300., wave_range=(8400., 9000.),
+                                  rng=np.random.default_rng(1))
+    names = {r.name for r in regions.select(spec, teff=2000., methods=['linecentre'])['linecentre']}
+    assert 'Cs I 8523' in names and ('Cs I 8946' in names) == used
 
 
 def test_a_line_that_is_not_there_is_not_measured():
