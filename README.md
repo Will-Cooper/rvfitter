@@ -13,7 +13,7 @@ Download the standalone app (no Python needed) from the [latest release](https:/
 | Linux (x86-64) | [rvfitter-gui-linux-x86_64.tar.gz](https://github.com/Will-Cooper/rvfitter/releases/latest/download/rvfitter-gui-linux-x86_64.tar.gz) |
 
 1. Press **Open spectra** and choose a file, a folder or a `.zip`.
-2. Look at the **Setup** tab. Give the **spectral type** if you know it (e.g. M8): it picks the template grid and the temperatures to search. The other boxes (resolving power, wavelength medium, methods, velocity frame) fill themselves from the data, each tagged with where its value came from. Check them, and change any that are wrong; **Advanced settings…** has everything else.
+2. Look at the **Setup** tab. Give the **spectral type** if you know it (e.g. M8): it picks the template grid and the temperatures to search. Without it, rvfitter estimates the type from the spectrum and tells you. The other boxes (resolving power, wavelength medium, methods, velocity frame) fill themselves from the data, each tagged with where its value came from. Check them, and change any that are wrong; **Advanced settings…** has everything else.
 3. Press **Measure RVs**. The progress bar shows the object and method being run; the adopted RV appears next to each object, and the **Results** and **Diagnostics** tabs show the fits.
 
 Results are saved as a table together with `results_config.toml`, the settings actually used, so any result can be reproduced (File > Open settings…).
@@ -37,7 +37,7 @@ uv tool install "rvfitter[all] @ git+https://github.com/Will-Cooper/rvfitter@mai
 rvfitter doctor                                   # check the installation
 rvfitter templates download --teff 1500 2500      # model grids: downloaded, or --from DIR of original files (docs/install.md)
 rvfitter measure my_spectra.zip --out results.csv # file, folder, .zip or tarball
-rvfitter measure spectrum.fits --spt M8           # the spectral type picks the templates: faster and more reliable
+rvfitter measure spectrum.fits --spt M8           # the spectral type picks the templates: more reliable than letting rvfitter estimate it
 rvfitter gui                                      # the same in a window
 ```
 

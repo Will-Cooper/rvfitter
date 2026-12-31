@@ -82,7 +82,7 @@ def flow():
     fig, (ax, bars) = plt.subplots(2, 1, figsize=(11.5, 15.), height_ratios=(3.6, 1.), layout='constrained')
     ax.set(xlim=(0, 100), ylim=(0, 104))
     ax.axis('off')
-    _box(ax, 27, 98, 46, 5, 'Reduced 1D spectrum + rough spectral type', fill='#EEF3F8')
+    _box(ax, 20, 98, 60, 5, 'Reduced 1D spectrum (+ spectral type, if known)', fill='#EEF3F8')
     _arrow(ax, (50, 98), (50, 95.3))
     _box(ax, 20, 87.3, 60, 8, '1. Read', 'Wavelengths to vacuum; corrected for the Earth\'s motion')
     _arrow(ax, (50, 87.3), (50, 84.6))
@@ -97,6 +97,8 @@ def flow():
     _arrow(ax, (69, 64.1), (69, 61.2))
     _box(ax, 12, 48.2, 76, 13, '3. Choose the star\'s model once, then freeze it',
          f'Temperature within {_common.TEFF_WINDOW:.0f} K of the spectral type\'s, with gravity and metallicity.\n'
+         'Type not known: estimated from a spectral index (from R ' + f'{R_HIGH:,.0f}'.replace(',', ' ')
+         + ': every model tried).\n'
          + _grid_text())
     _arrow(ax, (27, 48.2), (27, 45.2))
     _arrow(ax, (73, 48.2), (73, 45.2))

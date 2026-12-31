@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from . import __version__, archives, barycentric, combine, regions, resolution, systematics
+from . import __version__, archives, barycentric, combine, regions, resolution, spectral_type, systematics
 from .calibration import wavelength_correction as wcorr
 from .config import resolution_too_low
 from .constants import C_KMS
@@ -309,6 +309,10 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
     corrected, bary_info = _barycentric(spectra, cfg, mode, name)
     bary_info.update(resolution=spectra[0].resolution, resolution_source=';'.join(
         s.meta.get('resolution_source', '') for s in spectra))
+    config_hash = _config_hash(cfg)  # of the settings as given
+    cfg, star_note = spectral_type.settle(cfg, corrected)
+    if star_note:
+        log.warning('%s: %s', name, star_note)
     select = region_selector(cfg, names)
 
     # wavelength zero point: measured, and removed where the star's own telluric lines fix it
@@ -455,8 +459,8 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
         log.warning('%s: no total error can be given, because %s cannot be computed for this spectrum: the RV error '
                     'is the measurement error only (the log says what is missing)', name, ', '.join(unknown))
     result = ObjectResult(object=name, files=[s.source for s in spectra], methods=results, adopted=adopted,
-                          systematics=sysd, barycentric=bary_info, binary=binary_info, config_hash=_config_hash(cfg),
-                          version=__version__)
+                          systematics=sysd, barycentric=bary_info, binary=binary_info, config_hash=config_hash,
+                          version=__version__, star_note=star_note)
     if note := few_regions_note(result):  # kept, and said: nothing in such a method checks one region with another
         log.warning('%s: %s', name, note)
     return result

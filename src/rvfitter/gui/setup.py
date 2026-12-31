@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import spectral_type
 from ..config import METHOD_LABELS, for_spectral_type, method_advice, regime_for, resolution_too_low
 from ..io import CUBE_RADIUS_DEFAULT
 from . import theme
@@ -88,7 +89,7 @@ class SetupPanel(QWidget):
         self.spt = QLineEdit()  # fills templates.teff_prior and the Templates box; not a setting of its own
         self.spt.setPlaceholderText('optional, e.g. M8 or L2.5')
         self.spt.setToolTip('The spectral type of the star (of every object opened). It chooses the template grid and '
-                            'the temperatures to search, which is faster and more reliable than searching them all.')
+                            'the temperatures to search. Empty: it is estimated from the spectrum.')
         self.spt.textEdited.connect(self._spt_edited)
         self.spt_status = QLabel()
         self.spt_error = ''  # why the box's text is not a usable spectral type (Measure RVs then refuses)
@@ -207,8 +208,11 @@ class SetupPanel(QWidget):
         """Beside the spectral type: the temperature it stands for, what happens without one, or why it is no type"""
         teff = self.cfg.templates.teff_prior
         self.spt_error = error
-        self.spt_status.setText(error or (f'about {teff:.0f} K' if teff is not None else
-                                          'not given: every template temperature is tried (slower)'))
+        guess = spectral_type.estimate(self._detected[0]) if self._detected else None
+        self.spt_status.setText(error or (
+            f'about {teff:.0f} K' if teff is not None else
+            f'not given: looks like {guess.spt}, about {spectral_type.teff(guess.spt):.0f} K' if guess else
+            'not given: every template temperature is tried (slower)'))
         self.spt_status.setStyleSheet(f'color: {theme.colour("flagged", self.spt_status.palette()).name()}'
                                       if error else '')
 
@@ -301,6 +305,7 @@ class SetupPanel(QWidget):
             self.sources['methods.enabled'] = 'default'
             self._show_tag('methods.enabled')
         self._show_advice(spectrum, r_src)
+        self._show_spt_status(self.spt_error)
 
     def _show_advice(self, spectrum: Any, r_src: str) -> None:
         """Say which methods suit the R (the box's, else the spectrum's) and band, and why on each method's box"""

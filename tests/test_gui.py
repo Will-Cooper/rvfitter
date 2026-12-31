@@ -399,6 +399,21 @@ def test_an_unreadable_spectral_type_stops_the_run(qtbot, win, backend, spectra_
     assert win.run() is None and 'late M' in errors[0] and not backend.runs
 
 
+def test_template_needs_of_objects_without_a_type(monkeypatch):
+    """The grids and temperatures of every object together, so that all are downloaded before the run"""
+    from rvfitter import spectral_type
+    from rvfitter.gui.backend import LazyBackend
+    be, cfg = LazyBackend(), config.Config()
+    types = {'a': spectral_type.Estimate('M8', 1., 'PC3'), 'b': spectral_type.Estimate('L2', 1., 'PC3'), 'c': None}
+    monkeypatch.setattr(spectral_type, 'estimate', types.get)
+    t = be.template_needs(cfg, ['a', 'b']).templates
+    assert t.grid == ['phoenix-newera', 'sonora-diamondback'] and t.teff_range == (1760., 2870.)
+    t = be.template_needs(cfg, ['a', 'c']).templates
+    assert t.grid == list(config.GRID_ORDER[0][1]) and t.teff_range is None
+    cfg.templates.teff_prior = 2570.
+    assert be.template_needs(cfg, ['a', 'b']) is cfg
+
+
 def test_missing_templates_needs_the_grid_at_the_stars_temperature(monkeypatch):
     from rvfitter.gui.backend import LazyBackend
     be, cfg = LazyBackend(), config.Config()

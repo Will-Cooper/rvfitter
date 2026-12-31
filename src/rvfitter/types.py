@@ -119,4 +119,5 @@ class ObjectResult:
     binary: dict[str, Any] = field(default_factory=dict)
     config_hash: str = ''
     version: str = ''
+    star_note: str = ''  # what was assumed about a star whose spectral type was not given (`spectral_type.settle`)
     refitted: bool = False  # measured with a per-object [[refits]] patch (see `pipeline.refit_object`)

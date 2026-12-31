@@ -207,11 +207,10 @@ The model-atmosphere grid used by `template_fit`, `ccf`, `lsd`, `forward_mcmc` a
 <a id="templates-grid"></a>
 ### `templates.grid`
 
-The grid name, or a list of names; default `phoenix-newera`, which starts at 2300 K: give the spectral type of an L, T or Y dwarf, or a grid that covers it.
+The grid name, or a list of names; default `phoenix-newera`, which starts at 2300 K. Without a [Teff prior](#templates-teff_prior), a grid that does not reach the star's estimated temperature is replaced by the recommended one, and the log says so.
 Templates are downloaded and cached on first use.
 With several grids, all are searched together; the spread of their RVs is reported as a diagnostic (column `template_grid_sd_kms`), not added to the error, because the grids differ in their physics and the choice between them is a choice of model.
-It is the default because it covers 1200–7000 K at solar metallicity and its medium has been verified against the NIST alkali lines.
-We recommend it for L dwarfs in optical spectra below R 4500; for every other target, see [Choosing a model grid](#choosing-a-model-grid).
+It is the default because it covers M dwarfs and its lines agree with the laboratory; for cooler stars, see [Choosing a model grid](#choosing-a-model-grid).
 Listing two physically different grids is the most direct way to see how much the RV depends on the model physics.
 
 <a id="templates-local_dir"></a>
@@ -293,10 +292,13 @@ Free these only when the spectrum's band shapes clearly depend on them (e.g. T d
 The expected Teff, in K (e.g. from the spectral type); default unset.
 It chooses the features (each catalogue feature has a Teff range in which it is useful; e.g. Rb I 1000–2400 K, TiO 1900–3500 K) and centres the template search.
 If the prior drops every feature a method needs (e.g. `linecentre` at 3300 K, above every optical alkali line's range), that method fails with an error naming the prior and the dropped features with their Teff ranges.
-We recommend always setting it, most easily from the spectral type: the **Spectral type** box of the Setup tab or `--spt L1` on the command line sets this and the recommended [`templates.grid`](#templates-grid) together (a grid you chose yourself is kept).
+We recommend setting it whenever the spectral type is known: the **Spectral type** box of the Setup tab or `--spt L1` on the command line sets this and the recommended [`templates.grid`](#templates-grid) together (a grid you chose yourself is kept).
 `rvfitter.spectral_type.teff('L1')` gives the Teff of a dwarf spectral type (O3 to Y4) from E. Mamajek's mean dwarf sequence (version 2022.04.16; Pecaut & Mamajek 2013, ApJS 208, 9).
 It is a first guess, and the Teff is fitted near it (see [`templates.teff_range`](#templates-teff_range)), unless you give its error ([`templates.teff_prior_err`](#templates-teff_prior_err)).
-Without it, every feature in the catalogue is considered and the whole grid is searched, which is slower and can admit features that are absent or blended at the target's Teff.
+Without it (and without a [`templates.teff_range`](#templates-teff_range)), rvfitter estimates the spectral type of each star itself and says so in the log and beside the result:
+
+- Below R 20 000 it uses a published spectral index: PC3 (Martín et al. 1999) where the spectrum covers 7540–8270 Å, else H2O-H (Burgasser 2007) where it covers 1.48–1.60 µm. The Teff of that type then serves as the prior. In our tests on public spectra of known type, 91 % of 392 (PC3) and 89 % of 1632 (H2O-H) came within 300 K; PC3 makes L dwarfs later than L5 up to five subtypes too early, so give the type of those.
+- At higher R, or with neither range, the three recommended grids are fitted at every temperature. An index compares the flux at two distant wavelengths, which echelle reductions do not keep. The temperature found this way is poor (often too cool), and all lines are considered, but on 17 APOGEE and IGRINS spectra the RV moved by 0.0 km/s in the median and 2.4 km/s at most.
 A prior (Teff, or a set log g, [M/H] or [α/M] prior) more than one grid step beyond a configured grid that is available stops the run before anything is read, with an error naming the grid, its range and the request; within one step, the nearest grid point is used and the measurement flagged `template_grid_edge`.
 This is because a fit at the edge template is biased, not merely less precise: with a cache holding only BT-Settl-CIFIST 2600–4500 K, every L dwarf (1700–2100 K) was fitted with the 2600 K template, which shifted the whole sample by about +14 km/s.
 
