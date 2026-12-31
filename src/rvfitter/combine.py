@@ -25,11 +25,12 @@ from .numerics import weighted_mean_chi2
 from .results import EXCLUDE_FLAGS, flag_names
 from .types import Measurement, MethodResult, Spectrum
 
-__all__ = ['weighted_mean', 'combine_regions', 'hierarchical', 'hierarchical_from_methods', 'mixture_pdf',
+__all__ = ['weighted_mean', 'combine_regions', 'hierarchical', 'adopting', 'hierarchical_from_methods', 'mixture_pdf',
            'epoch_labels', 'epoch_summaries', 'method_over_epochs', 'adopted_over_epochs']
 
 log = logging.getLogger(__name__)
 
+ADOPTED_METHODS = ('linecentre', 'template_fit')
 _Q16, _Q84 = float(ndtr(-1.)), float(ndtr(1.))
 
 
@@ -277,6 +278,16 @@ def hierarchical(values: Sequence[float], errors: Sequence[float], line_ids: Seq
     return out
 
 
+def adopting(methods: Mapping[str, MethodResult]) -> dict[str, MethodResult]:
+    """
+    Of the methods run, those the adopted RV is made from: ADOPTED_METHODS, or all if neither of them was run
+
+    Line centring depends on no model and the template fit uses the whole spectrum. The other template methods share the
+    grid of the template fit, so that counting them as well would count its bias again; they are checks.
+    """
+    return {m: r for m, r in methods.items() if m in ADOPTED_METHODS} or dict(methods)
+
+
 def hierarchical_from_methods(methods: Mapping[str, MethodResult], *, exclude_flags: int | None = None,
                               **kwargs) -> dict:
     """
@@ -389,7 +400,8 @@ def epoch_summaries(per_method: dict[str, list[MethodResult]], labels: list[str]
     rv_e, err_e, taus_l, taus_m, n_l, n_m = [], [], [], [], [], []
     for k, label in enumerate(labels):
         per = {m: lst[k] for m, lst in per_method.items() if np.isfinite(lst[k].rv)}
-        ad = hierarchical_from_methods(per, tau_scale=tau_scale) if per else {}
+        used = {m: r for m, r in adopting({m: lst[k] for m, lst in per_method.items()}).items() if m in per}
+        ad = hierarchical_from_methods(used, tau_scale=tau_scale) if used else {}
         rv, err = float(ad.get('median', np.nan)), float(ad.get('err', np.nan))
         rv_e.append(rv)
         err_e.append(err)

@@ -78,6 +78,18 @@ class TelluricZeroPoint(_Curve):
     def node_span(self) -> np.ndarray:
         return np.zeros(len(self.node_wave), dtype=int)
 
+    def scalings(self) -> tuple[float, float]:
+        """
+        The optical-depth scalings (dry gases, water) of the whole spectrum: for each, the median of the segments which
+        measure it (deep enough lines, and a fit not at a bound), else that of the airmass and the default water vapour
+        """
+        def scaling(species: str, default: float) -> float:
+            lo, hi = _A_BOUNDS[species]
+            own = [s[f'a_{species}'] for s in self.segments if s.get('used') and species in s['free'].split(',')
+                   and 1.01 * lo < s[f'a_{species}'] < 0.99 * hi]
+            return float(np.median(own)) if own else default
+        return scaling('dry', self.airmass), scaling('h2o', self.airmass * telluric.DEFAULT_PWV)
+
     def as_dict(self) -> dict:
         return dict(zp_tell_kms=self.zp_kms, zp_tell_err=self.zp_err, **self._nodes_dict(),
                     resolution=self.resolution, resolution_source=self.resolution_source, airmass=self.airmass,

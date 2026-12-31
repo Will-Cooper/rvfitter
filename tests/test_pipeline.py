@@ -109,7 +109,7 @@ def test_sequencing_and_failure(fakes, caplog):
     assert np.isnan(results.to_table([a]).loc[0, 'rv_telluric_ref'])
     failed = a.methods['telluric_ref'].measurements[0]
     assert failed.flag & 1 and failed.diagnostics['error'] == 'RuntimeError: boom'
-    assert a.adopted['n_methods'] == 2 and a.systematics['template_spread'] == 0.4
+    assert a.adopted['n_methods'] == 1 and a.systematics['template_spread'] == 0.4
     assert a.config_hash == CFG.hash()
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert errors[0].exc_info is not None  # the traceback is logged

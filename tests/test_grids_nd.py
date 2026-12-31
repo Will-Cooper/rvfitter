@@ -214,7 +214,7 @@ def test_refit_object_applies_and_records_patch(monkeypatch):
     assert res.object == 'J1745'
     obj = seen['cfg']  # the object's configuration has the patch; the global values do not
     assert obj.templates.met_range == (-1.0, 0.0) and obj.templates.grid == ['bt-settl-cifist', 'sand']
-    assert new.templates.met_range is None and new.templates.grid == 'bt-settl-cifist'
+    assert new.templates.met_range is None and new.templates.grid == cfg.templates.grid
     assert cfg.templates.met_range is None and cfg.refits == []  # the original is untouched
     assert new.refits == [{'object': 'J1745', 'patch': patch}]
     assert refit.config_for_object(new, 'other').templates.met_range is None

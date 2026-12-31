@@ -214,17 +214,6 @@ def test_covered_regions_skips_species_a_grid_lacks():
     # the grids SD compares like with like: every grid on the windows they all model
     assert C.shared_regions([rb, na], ['bt-settl-cifist', 'sonora-diamondback'], **cover) == [na]
     assert C.shared_regions([rb, na], ['bt-settl-cifist'], **cover) == [rb, na]
-    # below R 4500 BT-Settl's Na I doublet is one blend with molecular lines it has wrong: masked for an L dwarf
-    low = dict(cover, resolution=2602.)
-    assert C.covered_regions('template_fit', [rb, na], [ci], **low) == ([rb, na], [ci])  # no Teff prior
-    for teff, windows in ((1499., [rb, na]), (1500., [rb]), (2299., [rb]), (2300., [rb, na])):
-        cfg.templates.teff_prior = teff
-        assert C.covered_regions('template_fit', [rb, na], [db, ci], **low) == (windows, [ci])
-        assert C.shared_regions([rb, na], ['bt-settl-cifist'], **low) == windows
-    cfg.templates.teff_prior = 1700.
-    assert C.covered_regions('template_fit', [rb, na], [ci], **cover) == ([rb, na], [ci])
-    with pytest.raises(ValueError, match='no template grid models'):
-        C.covered_regions('template_fit', [na], [ci], **low)
     shared = C.shared_regions([span], ['bt-settl-cifist', 'sonora-diamondback'], **cover)
     assert shared[0] == span and {r.kind for r in shared[1:]} == {'unmodelled'}
 

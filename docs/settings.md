@@ -16,7 +16,7 @@ When a spectrum is opened, the GUI's Setup tab fills the resolving power, medium
 >
 > - **Velocity frame** ([`velocity_frame.correction`](#velocity_frame-correction); default `auto`). If a header keyword says the spectrum is already corrected (`VEL_TYPE`, `SPECSYS`, `VHELIO`), or it is a product documented to be (JWST, SDSS/BOSS, DESI, MagE reduced with MASE), nothing is applied; else rvfitter computes the barycentric correction from RA/Dec, mid-exposure time and site; else the frame is unknown, and the GUI asks you whether the spectrum is already corrected (the command line warns and flags `frame_unknown`). A wrong answer shifts every RV by up to ±30 km/s: the Earth's orbital speed, 29.8 km/s, times the cosine of the target's ecliptic latitude. Check: the Setup tab's status line, or `bary_source` and `bary_kms` in the results; if your reduction corrected the wavelengths without saying so in the header, set `skip`.
 
-rvfitter makes no wavelength corrections other than this one: it never changes the wavelengths it is given. The wavelength zero point is measured and reported (`zp_sky_kms` and the other `zp_*` columns) and enters the error as `sys_wavezp` and `sys_star_sky`; a reduction that corrected it declares so with [`calibration.star_sky_applied`](#calibration-star_sky_applied). A leftover `calibration.wavelength_correction` key in a config raises an error.
+rvfitter makes one other wavelength correction: when the star's own spectrum still has its telluric lines and they fix the shift of its wavelengths, that shift is removed (`zp_applied_kms`; [The wavelength zero point](#calibration-zero-point)). Everything else about the wavelength zero point is measured and reported (`zp_sky_kms` and the other `zp_*` columns) and enters the error as `sys_wavezp` and `sys_star_sky`; a reduction that corrected it declares so with [`calibration.star_sky_applied`](#calibration-star_sky_applied). A leftover `calibration.wavelength_correction` key in a config raises an error.
 
 ## Contents
 
@@ -104,7 +104,7 @@ When R is unknown, the low-resolution defaults are used, with a WARNING.
 
 Whether the spectra are already telluric-corrected.
 True or false; default unset, which acts as false for the masking but declares nothing.
-Setting it explicitly also tells rvfitter whether the tellurics are still in the input: with no sky spectrum and no `calibration.telluric_source`, `false` makes it measure the star's telluric zero point from the input itself, whereas `true` (or unset, with no reader evidence) does not, and `sys_wavezp` is then the arc RMS, a lower bound (`zp_flags` bit `wavezp_arc_only`).
+Setting it explicitly also tells rvfitter whether the tellurics are still in the input: with no sky spectrum and no `calibration.telluric_source`, `false` makes it measure the star's telluric zero point from the input itself and correct the wavelengths for it, whereas `true` (or unset, with no reader evidence) does not, and `sys_wavezp` is then the arc RMS, a lower bound (`zp_flags` bit `wavezp_arc_only`).
 A setting that contradicts the reader (e.g. a PypeIt spec1d, which is uncorrected) wins, with a WARNING.
 When true, the telluric masking of the regions is relaxed, since the bands no longer absorb.
 Set it for telluric-corrected coadds and for all space data (JWST), which has no telluric absorption.
@@ -207,7 +207,7 @@ The model-atmosphere grid used by `template_fit`, `ccf`, `lsd`, `forward_mcmc` a
 <a id="templates-grid"></a>
 ### `templates.grid`
 
-The grid name, or a list of names; default `bt-settl-cifist`.
+The grid name, or a list of names; default `phoenix-newera`, which starts at 2300 K: give the spectral type of an L, T or Y dwarf, or a grid that covers it.
 Templates are downloaded and cached on first use.
 With several grids, all are searched together; the spread of their RVs is reported as a diagnostic (column `template_grid_sd_kms`), not added to the error, because the grids differ in their physics and the choice between them is a choice of model.
 It is the default because it covers 1200–7000 K at solar metallicity and its medium has been verified against the NIST alkali lines.
@@ -270,7 +270,7 @@ A best fit at the end of the log g (or [M/H]) range is not flagged: most grids e
 
 The metallicity range searched, [min, max] in dex; default unset, which holds [M/H] at the grid point nearest the [metallicity prior](#templates-met_prior), or the grid default.
 We hold it fixed by default because each free axis multiplies the number of candidates, and at low R metallicity is poorly constrained by the RV windows.
-Free it for subdwarfs, together with a grid that varies it (SAND, BT-Settl-AGSS2009, LOWZ).
+Free it for subdwarfs, together with a grid that varies it (`phoenix-newera` or `sonora-flameskimmer`).
 A single value (e.g. `met_range = -1.0`) selects only that grid value, with the same error as for [`templates.logg_range`](#templates-logg_range) if it is absent.
 
 <a id="templates-alpha_range"></a>
@@ -285,7 +285,7 @@ The reasoning, and the single-value form, are as for [`templates.met_range`](#te
 Ranges of any other grid axes, e.g. `{co = [0.5, 1.0]}` for C/O, `kzz` for vertical mixing or `fsed` for the cloud sedimentation efficiency; default empty.
 An axis without a range is held at its default.
 A single value (e.g. `{co = 0.5}`) selects only that value, as for the other ranges.
-Free these only when the spectrum's band shapes clearly depend on them (e.g. T dwarfs with LOWZ or Elf Owl), since every free axis multiplies the run time.
+Free these only when the spectrum's band shapes clearly depend on them (e.g. T dwarfs with Flame Skimmer), since every free axis multiplies the run time.
 
 <a id="templates-teff_prior"></a>
 ### `templates.teff_prior`
@@ -334,16 +334,22 @@ It is held at the nearest grid point when no [alpha range](#templates-alpha_rang
 <a id="methods-enabled"></a>
 ### `methods.enabled`
 
-Which RV techniques run; each is a separate measurement, and they are combined into the adopted RV (see [`combine`](#combine)).
+Which RV techniques run; each is a separate measurement.
+The adopted RV is made from `linecentre`, which uses no model, and `template_fit`, which uses the whole spectrum; the others are checks (see [`combine`](#combine)).
 A list from `template_fit`, `ccf`, `linecentre`, `telluric_ref`, `forward_mcmc` and `lsd`; default `["template_fit", "ccf", "linecentre"]`.
 When a spectrum is opened, the defaults follow its resolving power:
 
 | Regime | R | Default methods | Why |
 |---|---|---|---|
-| low | < 4500 | `template_fit`, `ccf`, `linecentre` | The template fit is the most precise RV at low R, with vsini held at 0 because it is unresolved; the CCF gives one RV per window as a check; line centring is the model-free check against laboratory (NIST) wavelengths. |
-| mid | 4500–20 000 | `template_fit` (vsini free), `ccf` | vsini is resolved above R 4500, so it is fitted; line centring is optional because the template methods are more precise here. |
-| high | > 20 000 | `template_fit` (vsini free), `telluric_ref` | The telluric lines are resolved, so the star can be measured against them, free of the wavelength-calibration and slit-centring offsets; the CCF becomes an optional cross-check. |
+| low | < 4500 | `linecentre`, `template_fit`, `ccf` | vsini is held at 0 because it is unresolved; the CCF gives one RV per window as a check of the template fit. |
+| mid | 4500–20 000 | `linecentre`, `template_fit` (vsini free), `ccf` | vsini is resolved above R 4500, so it is fitted. |
+| high | > 20 000 | `linecentre`, `template_fit` (vsini free), `telluric_ref` | The telluric lines are resolved, so the star can be checked against them, free of the wavelength-calibration and slit-centring offsets; the CCF becomes optional. |
 
+Beware: each grid has its own RV bias, which depends on the feature, Teff and [M/H] (see [choosing a model grid](#choosing-a-model-grid)).
+Only `linecentre` uses no model: it measures atomic lines against laboratory (NIST) wavelengths.
+A line must be detected at 5σ against its continuum to be used, because a fit to a line the star lacks takes any dip in its window.
+On 268 public spectra of 193 ultracool dwarfs its median offset from the literature was +0.1 km/s, against −1.0 km/s for the template fit, with a larger scatter (3.2 against 2.8 km/s).
+Together they gave the smallest scatter (2.5 km/s) and the fewest large misses (90 per cent within 5.4 km/s, against 7.1 and 8.9).
 We recommend keeping at least one model-free method (`linecentre`) or one that does not rely on the wavelength solution (`telluric_ref`) next to the template methods.
 This is because the template fit and the CCF share the same models, so their agreement alone does not test the models.
 `telluric_ref` needs resolved telluric lines, the telluric model (`rvfitter templates telluric --build`) and spectra that are not telluric-corrected, so it is not recommended below R 20 000.
@@ -372,8 +378,7 @@ The scatter between the segments still sets the error.
 If that velocity is not better than every other one in the search range by 5σ (Δχ² = 25), the method fails with an error, because segments confined to a chance velocity would agree on it.
 
 We keep `shape_correction` off by default because it makes line centring template-dependent, which removes its value as the model-free check; on J1745−1640 it moved the RV by only +1.6 to +2.0 km/s ([methods.md](methods.md#j17451640-after-the-task-15-fixes)).
-However, at R ≈ 2600 the Voigt fit is biased line by line on blended lines (noise-free offsets: Rb I 7802 −7.1, Na I 8197 −5.1, Na I 8185 −0.4, Rb I 7949 +7.7 km/s), and `shape_correction` calibrates these offsets on the template and removes them.
-We therefore recommend turning it on whenever templates are available, unless line centring is wanted as the model-free check.
+At R ≈ 2600 blends shift single lines (Na I 8185 by −2, Na I 8197 by +9 km/s), but all lines together stay within about 1 km/s of the star's RV at high resolution, so the correction is not needed.
 Widen `rv_min`/`rv_max` only for objects expected beyond ±500 km/s, since a wider search admits more spurious peaks.
 
 <a id="methods-binary"></a>
@@ -441,7 +446,9 @@ The other mode is always run as a check: its RV difference is the `template_wind
 <a id="combine"></a>
 ## Combine
 
-The adopted RV comes from a hierarchical model of all regions and methods, v = μ + δ_line + β_method + ε, in which the line-to-line scatter τ_line and the method-to-method scatter τ_method are marginalised under half-Cauchy priors.
+The adopted RV is made from `linecentre` and `template_fit`, or from the methods you enabled if neither of them was run.
+The other template methods share the grid of the template fit, so counting them too would count its bias again.
+It comes from a hierarchical model of all regions of these methods, v = μ + δ_line + β_method + ε, in which the line-to-line scatter τ_line and the method-to-method scatter τ_method are marginalised under half-Cauchy priors.
 The adopted value is the posterior median of μ, and its error is half the central 68 per cent interval.
 This is because the region-to-region scatter is usually well above the formal errors (template mismatch, wavelength distortions), and a plain weighted mean would then let one region set the answer and understate the error.
 Before that, each method's regions must agree with each other.
@@ -449,7 +456,7 @@ With three or more, a region more than 5 times the robust scatter of the others 
 With two, nothing says which is right, so if they differ by more than 5 times their combined error both are flagged and the method gives no RV.
 The methods must then agree with each other, or there is no adopted RV (the methods' own RVs are still reported, and the failure says why):
 - if their RVs differ by more than 3 resolution elements (c/R), at least one is a chance match;
-- if only one method finds a velocity while another searched the same data and found none (no velocity stands out above the others, or every region it measured failed), nothing supports that velocity.
+- if only one method finds a velocity while another (at high R, other than `linecentre`, whose few lines often do not show by themselves) searched the same data and found none (no velocity stands out above the others, or every region it measured failed), nothing supports that velocity.
 
 A method that could not run on the spectrum at all (no template grid covers it, or none of its regions is in range) says nothing either way: the other method's RV is kept, with a WARNING that no method checks it.
 On the validation (1004 public spectra), the 761 adopted RVs whose methods agreed within one resolution element were 1.7 km/s (median) from the literature; the 13 whose methods differed by more than three, and the 24 that rested on one method, were 68 and 440 km/s from it.
@@ -474,18 +481,27 @@ We keep it at 0 because the measured systematics (`sys_template`, `sys_wavezp`, 
 <a id="calibration"></a>
 ## Calibration
 
-The wavelength zero-point measurements and the zero-point terms of the error budget (rvfitter never changes the wavelengths).
-The rule throughout is that an offset is either applied in the reduction, with its error carried as a systematic, or unknown, with a physically motivated prior width; a measured offset's value is never added to the error.
+The wavelength zero-point measurements and the zero-point terms of the error budget .
+The rule throughout is that an offset is either applied, with its error carried as a systematic, or left in the wavelengths, where it is an error of the RV.
 The full analysis is in [methods.md](methods.md#wavelength-zero-point-of-the-gtc-spectra-sky-lines).
 
 <a id="calibration-zero-point"></a>
-### The wavelength zero point (no correction)
+### The wavelength zero point
 
-rvfitter does not correct the wavelengths (the option `calibration.wavelength_correction` was removed; a config that still has it raises an error saying so).
-It measures the OH sky curve Δv(λ) when a sky spectrum exists, and, when `calibration.telluric_source` is given (or, with no sky spectrum, when the input is known to be uncorrected, e.g. a PypeIt spec1d), the star's telluric zero point and the star − sky constant; these are reported (`zp_sky_*`, `zp_tell_*`, `zp_star_sky*`, `zp_flags`) and enter the errors: a shift that stays in the wavelengths is an error of the RV, so `sys_wavezp` holds its value and its uncertainty.
+The Earth's atmosphere is at rest in the observatory frame, so the shift of its absorption lines in the star's own spectrum is an error of the wavelengths, usually from where the star sat in the slit.
+rvfitter removes that shift, as one velocity, when the input has no sky spectrum, is known to contain its tellurics (`input.telluric_corrected = false`, or the reader's evidence: a PypeIt spec1d, or the ESO archive's own UVES and X-shooter reductions), R is at least 4500 (below it the star's blended lines move the measured shift by several km/s), and the error and scatter of its telluric bands together are smaller than a star anywhere in the slit would allow, c/(R √12).
+The amount is `zp_applied_kms`, `sys_wavezp` then holds only what is left, and there is no slit-centring term, because the star and its telluric lines share one place in the slit.
+Otherwise a WARNING says that the shift is not removed, and it stays an error.
+At R above about 9000 (where the ±400 km/s searched is resolved) the telluric fit takes the star as smooth instead of using a stellar template, so the shift depends on no model.
+We made this correction because the shift was the main offset of high-resolution RVs: the UVES spectra are typically 0.5 km/s and the X-shooter spectra 1.6 to 2.0 km/s from the telluric lines, and the shifts of single oxygen bands agree with it ([methods.md](methods.md#the-shift-of-the-stars-own-telluric-lines)).
+
+The same fit gives the depth of the oxygen and water lines, and every method divides that absorption out of its pixels (pixels with less than half the light left are masked); `telluric_ref`, which needs the lines, still sees them.
+
+No other correction is made (the option `calibration.wavelength_correction` was removed; a config that still has it raises an error saying so).
+rvfitter measures the OH sky curve Δv(λ) when a sky spectrum exists, and, when `calibration.telluric_source` is given (or, with no sky spectrum, when the input is known to be uncorrected, e.g. a PypeIt spec1d), the star's telluric zero point and the star − sky constant; these are reported (`zp_sky_*`, `zp_tell_*`, `zp_star_sky*`, `zp_flags`) and enter the errors: a shift that stays in the wavelengths is an error of the RV, so `sys_wavezp` holds its value and its uncertainty.
 When the tellurics are tried but cannot be measured, `sys_wavezp` allows for a star anywhere in the slit, c/(R √12) (WARNING, `zp_flags` bit `telluric_unmeasured`, 16777216).
 Without a sky spectrum, a `telluric_source` or evidence that the input is uncorrected, `sys_wavezp` is the arc RMS only, a lower bound (WARNING, `zp_flags` bit `wavezp_arc_only`, 524288).
-We removed the correction because on the GTC sample of 20 objects with literature RVs the sky correction gave no significant improvement ([methods.md](methods.md#sky-correction-on-the-gtc-sample)), and because arc-lamp solutions can be distorted by tens of km/s with a small arc RMS (on the GTC/OSIRIS spectrum of J1745−1640 the sky shows +5 to +38 km/s over 7700–8950 Å), which is for the reduction to correct.
+The sky's shift is not applied because on the GTC sample of 20 objects with literature RVs the sky correction gave no significant improvement ([methods.md](methods.md#sky-correction-on-the-gtc-sample)), and because arc-lamp solutions can be distorted by tens of km/s with a small arc RMS (on the GTC/OSIRIS spectrum of J1745−1640 the sky shows +5 to +38 km/s over 7700–8950 Å), which is for the reduction to correct.
 On 75 GTC/OSIRIS R2500I exposures whose wavelengths were already tied to the OH sky lines in the reduction, applying the star − sky constant brought the RVs of the 18 objects with literature values from a median offset of −15.9 to about −2.5 km/s ([methods.md](methods.md#the-star--sky-constant-on-sky-tied-spectra)); we therefore recommend applying it in the reduction and declaring it with [`calibration.star_sky_applied`](#calibration-star_sky_applied).
 The O2 A band is not a telluric node below 2800 K (the `teff_min` of O2 A in the feature catalogue), because the pressure-broadened K I 7667/7701 wings fill it; for L dwarfs the star − sky constant therefore rests on the H2O nodes alone.
 `telluric` is refused when the regions lie more than 250 Å from every usable telluric node, as for the optical alkali lines; the WARNING names each such region, its nearest node and the distance (e.g. `Rb I 7802: 429 Å from H2O 8200 (node at 8231 Å)`).
@@ -558,7 +574,7 @@ Narrower segments follow a distortion more closely but hold fewer OH lines each,
 ### `calibration.telluric_source`
 
 An uncorrected file with the input's wavelength solution, for the star's own zero point from its telluric lines; default unset.
-It is needed for the telluric zero point and the star − sky constant (it is only measured when this file is given).
+It is needed for the star − sky constant, and for the telluric zero point of a telluric-corrected input; a shift from this file is an error term and is not removed.
 
 <a id="calibration-telluric_segment_width"></a>
 ### `calibration.telluric_segment_width`
@@ -700,7 +716,7 @@ sky_source = "spec1d_....fits"    # the spec1d of the same exposure: zp_sky_kms 
 # telluric_source = "spec1d_....fits"  # measures the star - sky constant (reported, never applied)
 ```
 
-The low-R defaults apply: vsini fixed at 0, feature windows, and no wavelength correction (the sky zero point is measured and reported).
+The low-R defaults apply: vsini fixed at 0, feature windows, and no correction to the sky lines (the sky zero point is measured and reported).
 `PypeIt` corrected this coadd to the heliocentre, but its headers carry no `VEL_TYPE` (nor coordinates and time), so under `auto` its frame is unknown and the GUI asks; `skip` says so in the settings.
 `skip` applies no correction, and `frame` then only labels the output: here the RVs are heliocentric, as `PypeIt` made them.
 Leaving `frame = "barycentric"` would mislabel them by at most about 0.013 km/s ([`velocity_frame.frame`](#velocity_frame-frame)).
@@ -773,8 +789,8 @@ JWST wavelengths are vacuum and already barycentric (the pipeline's `assign_wcs`
 A cube has no slit, so the slit-centring term, the DAR and the star − sky constant are not computed.
 JWST files record no arc RMS and no instrument in `data/instruments.csv` has a typical calibration accuracy, so without [`calibration.wave_rms_kms`](#calibration-wave_rms_kms) `sys_wavezp`, and so `rv_total_err`, is NaN (flag `total_err_undefined`); we recommend setting it to your own estimate of the NIRSpec wavelength-calibration accuracy (e.g. from the JWST documentation), which we have not sourced.
 The catalogue has no feature at 2.9–5 µm ([Features by band](#features-by-band)), so the template methods fall back to the full spans (WARNING) and line centring has no lines.
-VHS 1256 b is an L/T object at about 1100–1400 K, where the grid advice ranks `sonora-elfowl` first below 1300 K and `sonora-diamondback` first above it; all the Sonora grids reach 4.1 µm.
-We recommend `sonora-elfowl` for such an object; our example run used `sonora-bobcat` at 1000–1400 K only because that download was already in our cache, and its best template sat at the 1400 K edge, so we would extend the range upwards before trusting the result.
+VHS 1256 b is an L/T object at about 1100–1400 K, where the grid advice ranks `sonora-flameskimmer` first below 1300 K and `sonora-diamondback` first above it; all the Sonora grids reach 4.1 µm.
+We recommend `sonora-flameskimmer` for such an object; our example run used `sonora-bobcat` at 1000–1400 K only because that download was already in our cache, and its best template sat at the 1400 K edge, so we would extend the range upwards before trusting the result.
 The resolving power is not in the headers, so rvfitter estimates it from the pixel spacing (R ≈ 2090 for this cube, assuming 2.5 pixels per resolution element; flag `resolution_estimated`) and checks it against the documented range of the grating in `data/instruments.csv` (Jakobsen et al. 2022: PRISM 30–330, the M gratings 500–1340, the H gratings 1320–3600), widened by a factor 1.5.
 For G395H our only sourced value is that range, R 1320–3600 for the H gratings as a whole (the abstract of Jakobsen et al. 2022), which does not give R at 2.9–4.1 µm; the estimate of 2090 lies within it even without the widening.
 R varies along each grating, so set [`input.resolution`](#input-resolution) to the value at your wavelengths when you know it, e.g. from the dispersion curve the JWST documentation gives for the grating.
@@ -807,9 +823,9 @@ Alternatively, run groups of sources separately with different configs, untickin
 ### Stars (FGK and M dwarfs)
 
 rvfitter can measure stars, but its feature catalogue was built for ultracool dwarfs: its features cover Teff 400–3650 K and 6565–23 835 Å ([Features by band](#features-by-band)).
-For M dwarfs (2400–3650 K), use `phoenix-newera` at solar metallicity, or `sand` for metal-poor M subdwarfs (it varies [M/H] from −2.4 to +0.3 dex, with alpha enhancement), and free [`templates.met_range`](#templates-met_range) for those.
+For M dwarfs (2400–3650 K), use `phoenix-newera`, and free [`templates.met_range`](#templates-met_range) for metal-poor M subdwarfs (it varies [M/H] from −4 to +0.5 dex).
 For FGK stars, no catalogue feature applies at their Teff, so line centring has no lines and the feature windows are empty.
-We therefore recommend `template_fit` and `ccf` with `regions.template_windows = "full"` (the setting advice gives `full` above 3650 K, the upper Teff limit of the well-modelled features), and `bt-settl-agss2009` (400–70 000 K, [M/H] −4 to +0.5 dex, [α/M] 0 to 0.4 dex) with a metallicity range, or `bt-settl-cifist` up to 7000 K for solar-metallicity stars.
+We therefore recommend `template_fit` and `ccf` with `regions.template_windows = "full"` (the setting advice gives `full` above 3650 K, the upper Teff limit of the well-modelled features), and `phoenix-newera` (to 12 000 K, [M/H] −4 to +0.5 dex) with a metallicity range.
 For a field dwarf of known gravity, `logg_range = 5.0` fits only that gravity and needs fewer templates.
 A single value must be a grid point: for a log g between grid points (e.g. 4.4 dex) the run stops with an error naming the nearest grid values, so give one of them or a range that brackets it (e.g. `logg_range = [4.0, 4.5]`).
 For spectra that are not telluric-corrected at R ≥ 5000, `telluric_ref` also works for FGK stars ([Mid and high R](#recipe-high-r)).
@@ -850,13 +866,14 @@ All grids are converted to vacuum on reading, and their medium is verified again
 
 | Grid | Teff [K] | log g [dex] | [M/H] [dex] | Other axes | Physics | When to use | Reference |
 |---|---|---|---|---|---|---|---|
-| `bt-settl-cifist` (default) | 1200–7000 | 2.5–5.5 | 0 | – | PHOENIX with the BT-Settl cloud model, CIFIST solar abundances | Late-M and L dwarfs, M dwarfs, solar-metallicity stars to 7000 K; validated here | Allard et al. 2012; Caffau et al. 2011 |
-| `bt-settl-agss2009` | 400–70 000 | −0.5–6.0 | −4.0–+0.5 | [α/M] 0–0.4 | BT-Settl with Asplund et al. (2009) abundances | Non-solar metallicity, warmer stars | Allard et al. 2012 |
-| `sand` | 700–4000 | 2.0–6.0 | −2.4–+0.3 | [α/M] −0.05–0.4 | PHOENIX-based, metal-poor and alpha-enhanced (specific [M/H], [α/M] pairs) | M, L and T subdwarfs | Alvarado et al. 2024, RNAAS 8, 134 |
-| `phoenix-newera` | 2300–12 000 | 0.0–6.0 | −4.0–+0.5 | [α/Fe] −0.2–1.2 (for [M/H] −2 to 0, part of the grid) | PHOENIX with the ExoMol molecular line lists (POKAZATEL for H2O) | M dwarfs from M9 and hotter stars; its H and K water lines agree with Sonora Diamondback's within 0.2 km/s | Hauschildt et al. 2025 |
-| `sonora-bobcat` | 200–2400 | 3.0–5.5 | −0.5–+0.5 | C/O 0.5–1.5 | Cloud-free, chemical equilibrium | T and Y dwarfs; late-L dwarfs as a cloud-free comparison | Marley et al. 2021 |
+| `bt-settl-cifist` | 1200–7000 | 2.5–5.5 | 0 | – | PHOENIX with the BT-Settl cloud model, CIFIST solar abundances | Comparison only: its H2O, CH4 and FeH lines are 2 to 4 km/s blue | Allard et al. 2012; Caffau et al. 2011 |
+| `bt-settl-agss2009` | 400–70 000 | −0.5–6.0 | −4.0–+0.5 | [α/M] 0–0.4 | BT-Settl with Asplund et al. (2009) abundances | Comparison only: the same molecular lines as BT-Settl-CIFIST | Allard et al. 2012 |
+| `sand` | 700–4000 | 2.0–6.0 | −2.4–+0.3 | [α/M] −0.05–0.4 | PHOENIX-based, metal-poor and alpha-enhanced (specific [M/H], [α/M] pairs) | Comparison only: its molecular lines are 2 to 4 km/s blue | Alvarado et al. 2024, RNAAS 8, 134 |
+| `phoenix-newera` (default) | 2300–12 000 | 0.0–6.0 | −4.0–+0.5 | [α/Fe] −0.2–1.2 (for [M/H] −2 to 0, part of the grid) | PHOENIX with the ExoMol molecular line lists (POKAZATEL for H2O) | M dwarfs from M9 and hotter stars; its H and K water lines agree with Sonora Diamondback's within 0.2 km/s | Hauschildt et al. 2025 |
+| `sonora-bobcat` | 200–2400 | 3.0–5.5 | −0.5–+0.5 | C/O 0.5–1.5 | Cloud-free, chemical equilibrium | Superseded by Flame Skimmer | Marley et al. 2021 |
 | `sonora-diamondback` | 900–2400 | 3.5–5.5 | −0.5–+0.5 | f_sed 0–8 (0 cloud-free) | Silicate clouds of variable sedimentation efficiency; no Li, Rb or Cs opacity, so the template methods mask those lines (±10 resolution elements, `regions.template_window_resel`) when every candidate is Diamondback, and leave Diamondback out of the choice when another grid models them | Cloudy L and L/T transition dwarfs | Morley et al. 2024 |
-| `sonora-elfowl` | 275–2400 | 3.25–5.5 | −1.0–+1.0 | C/O 0.22–1.14, log K_zz 2–9 | Cloud-free, disequilibrium chemistry from vertical mixing | T and Y dwarfs, where CH4, CO and NH3 are out of equilibrium | Mukherjee et al. 2024; Wogan et al. 2025 |
+| `sonora-elfowl` | 275–2400 | 3.25–5.5 | −1.0–+1.0 | C/O 0.22–1.14, log K_zz 2–9 | Cloud-free, disequilibrium chemistry from vertical mixing | Superseded by Flame Skimmer | Mukherjee et al. 2024; Wogan et al. 2025 |
+| `sonora-flameskimmer` | 50–2400 | 2.0–5.5 | −1.0–+2.0 | C/O 0.5–2.5, log K_zz 2–9 | Cloud-free, disequilibrium chemistry from vertical mixing; the published wavelengths are half a pixel (2.5 km/s) short, which rvfitter corrects on reading | T and Y dwarfs; L dwarfs where Li, Rb or Cs lines matter | Mang et al. 2026 |
 | `lowz` | 500–1600 | 3.5–5.25 | −2.5–+1.0 | C/O 0.1–0.85, log K_zz −1–10 | Cloud-free, low-metallicity, with mixing | Metal-poor T dwarfs; download manually and use [`templates.local_dir`](#templates-local_dir) | Meisner et al. 2021 |
 
 rvfitter keeps the full wavelength range of every file it downloads (neither the SVO nor the Zenodo route cuts it), except for PHOENIX NewEra: its spectra (0.09–930 µm at λ/Δλ ≥ 10⁶) are cut to 0.3–5.5 µm and averaged into bins of λ/Δλ = 500 000, which keeps a model at about 40 MB.
@@ -871,41 +888,40 @@ The wavelength coverage below was read from a file of each grid where we could, 
 | `sonora-bobcat` | 0.4–50 | all | 6000–200 000 | the 27 cached files (Zenodo) |
 | `sonora-diamondback` | 0.3–250 | all | ≈50 000 at 0.3–0.8 µm, ≈200 000 at 0.8–2 µm, ≈30 000 at 2–20 µm | a Zenodo file (1300 K) |
 | `sonora-elfowl` | 0.6–15 | all (optical from 0.6 µm) | – | the Zenodo record's description |
+| `sonora-flameskimmer` | see the Zenodo record | optical to L/M | ≈30 000 | the downloaded models (500–2400 K) |
 | `lowz` | not checked (manual download) | – | – | – |
 
 A local grid can cover less: our local BT-Settl-CIFIST grid (the one the benchmark tests read) had been cut to 4000–11 000 Å before rvfitter read it, so it covers neither the J, H and K bands nor 2.9–5 µm; check the range of any grid you prepared yourself.
 At high R, we note that the Sonora resolving powers above (from their Zenodo records) set a limit: at 2–20 µm their spectra resolve no better than R ≈ 30 000.
 
-We recommend choosing the grid by the physics that dominates the RV windows, rather than by the widest coverage.
-This is because a template RV is set by the positions and shapes of the lines it matches, so a grid that mismodels the dominant opacity (clouds in L dwarfs, CH4 in T dwarfs, metallicity in subdwarfs) shifts the RV even when its Teff is right.
-The setting advice ranks the grids by Teff, using the Teff prior (or the best-fit Teff of the last run), and keeps those whose coverage contains it:
+We recommend only three grids: PHOENIX NewEra, Sonora Diamondback and Sonora Flame Skimmer.
+Beware: every grid has its own RV bias, which depends on the feature, the Teff and the [M/H], because a template RV is set by the wavelengths of the model's lines.
+The table gives the shift of each grid's features from those of NewEra (solar metallicity, log g 5, R 15 000; median over 2400–3000 K, but at 2400 K only for the Sonora grids, where they overlap; negative is blue, which makes a star's RV come out too high):
+
+| Feature | Diamondback, Flame Skimmer [km/s] | BT-Settl-CIFIST [km/s] | SAND [km/s] |
+|---|---|---|---|
+| H2O (H and K) | within 0.1 | −2.2 | −1.8 |
+| CH4 | within 0.1 | −3.7 | −3.7 |
+| FeH | within 0.1 | −3.2 | −3.5 |
+| Na I 8185, 8197 | 0.0, −0.3 | −1.6 | −3.8 |
+| Na I 11385, 11407 | +0.5, +0.8 | +0.4 | – |
+
+Line centring on the models themselves (R 15 000) puts the K I, Na I, Rb I and Cs I lines of the three grids within about 1 km/s (median) of the laboratory wavelengths, so they are not all wrong together.
+The atomic lines of BT-Settl are right too: its bias is in the molecular lines.
+On real M7 to M9 dwarfs with a literature RV, NewEra gave a median offset of −0.7 km/s against +4.9 km/s for SAND (158 spectra), and −0.9 km/s against +3.6 km/s for BT-Settl-CIFIST (133 spectra).
+The total error does not include this bias (`sys_template` compares models of one grid), which is why the adopted RV also uses line centring.
+
+The setting advice takes the first of these that covers the Teff prior (or the best-fit Teff of the last run) and the [metallicity prior](#templates-met_prior):
 
 | Teff [K] | Grids, best first |
 |---|---|
-| ≥ 4000 | `bt-settl-agss2009`, `bt-settl-cifist` |
-| 2000–4000 | `phoenix-newera` (from 2300 K), `sonora-diamondback` (to 2400 K) |
-| 1300–2000 | `sonora-diamondback`, `sonora-elfowl` |
-| < 1300 | `sonora-elfowl`, `sonora-bobcat`, `sonora-diamondback` |
-| 1500–2300, optical spectra below R 4500 | `bt-settl-cifist` |
+| ≥ 1300 | `phoenix-newera` (from 2300 K), `sonora-diamondback` (to 2400 K), `sonora-flameskimmer` (to 2400 K) |
+| < 1300 | `sonora-flameskimmer`, `sonora-diamondback` (from 900 K) |
 
-A [metallicity prior](#templates-met_prior) of −0.5 dex or lower puts `sand`, `lowz` and `bt-settl-agss2009` first.
-The reasons are those above.
-Above 4000 K the clouds and molecular bands that distinguish the other grids are absent, and only `bt-settl-agss2009` varies [M/H] and [α/M] there.
-Below 4000 K no BT-Settl grid is advised, because of its water lines, except for the L dwarfs in low-resolution optical spectra (below).
-They are 2 to 7 km/s blue of those of NewEra and Sonora Diamondback in the H and K bands (cross-correlation of models of the same Teff, 1600–3000 K, at log g 5 and R 45 000: 2.6 km/s at 1.48–1.56 µm, 6.4 km/s at 1.70–1.80 µm and 5.1 km/s at 1.98–2.19 µm for BT-Settl-CIFIST), while those two grids agree with each other within 0.1 km/s; the CO band and the atomic lines of the same BT-Settl spectra agree with them, so it is the water line list and not a wavelength zero point.
-For M7 to M8.5 dwarfs we measured median offsets from the literature of −0.3 km/s (APOGEE, 11 stars) and −0.8 km/s (IGRINS, 5 stars) with NewEra, against +3.2 and +3.4 km/s with BT-Settl.
-We do not recommend listing a BT-Settl grid with another one there: offered both, the fit chose BT-Settl for 3 of the 11 APOGEE stars, whose RVs moved by +2 to +7 km/s.
-The `sand` grid has blue water lines too (by 2 to 6 km/s in H and K, measured at its [M/H] of +0.1), so it is advised only for metal-poor objects.
-Their RVs from H and K spectra come out high by about as much, and the total error does not include it: `sys_template` compares models of one grid.
-`phoenix-newera` serves the M dwarfs from 2300 K, and `sonora-diamondback`, whose clouds shape the L dwarfs, takes over below (the two overlap at 2300–2400 K).
-
-For L dwarfs (a Teff prior of 1500–2300 K) in optical spectra below R 4500 we recommend `bt-settl-cifist`.
-The windows there are mostly Rb I and Cs I lines, which `sonora-diamondback` does not have, and the cloud-free `sonora-elfowl` fits them too hot, at its 2400 K edge for 7 of our 30 GTC/OSIRIS L dwarfs (R 2602).
-BT-Settl-CIFIST had the lower χ² for all 30 (median ratio 0.39), with no Teff at an edge.
-Its Na I 8185, 8197 window is left out for these spectra: the doublet itself is at the right wavelength, but at this resolution it is one blend with molecular lines that are not, and its RV was +17 km/s (median) from the line centres, against +1 km/s for Cs I 8523.
-Without it the adopted RVs of the 9 stars with a literature RV better than 12 km/s have a median offset of −0.6 km/s (scatter 3.2 km/s), against +3.1 km/s (11.6 km/s) with `sonora-elfowl`.
-We have tested this only at R 2602, so spectra from R 4500, near-infrared spectra and warmer or cooler objects keep the grids of the table.
-A grid of your own choice is always used as given, but the window is left out of any fit with `bt-settl-cifist` in that range.
+Diamondback comes first for the L dwarfs because of its clouds, and Flame Skimmer for the T and Y dwarfs, which are cloud-free.
+Diamondback has no Li, Rb or Cs lines; listed together with Flame Skimmer, it is left out wherever the windows need them.
+Below [M/H] −0.5 only NewEra (from 2300 K) and Flame Skimmer (to −1) remain, and nothing is advised where neither covers the object.
+The other grids can still be chosen, as a comparison.
 Listing `sonora-diamondback` beside it adds nothing there: the two then have no line in common, so `template_grid_sd_kms` is empty.
 
 Below 1300 K, in the T dwarfs, CH4, CO and NH3 are out of equilibrium and clouds matter less, so the cloud-free disequilibrium grid `sonora-elfowl` comes first.

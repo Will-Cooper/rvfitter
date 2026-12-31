@@ -86,13 +86,13 @@ Long paths (over 260 characters) can fail; unpack the data near the drive root.
 
 **Template sources (SVO and Zenodo).**
 The BT-Settl grids come from the Spanish Virtual Observatory theory server (SVO, https://svo2.cab.inta-csic.es/theory/newov2/), one spectrum per request.
-Sonora Bobcat, Diamondback, Elf Owl and SAND come from Zenodo as whole files (CC-BY-4.0; cite the papers in `rvfitter.templates.KNOWN_GRIDS`).
+Sonora Bobcat, Diamondback, Elf Owl, Flame Skimmer and SAND come from Zenodo as whole files (CC-BY-4.0; cite the papers in `rvfitter.templates.KNOWN_GRIDS`).
 `--source` forces one.
 Each BT-Settl spectrum from SVO is about 60 MB at full resolution, so download only the Teff/log g range you need.
 If a server is down, copy a grid obtained elsewhere into `<cache>/<grid>/`, or point to any folder with `local_dir = "/path/to/grid"` under `[templates]` in your config (`rvfitter init spectrum.fits` writes one to edit); `local_dir` is for a grid already converted by rvfitter, or your own models, read as it is.
 
 **Original grid files you already have.**
-If you already have a Sonora (Bobcat, Diamondback, Elf Owl) or SAND grid as distributed on Zenodo, convert it from that folder instead of downloading it: `rvfitter templates download --grid sonora-elfowl --from /path/to/sonora_elfowl --teff 1000 1400 --logg 4.5 5.5`, or "Use files I already have…" at Measure RVs in the GUI.
+If you already have a Sonora (Bobcat, Diamondback, Elf Owl, Flame Skimmer) or SAND grid as distributed on Zenodo, convert it from that folder instead of downloading it: `rvfitter templates download --grid sonora-elfowl --from /path/to/sonora_elfowl --teff 1000 1400 --logg 4.5 5.5`, or "Use files I already have…" at Measure RVs in the GUI.
 BT-Settl spectra you already have (two-column files under the SVO/Lyon names, or a folder in rvfitter's format) are merged into the cached grid the same way, e.g. `rvfitter templates download --grid bt-settl-cifist --from /path/to/bt-settl --teff 1500 2500` ([settings.md](settings.md#templates-from-files)).
 The folder may hold the record's archives (e.g. `spectra.zip`, `spectra_m+0.0.tar.gz`) or the files extracted from them; it is only read, and the converted grid goes into the cache as a download would ([settings.md](settings.md#templates-from-files)).
 

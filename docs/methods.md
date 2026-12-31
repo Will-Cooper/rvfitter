@@ -33,7 +33,7 @@ They differ by 6.5 ± 6.9 km/s (0.9σ; χ² = 0.88 for one degree of freedom), s
 
 We adopt **26.2 ± 2.3 km/s** (Burgasser et al. 2015).
 This is because it is the only precise measurement with a standard-calibrated error, and the combined value barely differs from it.
-The science check is the re-reduced spectrum (`examples/gtc_osiris_rereduced/`): adopted 25.2 ± 2.8 km/s (total error 5.1 km/s), in agreement with the benchmark 26.2 ± 2.3 km/s (Burgasser et al. 2015).
+The science check is the re-reduced spectrum (`examples/gtc_osiris_rereduced/`): adopted 27.0 ± 5.8 km/s (total error 7.8 km/s; its Na I template window, in an over-corrected water band, is at 54 km/s and widens the error), in agreement with the benchmark 26.2 ± 2.3 km/s (Burgasser et al. 2015).
 The results table below, from the original reduction (`examples/gtc_osiris/`), is a regression fingerprint of the code only: its arc solution is distorted, so it is not a measure of accuracy.
 We compare each method with the benchmark through the difference divided by the two errors added in quadrature:
 z = |RV − 26.2| / √(2.3² + σ_RV²).
@@ -111,10 +111,10 @@ Each node's error includes the spread over the neighbouring templates (±100 K).
 We fixed the following error budget before running the benchmark, and did not change it afterwards.
 An offset is either applied, with its error carried as a systematic, or unknown, with a physically motivated prior width; a measured offset's value is never added to the error budget.
 
-rvfitter makes no wavelength correction other than the barycentric or heliocentric one: it never changes the wavelengths it is given.
-It measures the sky zero point whenever a sky spectrum is present, and the star's telluric zero point whenever `calibration.telluric_source` is given or, with no sky spectrum, whenever `input.telluric_corrected` is set to false or the reader says the input is not telluric-corrected (`meta['telluric_corrected']`, set only from evidence: a PypeIt spec1d is written before any telluric step; an IGRINS `SPEC_DIVIDE_A0V` product is corrected). The setting wins over the reader, with a WARNING if they disagree; the star − sky constant needs both curves. All of these are reported (`zp_sky_kms`, `zp_tell_kms`, `zp_star_sky` and their errors) but never applied.
+Besides the barycentric or heliocentric correction, rvfitter makes one wavelength correction: the shift of the star's own telluric lines ([below](#the-shift-of-the-stars-own-telluric-lines)).
+It measures the sky zero point whenever a sky spectrum is present, and the star's telluric zero point whenever `calibration.telluric_source` is given or, with no sky spectrum, whenever `input.telluric_corrected` is set to false or the reader says the input is not telluric-corrected (`meta['telluric_corrected']`, set only from evidence: a PypeIt spec1d is written before any telluric step; an IGRINS `SPEC_DIVIDE_A0V` product is corrected). The setting wins over the reader, with a WARNING if they disagree; the star − sky constant needs both curves. All of these are reported (`zp_sky_kms`, `zp_tell_kms`, `zp_star_sky` and their errors); a shift from a sky spectrum or another file is never applied.
 When the input has no sky spectrum, no `calibration.telluric_source` and no evidence that it is uncorrected, nothing checks the tellurics: a WARNING says `sys_wavezp` is then the arc RMS, a lower bound, and the `zp_flags` bit `wavezp_arc_only` (524288) is set.
-This is because on the GTC sample the sky correction did not improve the agreement with the literature ([Sky correction on the GTC sample](#sky-correction-on-the-gtc-sample)), and because applying a measured offset is a choice of the reduction, which knows its own wavelength solution.
+This is because on the GTC sample the sky correction did not improve the agreement with the literature ([Sky correction on the GTC sample](#sky-correction-on-the-gtc-sample)), and because the sky lines do not trace where the star sat in the slit.
 A reduction that applied the star − sky offset itself declares it with `calibration.star_sky_applied`, so that the measured constant is only a check.
 Earlier versions offered opt-in corrections (`wavelength_correction = "sky-if-needed"`, `"auto"`, `"sky"` and `"telluric"`); we removed them, and the studies below that used them are kept as the evidence for that decision.
 O2 A is not a node below 2800 K (its `teff_min` in the feature catalogue), because the pressure-broadened K I 7667/7701 wings fill it, so for L dwarfs the constant rests on the H2O nodes alone.
@@ -179,13 +179,32 @@ For J1745−1640 (frame 0000809229), the slit was at PA 36.1° against a paralla
 D(λ) spans +27 to −9 km/s per unit s between 7700 and 9800 Å, so the DAR moves the star by less than 1.5 km/s here, but it would reach 25 km/s for a slit perpendicular to the parallactic angle.
 Without the raw header, the four nodes give s = +0.20 ± 0.44, consistent with the known value but far less precise.
 
+### The shift of the star's own telluric lines
+
+A star that is off-centre in the slit has all its wavelengths shifted, and the telluric lines in its spectrum shift with it.
+We measured that shift in 93 UVES and 61 X-shooter spectra of ultracool dwarfs which still have their tellurics.
+
+- UVES: −0.5 km/s for M dwarfs and −0.2 km/s for L dwarfs (medians), up to several km/s in single spectra. X-shooter: +2.1 and +1.3 km/s, with a scatter of 3 to 6 km/s.
+- A separate measurement on the oxygen A and B bands and water alone, without rvfitter's code, agrees with it: the median difference is 0.0 km/s, with a scatter of 0.2 km/s, for UVES.
+- The correction is made for 86 of the 93 UVES and 58 of the 61 X-shooter spectra. The others have bands that disagree with each other, a shift that is not measured well enough, or R below 4500, so there the shift stays in the error.
+- The same UVES spectra blurred to R 2602 give the shift 3 to 4 km/s too red and only to ±10 km/s per band, because the star's blended lines lie among the water lines. Below R 4500 the shift is therefore measured and counted in the error, but not removed.
+
+The depths of the water lines matter as well.
+At R 2602 the water lines beside the Na I doublet moved the line centring of an M8 model star from −2 to +13 km/s between −60 and +60 km/s, partly because the line windows stayed at rest.
+With the windows moving with the star and the measured absorption divided out, it stays within 2 km/s.
+
+At high resolution the line windows had the opposite fault: they were widened to as much as 200 km/s and took in the blends beside the Na I doublet.
+On noise-free NewEra and Diamondback stars of 1800 to 2600 K this moved Na I 8185 by about −5 and Na I 8197 by about +3 km/s.
+The windows now keep to the line's core (60 km/s at most), which leaves 1 to 2 km/s for stars that rotate at up to 40 km/s.
+In UVES spectra of L dwarfs the two lines then agree with each other (+1.5 km/s each against the literature, before +0.4 and +2.9).
+
 ### J1745−1640 line centring
 
 Line centring is model-free by default: its RVs come from the NIST rest wavelengths alone, with no template, so it is the template-independent cross-check of CCF and the template fit, whose agreement would otherwise rest on the same models.
 The opt-in `shape_correction` subtracts, line by line, the RV that the same profile fit measures on the noise-free template nearest the priors (same R, pixels and windows), and adds the spread over the ±1 Teff-step neighbours to the error; the method is then template-dependent (INFO, and `linecentre_shape_correction` in the results).
 At R ≈ 2600 a single Voigt profile is biased on lines blended with neighbouring atomic and molecular features: on noise-free BT-Settl templates it returns −7.1 km/s for Rb I 7802, −5.1 km/s for Na I 8197, −0.4 km/s for Na I 8185 and +7.7 km/s for Rb I 7949.
 These per-line offsets partly cancel in the combined RV but inflate the line-to-line scatter (τ_line), and they do not average out when only some lines survive the selection.
-Because `shape_correction` calibrates exactly these offsets on the template, it removes the bias, and we recommend turning it on whenever templates are available, keeping it off only when line centring must stay the model-free check.
+`shape_correction` calibrates these offsets on the template, but it makes the method depend on the model, so we keep it off: the adopted RV needs line centring free of the bias of a grid.
 Cs I 8946 is no longer used for line centring: its catalogue caveat now says it is blended at R ≈ 2600 (BT-Settl fits of it range from −54 to +3 km/s).
 
 Table: J1745−1640 line centring (Voigt; R 2602; `sky_source` and `telluric_source` = the Science spec1d; `input.raw_header_dir` = the raw headers), with the default (model-free) and with `shape_correction`.
@@ -302,7 +321,7 @@ On the nine literature objects where `sky-if-needed` applied the sky, the robust
 The sky distortion shapes agree within a night (correlation r ≥ 0.9 on 10 of 14 nights) but vary between nights, so a correction from one night's sky cannot be carried to another.
 We could not test `auto`, because the sample has only H₂O telluric nodes and no O₂ A band.
 On J1745−1640 the adopted RV (template fit, CCF and line centring) was 36.6 km/s with `none`, 15.2 km/s with `sky-if-needed` and 40.5 km/s with `auto`, against the benchmark 26.2 ± 2.3 km/s (Burgasser et al. 2015), so even the benchmark does not favour one mode.
-As a result, rvfitter applies no wavelength correction (the modes were later removed); the sky zero point is still measured and reported (`zp_sky_kms`), and a reduction whose wavelength scale is tied to the sky can declare its own star − sky correction ([The star − sky constant on sky-tied spectra](#the-star--sky-constant-on-sky-tied-spectra)).
+As a result, rvfitter does not correct to the sky lines (the modes were later removed); the sky zero point is still measured and reported (`zp_sky_kms`), and a reduction whose wavelength scale is tied to the sky can declare its own star − sky correction ([The star − sky constant on sky-tied spectra](#the-star--sky-constant-on-sky-tied-spectra)).
 
 ## References
 

@@ -121,7 +121,7 @@ def test_setup_recommends_methods_for_the_detected_r(qtbot, win, backend, spectr
     _load(qtbot, win, spectra_dir)
     assert setup.recommended.text() == ('Recommended for R 3000, optical: Template fit, CCF, Line centring. '
                                         'Hover over a method for why.')
-    assert 'needs no templates' in boxes['linecentre'].toolTip()
+    assert 'uses no model' in boxes['linecentre'].toolTip()
     assert setup.method_note.text() == ''  # the fake defaults (ccf, template_fit) are both recommended
     boxes['lsd'].click()  # allowed, with a gold note saying why it is not recommended
     assert boxes['lsd'].isChecked() and 'lsd' in win.current_config().methods.enabled
@@ -129,7 +129,8 @@ def test_setup_recommends_methods_for_the_detected_r(qtbot, win, backend, spectr
                                        'resolved lines.'
     assert setup.method_note.styleSheet() == 'color: #ddaa33'
     QTest.keyClicks(setup.editors['input.resolution'].edit, '60000')  # a typed R moves the advice
-    assert setup.recommended.text().startswith('Recommended for R 60000, optical: Template fit, Telluric reference.')
+    assert setup.recommended.text().startswith('Recommended for R 60000, optical: Template fit, Telluric reference, '
+                                                    'Line centring.')
     assert setup.method_note.text().splitlines()[0].startswith('CCF: Optional: above R 20000')
     assert setup.method_note.text().splitlines()[1].startswith('LSD: Optional')
     boxes['lsd'].click()
@@ -144,7 +145,7 @@ def test_setup_advice_follows_applied_settings(qtbot, win, backend, spectra_dir)
     cfg.input.resolution = 60000.
     win.set_config(cfg)
     assert win.setup.recommended.text().startswith('Recommended for R 60000, optical: Template fit, Telluric '
-                                                   'reference.')
+                                                   'reference, Line centring.')
     assert win.setup.method_note.text().startswith('CCF: Optional: above R 20000')
 
 
@@ -265,6 +266,7 @@ def test_run_fills_table(qtbot, win, backend, spectra_dir):
     assert list(win.model.df['object']) == ['alpha', 'beta']
     assert backend.runs[0]['n_procs'] == 2
     assert 'computed' in win.diagnostics.bary.text()
+    assert 'Wavelength shift removed (telluric lines): -0.53 km/s' in win.diagnostics.bary.text()
 
 
 def test_run_with_automatic_processes(qtbot, win, backend, spectra_dir):
@@ -355,7 +357,7 @@ def test_spectral_type_box_sets_the_temperature_and_the_grid(win):
     setup.spt.setText('M8')
     setup.spt.textEdited.emit('M8')
     cfg = win.current_config()
-    teff, grid = config.for_spectral_type('M8', regime=None, band=None)
+    teff, grid = config.for_spectral_type('M8')
     assert (cfg.templates.teff_prior, cfg.templates.grid) == (teff, grid)
     assert 'K' in setup.spt_status.text() and 'spectral type' in setup.tags['templates.grid'].text()
     win.set_config(cfg)  # e.g. the Advanced dialog, nothing changed
@@ -365,29 +367,16 @@ def test_spectral_type_box_sets_the_temperature_and_the_grid(win):
     assert setup.spt.text() == '' and '2000 K' in setup.spt_status.text()
 
 
-def test_the_grid_of_a_spectral_type_follows_the_resolution(win):
-    """An L dwarf's grid depends on R and band, whichever of the spectral type and the spectrum comes first; a changed
-    prior clears the box and leaves its grid as the user's"""
-    import numpy as np
-
-    from rvfitter.types import Spectrum
-    setup, wave = win.setup, np.linspace(7300., 10150., 50)
-
-    def grid(R):
-        setup._show_advice(Spectrum(wave, np.ones(50), np.ones(50), R, {}, 'gtc'), 'header')
-        return win.current_config().templates.grid
-
+def test_a_changed_prior_clears_the_spectral_type_and_keeps_its_grid(win):
+    setup = win.setup
     setup.spt.setText('L3')
     setup.spt.textEdited.emit('L3')
-    assert win.current_config().templates.grid == 'sonora-diamondback'
-    assert grid(2602.) == 'bt-settl-cifist' and grid(9000.) == 'sonora-diamondback' and grid(2602.) == 'bt-settl-cifist'
-    setup.spt.textEdited.emit('L3')
-    assert win.current_config().templates.grid == 'bt-settl-cifist'
     cfg = win.current_config()
+    assert cfg.templates.grid == 'sonora-diamondback'
     cfg.templates.teff_prior = 1000.
     win.set_config(cfg)
     assert setup.spt.text() == '' and setup.sources['templates.grid'] == 'user'
-    assert grid(9000.) == 'bt-settl-cifist'
+    assert win.current_config().templates.grid == 'sonora-diamondback'
 
 
 def test_clearing_the_spectral_type_restores_the_defaults_and_keeps_the_users_grid(win):
@@ -399,7 +388,7 @@ def test_clearing_the_spectral_type_restores_the_defaults_and_keeps_the_users_gr
     setup.sources['templates.grid'] = 'user'
     setup.spt.textEdited.emit('L5')
     t = win.current_config().templates
-    assert t.teff_prior == config.for_spectral_type('L5', regime=None, band=None)[0] and t.grid == default.grid
+    assert t.teff_prior == config.for_spectral_type('L5')[0] and t.grid == default.grid
 
 
 def test_an_unreadable_spectral_type_stops_the_run(qtbot, win, backend, spectra_dir, monkeypatch):

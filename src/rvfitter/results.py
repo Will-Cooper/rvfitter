@@ -175,6 +175,7 @@ _SPEC: tuple[str | tuple, ...] = (
     ('zp_sky_model_spread', 'systematics', 'zp_sky_model_spread', _num, None),
     ('zp_tell_kms', 'systematics', 'zp_tell_kms', _num, None),
     ('zp_tell_err', 'systematics', 'zp_tell_err', _num, None),
+    ('zp_applied_kms', 'systematics', 'zp_applied_kms', _num, None),  # the part of zp_tell_kms that was removed
     ('zp_star_sky', 'systematics', 'zp_star_sky', _num, None),
     ('zp_star_sky_err', 'systematics', 'zp_star_sky_err', _num, None),
     ('zp_star_sky_n', 'systematics', 'zp_star_sky_n', _count, None),

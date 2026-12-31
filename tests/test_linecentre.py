@@ -115,7 +115,7 @@ def test_pulls(profile, joint):
     pull = _pulls(profile, 200 if joint else 60, joint=joint)  # one pull per spectrum when joint
     log.info('%s%s: %d pulls, mean %.3f, std %.3f', profile, ' joint' if joint else '', len(pull), pull.mean(),
              pull.std(ddof=1))
-    assert len(pull) > 190 if joint else len(pull) > 240  # 5 lines per spectrum (Cs I 8946 is not for line centring)
+    assert len(pull) > 190  # at least 4 lines per spectrum
     assert abs(pull.mean()) < 0.2
     assert 0.8 < pull.std(ddof=1) < 1.2
 
@@ -195,31 +195,94 @@ def test_default_is_model_free_and_shape_correction_opt_in(monkeypatch, caplog):
         assert m.rv == pytest.approx(m0.rv - d['shape_offset'])
 
 
-def test_blended_cs_8946_not_for_line_centring():
-    """Cs I 8946 is dropped from line centring through its catalogue caveat (not a hard-coded wavelength)"""
+def test_lines_not_for_line_centring():
+    """The catalogue keeps blended lines, and lithium, out of line centring"""
     from rvfitter.features import features
-    blocked = {f.name for f in features() if f.kind == 'line' and not f.line_centring}
-    assert blocked == {'Cs I 8946'}
+    blocked = {'Cs I 8946', 'K I 11776', 'Fe I 11886', 'Fe I 11887', 'Li I 6710'}
+    assert {f.name for f in features() if f.kind == 'line' and not f.line_centring} == blocked
     spec, _ = synth.make_spectrum(rv=RV, snr=300., wave_range=(8400., 9000.), rng=np.random.default_rng(1))
     names = {r.name for r in regions.select(spec, teff=2000., methods=['linecentre'])['linecentre']}
     assert 'Cs I 8523' in names and 'Cs I 8946' not in names
 
 
-def test_line_outside_its_window_is_a_bound_hit():
-    """A line shifted beyond its window: the fit stops at the velocity bound, flagged with a finite error, never 0"""
-    spec, _ = synth.make_spectrum(rv=900., snr=100., template=_template('gaussian'), rng=np.random.default_rng(1))
-    rest, _ = synth.make_spectrum(rv=0., snr=100., template=_template('gaussian'), rng=np.random.default_rng(1))
-    hits = [m for m in _measure(spec, _line_regions(rest)).measurements if m.flag & C.FLAG_EDGE]
+def test_a_line_that_is_not_there_is_not_measured():
+    """Noise in the window of a line the star lacks is flagged, not given a velocity; without any line, the method says
+    that it found none, which is no evidence against another method's velocity"""
+    spec, _ = synth.make_spectrum(rv=RV, snr=50., template=_template('gaussian'), rng=np.random.default_rng(1))
+    lines = _line_regions(spec)
+    gone = spec.flux.copy()
+    noise = np.random.default_rng(2).normal(1., 1. / 50., len(gone))
+    absent = lines[0]
+    lo, hi = (f([w for a in [(absent.wmin, absent.wmax), *absent.continuum] for w in a]) for f in (min, max))
+    here = (spec.wave >= lo) & (spec.wave <= hi)
+    gone[here] = (np.median(gone[here]) * noise)[here]
+    by = {m.region: m for m in _measure(replace(spec, flux=gone), lines).measurements}
+    assert by[absent.name].flag & C.FLAG_FIT_FAILED and by[absent.name].diagnostics['detection'] < linecentre.DETECTION
+    assert any(not m.flag for m in by.values())
+    with pytest.raises(ValueError, match='none of the lines is detected'):
+        _measure(replace(spec, flux=np.median(spec.flux) * noise), lines)
+
+
+def test_line_outside_its_window():
+    """A line shifted out of its window: the fit stops at the velocity bound, flagged with a finite error, never 0;
+    further out nothing is detected"""
+    def shifted(rv):
+        spec, _ = synth.make_spectrum(rv=rv, snr=100., template=_template('gaussian'), rng=np.random.default_rng(1))
+        return spec
+    lines = _line_regions(shifted(0.))
+    hits = [m for m in _measure(shifted(350.), lines).measurements if m.flag & C.FLAG_EDGE]
     assert hits and all(np.isfinite(m.rv_err) and m.rv_err >= 100. for m in hits)
+    with pytest.raises(ValueError, match='none of the lines is detected'):
+        _measure(shifted(900.), lines)
+
+
+def test_low_resolution_windows_follow_the_star():
+    """A blend beside each line shifts its RV equally at every velocity of the star, as the windows move with it"""
+    wave, flux = _template('gaussian')
+    for c in synth.ANCHOR_LINES:
+        flux = flux * (1. - 0.2 * np.exp(-0.5 * ((wave - c * (1. + 350. / C_KMS)) / 0.5) ** 2))
+    offsets = []
+    for rv in (-120., 0., 120.):
+        spec, _ = synth.make_spectrum(rv=rv, snr=1e4, template=(wave, flux), rng=np.random.default_rng(1))
+        offsets.append(_measure(spec, _line_regions(spec)).rv - rv)
+    assert np.ptp(offsets) < 2.
+
+
+@pytest.mark.parametrize('rv', [-180., 0., 95.])
+def test_high_resolution_finds_a_fast_star(rv):
+    """At R 40 000 a window at rest is ±7 km/s wide: the lines are searched for the star's velocity first"""
+    spec, _ = synth.make_spectrum(rv=rv, snr=40., resolution=40000., template=_template('gaussian'),
+                                  rng=np.random.default_rng(3))
+    res = _measure(spec, _line_regions(spec))
+    assert abs(res.rv - rv) < 4. * res.rv_err + 0.3 and res.rv_err < 2.
+
+
+def test_high_resolution_windows_keep_to_the_core():
+    """A blend in the wing of every pressure-broadened line does not move the line's core"""
+    wave, flux = _template('lorentzian')
+    for c in synth.ANCHOR_LINES:
+        flux = flux * (1. - 0.1 * np.exp(-0.5 * ((wave / c - 1. - 130. / C_KMS) * C_KMS / 15.) ** 2))
+    spec, _ = synth.make_spectrum(rv=RV, resolution=20_000., snr=500., template=(wave, flux),
+                                  rng=np.random.default_rng(1))
+    assert abs(_measure(spec, _line_regions(spec)).rv - RV) < 2.
+
+
+def test_high_resolution_without_lines_has_no_velocity():
+    wave, _ = _template('gaussian')
+    spec, _ = synth.make_spectrum(rv=0., snr=40., resolution=40000., template=(wave, np.ones_like(wave)),
+                                  rng=np.random.default_rng(3))
+    with pytest.raises(ValueError, match='do not show the velocity'):
+        _measure(spec, _line_regions(spec))
 
 
 @pytest.mark.data
 @pytest.mark.slow
 def test_j1745_rereduced():
-    """J1745−1640 on the re-reduced spectra (examples/gtc_osiris_rereduced): the science value, 25.2 ± 2.8 km/s
-    (literature 26.2 ± 2.3), all three methods, star-sky and sky-tie errors from the reduction headers. Pinned to
-    catch change, not tuned: 27.77 ± 3.84 (total 6.39) while BT-Settl's Na I window was fitted
-    (`templates.BLENDED_LINES`)."""
+    """J1745−1640 on the re-reduced spectra (examples/gtc_osiris_rereduced): the science value, 27.0 km/s
+    (literature 26.2 ± 2.3), line centring + the template fit, star-sky and sky-tie
+    errors from the reduction headers. Pinned to catch change, not tuned.
+    It was 29.3 with the line windows at rest: moved to the star, the K I lines give 31 and 36 km/s, not 37 and 41, and
+    Na I 8197 (54) has too few unmasked pixels."""
     from rvfitter import pipeline, results, templates
     ex = Path(__file__).parent.parent / 'examples' / 'gtc_osiris_rereduced'
     if not os.environ.get('RVFITTER_TESTDATA') or not (templates.cache_dir() / 'bt-settl-cifist').is_dir():
@@ -227,6 +290,6 @@ def test_j1745_rereduced():
     c = config.load(ex / 'rvfitter.toml')
     obj = pipeline.run(c, [str(ex / 'DENISJ174534.6-164053_tellcorr.fits')], n_procs=1)[0]
     row = results.to_table([obj]).iloc[0]
-    assert float(row['rv_adopted']) == pytest.approx(25.20, abs=0.1)
-    assert float(row['rv_adopted_err']) == pytest.approx(2.84, abs=0.1)
-    assert float(row['rv_total_err']) == pytest.approx(5.07, abs=0.1)
+    assert float(row['rv_adopted']) == pytest.approx(26.98, abs=0.1)
+    assert float(row['rv_adopted_err']) == pytest.approx(5.75, abs=0.1)
+    assert float(row['rv_total_err']) == pytest.approx(7.77, abs=0.1)

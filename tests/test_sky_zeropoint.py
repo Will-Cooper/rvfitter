@@ -84,7 +84,7 @@ def test_no_sky_returns_none():
     assert Z.measure(Spectrum(spec.wave, spec.flux, spec.sigma)) is None
 
 
-def test_measure_never_changes_the_spectrum(caplog):
+def test_a_sky_shift_is_measured_not_removed(caplog):
     caplog.set_level(logging.INFO, logger='rvfitter')
     raw = _sky_spectrum()
     out, info = wcorr.measure(raw, raw, config.Config(), 'X')
@@ -93,7 +93,7 @@ def test_measure_never_changes_the_spectrum(caplog):
     assert abs(info['zp_sky_kms'] - np.mean(_dv_true(np.linspace(7900., 8800.)))) < 4.
     assert 'sky_zeropoint' in out.meta and 'wavelength_correction' not in out.meta
     assert np.isnan(info['zp_star_sky']) and not {'mode', 'applied', 'sky_tests'} & set(info)
-    assert 'rvfitter does not change wavelengths, so sys_wavezp includes that offset' in caplog.text
+    assert 'that is not removed, so sys_wavezp includes it' in caplog.text
     from rvfitter import systematics
     # the offset is left in the wavelengths, so it is an error of the RV, with its uncertainty
     assert systematics.wavelength_zero_point(out) == pytest.approx(np.hypot(info['zp_sky_err'], info['zp_sky_kms']))

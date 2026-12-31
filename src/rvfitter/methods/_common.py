@@ -18,8 +18,8 @@ from .. import broadening
 from .. import features as _features
 from .. import regions as _regions
 from .. import templates as T
+from ..calibration import telluric
 from ..combine import combine_regions
-from ..config import REGIME_EDGES, is_l_dwarf
 from ..constants import C_KMS
 from ..results import FLAGS as _FLAGS
 from ..types import Measurement, MethodResult, NoVelocityError, Region, Spectrum
@@ -42,6 +42,7 @@ JOINT_RESEL = 3.  # segments are refined within ± this many resolution elements
 JOINT_MIN_SIGMA = 5.  # a joint velocity must beat the best one elsewhere by this much, √(2 Δln L)
 
 MASK_KINDS = ('telluric', 'unmodelled')  # masked out of the fitting windows
+MIN_TRANSMISSION = 0.5  # of the atmosphere: a deeper line leaves more of its model's error than of the star
 SKIP_KINDS = ('telluric', 'continuum', 'unmodelled')
 
 #: options shared by the template methods (ccf, template_fit)
@@ -158,6 +159,8 @@ def prepare(spectrum: Spectrum, window: Region, masks: Sequence[Region], flux: n
     The observed pixels keep the noise independent and avoid the extra smoothing of a resampling, which the
     template rows would not share (on J1745-like BT-Settl injections the resampling biased the CCF by −0.1 to
     −0.55 km/s per feature window, noiseless). `flux` replaces the spectrum's flux (Monte Carlo trials).
+    The absorption of the Earth's atmosphere, where the spectrum's own telluric lines measured it
+    (``meta['telluric_absorption']``), is divided out, and the pixels below `MIN_TRANSMISSION` are masked out.
     """
     flux = spectrum.flux if flux is None else flux
     inwin = (spectrum.wave >= window.wmin) & (spectrum.wave <= window.wmax)
@@ -169,6 +172,10 @@ def prepare(spectrum: Spectrum, window: Region, masks: Sequence[Region], flux: n
     mask = np.isfinite(f) & ~in_any(w, [(m.wmin, m.wmax) for m in masks])
     if sigma_known:
         mask &= np.isfinite(s) & (s > 0)
+    if air := spectrum.meta.get('telluric_absorption'):
+        t = telluric.transmission(w / air['factor'], air['dry'], air['h2o'] / air['dry'], resolution=air['resolution'])
+        mask &= t > MIN_TRANSMISSION
+        f, s = f / np.where(mask, t, 1.), s / np.where(mask, t, 1.)
     return Prepared(w, f, s, mask, float(np.median(np.diff(np.log(w)))) * C_KMS, sigma_known, window)
 
 
@@ -290,13 +297,6 @@ def _absent(cand: Candidate) -> set[str]:
     return set(T.ABSENT_SPECIES.get(cand.grid.name, ())) if cand.grid is not None else set()
 
 
-def _blended(grids: Iterable[str], resolution: float, cfg: Any) -> set[str]:
-    """The lines (`templates.BLENDED_LINES`) that any of `grids` cannot measure in this spectrum"""
-    if resolution >= REGIME_EDGES[0] or not is_l_dwarf(cfg.templates.teff_prior):
-        return set()
-    return {line for g in grids for line in T.BLENDED_LINES.get(g, ())}
-
-
 def _lines(window: Region, masks: Sequence[Region] = ()) -> list[_features.Feature]:
     """The catalogue lines inside `window` and outside every mask"""
     return [f for f in _features.features() if f.kind == 'line' and window.wmin <= f.wave_vac <= window.wmax
@@ -354,7 +354,7 @@ def mask_unmodelled(regions: Sequence[Region], lines: set[str], resolution: floa
 def shared_regions(regions: Sequence[Region], grids: Sequence[str], resolution: float, cfg: Any,
                    rv_range: tuple[float, float]) -> list[Region]:
     """The regions with the lines that any of `grids` does not model in this spectrum masked (`mask_unmodelled`)"""
-    lines = _names(s for g in grids for s in T.ABSENT_SPECIES.get(g, ())) | _blended(grids, resolution, cfg)
+    lines = _names(s for g in grids for s in T.ABSENT_SPECIES.get(g, ()))
     return mask_unmodelled(regions, lines, resolution, mask_resel(cfg), rv_range)[0]
 
 
@@ -368,9 +368,7 @@ def covered_regions(method: str, regions: Sequence[Region], cands: Sequence[Cand
     - a template cannot measure an RV from a line its grid has no opacity for (`templates.ABSENT_SPECIES`): the
       lines no candidate models are masked over `rv_range` [km/s] (`mask_unmodelled`; a window left too short
       is dropped), then the
-      candidates whose grid lacks a line of the windows are left out (WARNING for each);
-    - lines that a remaining grid has blended with wrong molecular lines (`templates.BLENDED_LINES`, for the Teff
-      prior and R of `config.LOW_R_OPTICAL_L`) are masked in the same way for all of them.
+      candidates whose grid lacks a line of the windows are left out (WARNING for each).
 
     ValueError when no window or no candidate remains.
     """
@@ -404,7 +402,6 @@ def covered_regions(method: str, regions: Sequence[Region], cands: Sequence[Cand
     if left_out:
         log.warning('%s: %s left out of the template choice: no opacity for %s', method, ', '.join(left_out),
                     ', '.join(sorted(needed & set().union(*(_absent(c) for c in cands)))))
-    regions, _, _ = mask(_blended({c.grid.name for c in kept if c.grid is not None}, resolution, cfg))
     return regions, kept
 
 
@@ -692,13 +689,18 @@ def segment(windows: Sequence[Region], resolution: float, n_res: float | None) -
     return out
 
 
+def range_resolved(rv_min: float, rv_max: float, resolution: float) -> bool:
+    """
+    Whether ±JOINT_RESEL resolution elements are no more than a quarter of the search range (R > 7200 for
+    ±500 km/s); with fewer resolution elements left, chance matches are few and the rest of the range cannot show
+    whether the maximum stands out
+    """
+    return 2. * JOINT_RESEL * C_KMS / resolution <= 0.25 * (rv_max - rv_min)
+
+
 def joint_applies(n_segments: int, rv_min: float, rv_max: float, resolution: float) -> bool:
-    """
-    Whether `joint_velocity` can work: several segments, and ±JOINT_RESEL resolution elements no more than a quarter
-    of the search range (R > 7200 for ±500 km/s); with fewer resolution elements left, chance matches are few and the
-    rest of the range cannot show whether the maximum stands out
-    """
-    return n_segments > 1 and 2. * JOINT_RESEL * C_KMS / resolution <= 0.25 * (rv_max - rv_min)
+    """Whether `joint_velocity` can work: several segments, in a resolved search range"""
+    return n_segments > 1 and range_resolved(rv_min, rv_max, resolution)
 
 
 def joint_velocity(method: str, rv: np.ndarray, chi2s: Sequence[np.ndarray], n_pix: Sequence[int], resolution: float,

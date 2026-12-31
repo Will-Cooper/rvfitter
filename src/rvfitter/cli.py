@@ -100,17 +100,15 @@ def _names_grid(config_file: str) -> bool:
     return bool({'grid', 'local_dir'} & tomllib.loads(Path(config_file).read_text()).get('templates', {}).keys())
 
 
-def _apply_spectral_type(cfg, spt: str, spectrum, keep_grid: bool = False) -> None:
-    """Set the Teff prior of ``spt`` and, unless ``keep_grid``, its grid for ``spectrum`` in ``cfg``"""
+def _apply_spectral_type(cfg, spt: str, keep_grid: bool = False) -> None:
+    """Set the Teff prior of ``spt`` and, unless ``keep_grid``, its grid in ``cfg``"""
     from . import config
 
     t = cfg.templates
     if t.teff_prior is not None:
         raise ValueError(f'--spt {spt} and templates.teff_prior = {t.teff_prior:.0f} in the config both give the '
                          'temperature of the star: use one')
-    R = spectrum.resolution if cfg.input.resolution is None else cfg.input.resolution
-    regime, band = config.regime_for(R, (spectrum.wmin, spectrum.wmax))
-    t.teff_prior, grid = config.for_spectral_type(spt, regime=regime, band=band)
+    t.teff_prior, grid = config.for_spectral_type(spt)
     if not keep_grid:
         t.grid = grid
     log.info('Spectral type %s: searching around %.0f K with the templates %s', spt, t.teff_prior,
@@ -147,7 +145,7 @@ def _cmd_measure(args) -> int:
     if args.bary:
         cfg.velocity_frame.correction = args.bary
     if args.spt:
-        _apply_spectral_type(cfg, args.spt, spectrum, keep_grid=bool(args.config) and _names_grid(args.config))
+        _apply_spectral_type(cfg, args.spt, keep_grid=bool(args.config) and _names_grid(args.config))
     cfg.validate()
     failures: list[tuple[str, str]] = []
     res = pipeline.run(cfg, n_procs=args.n_procs, failures=failures)
@@ -177,7 +175,7 @@ def _cmd_init(args) -> int:
     spec = io.read_spectrum(Path(args.spectrum))
     cfg = config.default_for(spec)
     if args.spt:
-        _apply_spectral_type(cfg, args.spt, spec)
+        _apply_spectral_type(cfg, args.spt)
     config.dump(cfg, Path(args.output))
     log.info('Wrote default config to %s', args.output)
     return 0

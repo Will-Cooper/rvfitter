@@ -59,7 +59,7 @@ def test_nir_only():
     spec = _synth((10000., 13500.))
     res = select(spec, teff=1800., methods=METHODS)
     names = {r.name for r in res['linecentre']}
-    assert {'K I 11693', 'K I 11776', 'K I 12436', 'K I 12526'} <= names
+    assert {'K I 11693', 'K I 12436', 'K I 12526'} <= names and 'K I 11776' not in names  # a blend
     assert 'Na I 11385' not in names  # inside the 1.11-1.16 um water band
     assert not any(n.startswith(('Rb', 'Cs')) for n in names)
     for regs in res.values():
@@ -332,12 +332,11 @@ def test_template_windows_features_vs_full():
         select(spec, methods=['ccf'], options=SelectOptions(template_windows='bands'))
 
 
-def test_lithium_is_a_centred_line_but_no_template_window():
-    """Li I 6710 at R 3000 and 2600 K (a DESI late-M dwarf): line centring may try it, the template methods do not"""
+def test_lithium_is_not_used():
+    """Li I 6710 at R 3000 and 2600 K (a DESI late-M dwarf): most field dwarfs have none, so no method uses it"""
     spec = _synth((6400., 8600.), R=3000., snr=100.)
     sel = select(spec, teff=2600., methods=['template_fit', 'ccf', 'linecentre'], options=SelectOptions())
-    assert 'Li I 6710' in {r.name for r in sel['linecentre']}
-    assert not [r.name for m in ('template_fit', 'ccf') for r in sel[m] if 'Li I' in r.name]
+    assert not [r.name for m in sel for r in sel[m] if 'Li I' in r.name]
     assert [r.name for r in sel['template_fit']] == ['BAND Na I 8185+Na I 8197']
 
 
@@ -381,7 +380,7 @@ def test_prior_refusal_names_the_prior_and_features():
     assert prior_refusal(spec, teff=1800., method='linecentre') is None  # the prior leaves lines
     assert prior_refusal(_synth((9950., 10050.)), teff=3800., method='linecentre') is None  # no lines at all
     why = prior_refusal(spec, teff=3800., method='linecentre')
-    assert 'Teff prior 3800 K' in why and 'Na I 8197 (1300-3650 K)' in why
+    assert 'Teff prior 3800 K' in why and 'Na I 8185 (1300-3650 K)' in why
     cfg = config.Config()
     cfg.templates.teff_prior = 3800.
     failures = []

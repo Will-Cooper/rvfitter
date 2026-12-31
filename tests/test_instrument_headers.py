@@ -1,6 +1,7 @@
 """Slit width, arm, fibre and arc-RMS cards of the validation instruments (X-shooter, UVES, MagE, BOSS, DESI, APOGEE)"""
 import numpy as np
 import pytest
+from astropy.io import fits
 
 from rvfitter import io
 from rvfitter.calibration import slit
@@ -137,3 +138,17 @@ def test_igrins_slit_by_telescope(telescope, key, width):
     assert inp.width_arcsec == width and inp.fwhm_arcsec == pytest.approx(0.13 * row.slit_length_arcsec)
     assert inp.scale_spec == row.pixscale_disp and np.isfinite(slit.prior_kms(inp, wave))
     assert io._slit_meta({'INSTRUME': 'IGRINS', 'TELESCOP': 'elsewhere'})['instrument_names'] == ('IGRINS',)
+
+
+@pytest.mark.parametrize('software, corrected', [('uves/5.10.13', False), ('xshoo/3.5.0', False),
+                                                 ('esotk/0.8.4', False), ('molecfit/4.2', None)])
+def test_eso_reductions_keep_their_tellurics(tmp_path, software, corrected):
+    """ESO's single spectra and its stacks of them (esotk) are known to keep the telluric lines; others are not"""
+    wave = np.linspace(7000., 9000., 500)
+    head = fits.Header({'ORIGIN': 'ESO', 'INSTRUME': 'UVES', 'PRODCATG': 'SCIENCE.SPECTRUM', 'PROCSOFT': software,
+                        'SPECSYS': 'TOPOCENT', 'SPEC_RES': 40000.})
+    cols = [fits.Column(n, '500D', unit=u, array=[a]) for n, u, a in (
+        ('WAVE', 'Angstrom', wave), ('FLUX', 'adu', np.ones(500)), ('ERR', 'adu', np.full(500, 0.01)))]
+    path = tmp_path / 'ADP.fits'
+    fits.HDUList([fits.PrimaryHDU(header=head), fits.BinTableHDU.from_columns(cols, name='SPECTRUM')]).writeto(path)
+    assert io.read_spectrum(path, medium='air').meta.get('telluric_corrected') is corrected

@@ -19,7 +19,6 @@ log = logging.getLogger(__name__)
 
 KINDS = ('line', 'band', 'bandhead', 'telluric')
 _CORE_ONLY = 'core-only window'
-_NO_LINE_CENTRING = 'not for line centring'
 
 
 @dataclass(frozen=True)
@@ -42,6 +41,8 @@ class Feature:
         safe wavelength zero-point reference (its absorption is still masked at every Teff)
     r_min
         Minimum resolving power for RV use (for telluric bands: for use as a wavelength reference)
+    line_centring
+        Whether line centring may use the line: not a blend, whose centre is not the line's, nor a line most stars lack
     rest_ref, caveat
         Reference for the wavelength, Teff range and R, and known caveats
     depth
@@ -60,6 +61,7 @@ class Feature:
     teff_min: float
     teff_max: float
     r_min: float
+    line_centring: bool
     rest_ref: str
     caveat: str
     depth: float
@@ -69,11 +71,6 @@ class Feature:
     def core_only(self) -> bool:
         """True if only the line core should be used (pressure-broadened wings)"""
         return _CORE_ONLY in self.caveat
-
-    @property
-    def line_centring(self) -> bool:
-        """False if the caveat rules the line out of line centring (e.g. blended at low resolution)"""
-        return _NO_LINE_CENTRING not in self.caveat
 
     @property
     def span(self) -> tuple[float, float]:
@@ -114,5 +111,6 @@ def features() -> tuple[Feature, ...]:
     table = _read()
     return tuple(Feature(str(r['name']), str(r['species']), str(r['kind']), float(r['wave_vac']), float(r['wmin']),
                          float(r['wmax']), float(r['teff_min']), float(r['teff_max']), float(r['r_min']),
-                         str(r['rest_ref']), str(r['caveat']), float(r['depth']), str(r['model_fidelity']))
+                         bool(r['line_centring']), str(r['rest_ref']), str(r['caveat']), float(r['depth']),
+                         str(r['model_fidelity']))
                  for r in table)

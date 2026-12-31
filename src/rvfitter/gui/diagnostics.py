@@ -46,8 +46,8 @@ class DiagnosticsPanel(QWidget):
         self.note = QLabel()
         self.note.setWordWrap(True)
         box = QGroupBox('Velocity zero point')
-        box.setToolTip('The barycentric correction applied to this object (where it came from, its frame) and how '
-                       'much the wavelength correction moved its RV: both can be tens of km/s.')
+        box.setToolTip('The barycentric correction applied to this object (where it came from, its frame), and the '
+                       'shift of its wavelengths that the telluric lines showed and that was removed.')
         self.bary = QLabel()
         self.bary.setWordWrap(True)
         QVBoxLayout(box).addWidget(self.bary)
@@ -84,6 +84,9 @@ class DiagnosticsPanel(QWidget):
         value = 'n/a' if kms is None else f'{kms:+.3f} km/s'
         lines = [f'Barycentric value applied: {value}    Source: {b.get("source", "?")}    '
                  f'Frame: {b.get("frame", "?")}']
+        shift = result.systematics.get('zp_applied_kms', math.nan)
+        if math.isfinite(shift):
+            lines.append(f'Wavelength shift removed (telluric lines): {shift:+.2f} km/s')
         if b.get('source') == 'unknown':
             lines.append('Frame unknown (flag frame_unknown): nothing applied, so the RV is off by up to ±30 km/s '
                          'if the spectrum was not corrected.')

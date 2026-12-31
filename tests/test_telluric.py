@@ -375,20 +375,72 @@ def test_telluric_curve_measured_from_an_uncorrected_input_without_sky():
     spec, info = wcorr.measure(raw, raw, _arc_cfg(), 'X')
     assert np.isfinite(info['zp_tell_kms']) and 'telluric_zeropoint' in spec.meta
     assert not info['zp_flags'] & wcorr.ZP_FLAGS['wavezp_arc_only']
-    np.testing.assert_array_equal(spec.wave, raw.wave)
     assert systematics.wavelength_zero_point(spec) > wcorr.arc_kms(spec)
 
 
-def test_unapplied_telluric_shift_is_counted_in_the_error():
-    """A spectrum shifted by 25 km/s has an RV wrong by 25 km/s, so its sys_wavezp is at least that"""
-    terms = {}
+@pytest.mark.parametrize('resolution, pixel', [(6000., 0.55), (R, 1.39)])
+def test_the_shift_of_the_stars_own_telluric_lines_is_removed_where_resolved(resolution, pixel):
+    """
+    A resolved spectrum shifted by 25 km/s gives the wavelengths and the error of the same spectrum without the shift.
+    At low R, where the star's blends move the shift, it stays, and the RV is wrong by it: sys_wavezp is at least that
+    """
+    terms, cfg = {}, _arc_cfg()
+    cfg.input.resolution = resolution
     for shift in (0., 25.):
-        raw = _observed(lambda w, s=shift: np.full_like(np.asarray(w, float), s))
+        raw = _observed(lambda w, s=shift: np.full_like(np.asarray(w, float), s), resolution=resolution, pixel=pixel)
         raw = replace(raw, meta={**raw.meta, 'telluric_corrected': False})
-        spec, info = wcorr.measure(raw, raw, _arc_cfg(), 'X')
+        spec, info = wcorr.measure(raw, raw, cfg, 'X')
         assert abs(info['zp_tell_kms'] - shift) < 3. * info['zp_tell_err'] + 1.
+        if resolution == R:
+            np.testing.assert_array_equal(spec.wave, raw.wave)
+            assert np.isnan(info['zp_applied_kms'])
+            terms[shift] = [systematics.wavelength_zero_point(spec, wave=w) for w in (None, np.array([8190., 8520.]))]
+            continue
+        assert info['zp_applied_kms'] == info['zp_tell_kms'] == spec.meta['zp_applied_kms']
+        np.testing.assert_allclose(raw.wave / spec.wave, broadening.doppler_factor(info['zp_tell_kms']), rtol=1e-12)
+        assert wcorr.star_sky_term(info, spec, None, cfg, 'X')['value'] == 0.  # nor is the slit an error now
         terms[shift] = [systematics.wavelength_zero_point(spec, wave=w) for w in (None, np.array([8190., 8520.]))]
-    assert all(24. < t < 32. for t in terms[25.]) and all(t < 12. for t in terms[0.])
+    assert all(t < 12. for t in terms[0.])
+    if resolution == R:
+        assert all(24. < t < 32. for t in terms[25.])
+    else:
+        assert terms[25.] == pytest.approx(terms[0.], abs=2.)
+
+
+def test_scalings_leave_out_fits_at_a_bound_and_species_not_fitted():
+    def seg(free, dry, h2o):
+        return dict(used=True, free=free, a_dry=dry, a_h2o=h2o)
+    tzp = TZ.TelluricZeroPoint(*np.zeros((4, 3)), [seg('dry', 10., 3.), seg('h2o', 1.2, 4.), seg('h2o', 1.2, 200.)],
+                               airmass=1.2)
+    assert tzp.scalings() == (1.2, 4.)
+
+
+def test_the_measured_absorption_is_divided_out():
+    """The pixels of a star without lines are flat again at the scalings its own telluric lines give"""
+    from rvfitter.methods import _common as C
+    raw = _no_sky_input(corrected=False)
+    spec, _ = wcorr.measure(raw, raw, _arc_cfg(), 'X')
+    air = spec.meta['telluric_absorption']
+    t = telluric.transmission(spec.wave / air['factor'], air['dry'], air['h2o'] / air['dry'],
+                              resolution=air['resolution'])
+    window = Region('all', 'custom', spec.wave[0], spec.wave[-1])
+    p = C.prepare(replace(spec, flux=t, sigma=0.01 * np.ones(len(t))), window, [])
+    assert t.min() < 0.8
+    np.testing.assert_allclose(p.flux[p.mask], 1., atol=1e-12)
+    np.testing.assert_allclose(p.sigma[p.mask], 0.01 / t[p.mask])
+    np.testing.assert_array_equal(p.mask, t > C.MIN_TRANSMISSION)
+
+
+@pytest.mark.parametrize('dv, err', [([25.], 40.), ([0., 60.], 1.)])
+def test_a_shift_the_telluric_bands_do_not_fix_stays_an_error(dv, err, caplog):
+    """An uncertain shift says less than the slit does; bands that disagree show a distorted solution, not a shift"""
+    n = len(dv)
+    tzp = TZ.TelluricZeroPoint(np.linspace(7600., 9300., n), np.array(dv), np.ones(n), np.zeros(n), resolution=6000.,
+                               zp_kms=float(np.mean(dv)), zp_err=err)
+    raw = _no_sky_input(corrected=False)
+    info = {}
+    assert wcorr._remove_shift(raw, tzp, 'X', info) is raw
+    assert 'zp_applied_kms' not in info and 'it is not removed' in caplog.text
 
 
 def test_without_the_telluric_model_the_arc_rms_is_flagged_as_all_there_is(monkeypatch):
@@ -416,10 +468,14 @@ def test_unmeasurable_tellurics_allow_for_a_star_anywhere_in_the_slit(monkeypatc
 
 
 @pytest.mark.parametrize('offset, warned', [(15., True), (0., False)])
-def test_unapplied_telluric_offset_warns(offset, warned, caplog):
+def test_a_telluric_offset_of_another_file_warns(offset, warned, caplog, monkeypatch):
     raw = _observed(dv_func=lambda w: np.full_like(w, offset))
     raw = Spectrum(raw.wave, raw.flux, raw.sigma, None, {**raw.meta, 'telluric_corrected': False}, 'synthetic', None)
-    _, info = wcorr.measure(raw, raw, _arc_cfg(), 'X')
+    cfg = _arc_cfg()
+    cfg.calibration.telluric_source = 'telluric.fits'
+    monkeypatch.setattr(wcorr, 'matching_object', lambda *a, **k: raw)
+    spec, info = wcorr.measure(raw, raw, cfg, 'X')
+    np.testing.assert_array_equal(spec.wave, raw.wave)
     assert abs(info['zp_tell_kms'] - offset) < 3. * info['zp_tell_err'] + 1.
     hits = [r for r in caplog.records if r.levelname == 'WARNING' and 'telluric lines say' in r.message]
     assert bool(hits) == warned

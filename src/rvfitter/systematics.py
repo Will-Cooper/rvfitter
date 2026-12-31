@@ -215,9 +215,10 @@ def wavelength_zero_point(spectrum: Spectrum, *, wave: np.ndarray | Sequence[flo
     - Arc RMS (`wavelength_correction.arc_kms`): a lower bound, since an internally consistent arc fit can hide a
       distortion of the whole solution (J1745: arc RMS ≈3 km/s against a +10 to +25 km/s sky-line distortion).
     - Zero point: the RMS, over the measurements' wavelengths `wave`, of the uncertainty σ(λ) of the measured curve
-      (sky, else telluric), with its model spread for a sky curve, and of the shift Δv(λ) itself: rvfitter leaves the
-      shift in the wavelengths, so the RV is wrong by it. The shift is the star's own (telluric curve); the sky's
-      without one, or when the reduction applied the star - sky offset. Without `wave`, the curves' summary values.
+      (sky, else telluric), with its model spread for a sky curve, and of what is left of the shift Δv(λ) in the
+      wavelengths (`wavelength_correction._remove_shift`), since the RV is wrong by it. The shift is the star's own
+      (telluric curve); the sky's without one, or when the reduction applied the star - sky offset. Without `wave`,
+      the curves' summary values.
     - Tellurics that could not be measured: a star anywhere in the slit (``meta['star_in_slit_kms']``).
 
     NaN if neither term is known.

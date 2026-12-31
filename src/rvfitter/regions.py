@@ -509,7 +509,7 @@ def _select_lines(ctx: _Context, feats: Sequence[Feature], masks, teff, drops: C
     cands = []
     for f in lines:
         a, b = _line_window(ctx, f)
-        why = cat = (_rejected(f, teff, ctx) or (None if f.line_centring else 'blended (catalogue caveat)')
+        why = cat = (_rejected(f, teff, ctx) or (None if f.line_centring else 'not for line centring')
                      or (None if ctx.covered(a, b) else 'outside coverage'))
         if why is None:
             half = (0. if mode < 0.75 else o.k_core * ctx.fwhm(f.wave_vac) if mode < 1.5 else b - f.wave_vac)
@@ -771,7 +771,7 @@ def select(spectrum: Spectrum, *, teff: float | None = None, methods: Iterable[s
                  (' ...' if len(regs) > 8 else ''), f'; dropped {dict(drops)}' if drops else '')
         for r in regs:
             log.debug('  %s [%s] %.2f-%.2f: %s', r.name, r.kind, r.wmin, r.wmax, r.reason)
-    if not opts.telluric_corrected:
+    if not opts.telluric_corrected and 'telluric_absorption' not in spectrum.meta:
         _warn_tellurics(result)
     return result
 

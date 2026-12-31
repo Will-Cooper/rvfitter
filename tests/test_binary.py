@@ -45,6 +45,7 @@ def test_j1745():
         pytest.skip('RVFITTER_TESTDATA not set')
     sci = Path(root) / 'pypeit/R2500I/GTC54-15A0/OB0055/Science'
     c = config.Config()
+    c.templates.grid = 'bt-settl-cifist'
     c.templates.local_dir = str(Path(root) / 'templates' / 'bt-settl-cifist' / 'useful')
     c.templates.teff_prior = 2100.
     c.input.telluric_corrected = True
