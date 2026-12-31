@@ -147,6 +147,23 @@ def test_from_methods_skips_flagged():
     assert combine.hierarchical_from_methods(methods)['n'] == 4
 
 
+def _method(name, rv, err=1.):
+    return MethodResult(name, rv, err, 1, [Measurement(name, 'K I', rv, err)])
+
+
+def test_adopted_rv_is_made_from_line_centring_and_the_template_fit():
+    """The other template methods share the template fit's grid: they are checks and never move the adopted RV"""
+    methods = {n: _method(n, rv) for n, rv in (('template_fit', 10.), ('ccf', 14.), ('linecentre', 12.),
+                                               ('telluric_ref', 5.))}
+    assert set(combine.adopting(methods)) == {'template_fit', 'linecentre'}
+    without = {n: methods[n] for n in ('template_fit', 'linecentre')}
+    epochs = [combine.epoch_summaries({n: [r] for n, r in m.items()}, ['e1'], None, 'x', [0.])['rv']
+              for m in (methods, without)]
+    assert epochs[0] == epochs[1]
+    checks = {n: methods[n] for n in ('ccf', 'telluric_ref')}
+    assert combine.adopting(checks) == checks  # neither was run: the methods the user chose
+
+
 def _brute(values, errors, lines, methods, tau_scale, ngrid=200, tau_max_factor=10.):
     """Independent dense-covariance evaluation of the same model on the same τ grid"""
     values, errors = np.asarray(values, float), np.asarray(errors, float)

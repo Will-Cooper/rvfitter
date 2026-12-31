@@ -11,7 +11,7 @@
 - `lsd`: least-squares deconvolution to a mean line profile; needs the many lines of a high-R spectrum.
 - `binary.py` is a one- against two-template test (ΔBIC), not an RV method. `guidance.py` words the refit advice.
 
-Defaults by resolving power (`config.method_advice`): below 4500 `template_fit`, `ccf`, `linecentre` with vsini held at 0, because rotation is unresolved; 4500-20 000 `template_fit` with free vsini and `ccf`; above 20 000 `template_fit` with free vsini and `telluric_ref`.
+Defaults by resolving power (`config.method_advice`): `linecentre` and `template_fit` everywhere, with vsini held at 0 below 4500, because rotation is unresolved there; the check is `ccf` below 20 000 and `telluric_ref` above.
 
 ## Decisions and reasons
 - **Own pixels.** Data are never resampled: resampling correlates the noise and adds smoothing which the template does not share.
@@ -23,6 +23,8 @@ Defaults by resolving power (`config.method_advice`): below 4500 `template_fit`,
 - **Lines no grid models are masked** (`mask_unmodelled`) over the whole RV search range, instead of dropping the window: some grids carry no Li, Rb or Cs opacity.
 - **Li I 6710 is no template window.** The grids keep full lithium, most field dwarfs have none, and the fit then locks on noise hundreds of km/s away.
 - **Regions must agree** (`reject_outliers`). With three or more, a region beyond 5σ of the others is dropped (leave-one-out, since an outlier inflates the scatter it is judged by). With two that disagree nothing says which is right, so both go and the method has no RV. Fewer than three regions is not a cut-off: the RV is kept and `results.few_regions_note` tells the user.
+- **The adopted RV is line centring + the template fit** (`combine.ADOPTED_METHODS`; Will, 2026-12-31): being free of bias comes before small scatter. `ccf` and `telluric_ref` share the grid of the template fit, so they are checks, not votes.
+- **Line centring searches for the star first** (`linecentre._at_star`) where the RV range is resolved (R above 7200): a window at rest was narrower than the star's velocity. It says nothing when its few lines show no velocity (ValueError, not NoVelocityError), so it does not veto the template fit.
 - **Methods must agree** (`pipeline.methods_verdict`). No RV is adopted when methods differ by more than 3 resolution elements, or when one finds a velocity and another searched the same data and found none. A method which could not run says nothing. No RV is better than one forced from bad data.
 - **`sys_template` is the RV change for one Teff grid step about the star's template**, or for the error of a measured Teff (`_common.teff_neighbours`), on the windows all fits share. Differences between grids are a diagnostic only: they are a choice of physics, not a measurement error. Grids are never pooled into one.
 - **No BT-Settl below 4000 K** (`config.GRID_ORDER`). Its H2O lines are 2-7 km/s blue in H and K; its CO and atomic lines are not, so this is the line list and not an air/vacuum error. SAND shares the fault. PHOENIX NewEra comes first for M dwarfs and must be offered without BT-Settl, because χ² sometimes picks the biased grid. BT-Settl remains the grid when no Teff is known (`REGIME_GRID`).

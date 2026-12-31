@@ -121,7 +121,7 @@ def test_setup_recommends_methods_for_the_detected_r(qtbot, win, backend, spectr
     _load(qtbot, win, spectra_dir)
     assert setup.recommended.text() == ('Recommended for R 3000, optical: Template fit, CCF, Line centring. '
                                         'Hover over a method for why.')
-    assert 'needs no templates' in boxes['linecentre'].toolTip()
+    assert 'uses no model' in boxes['linecentre'].toolTip()
     assert setup.method_note.text() == ''  # the fake defaults (ccf, template_fit) are both recommended
     boxes['lsd'].click()  # allowed, with a gold note saying why it is not recommended
     assert boxes['lsd'].isChecked() and 'lsd' in win.current_config().methods.enabled
@@ -129,7 +129,8 @@ def test_setup_recommends_methods_for_the_detected_r(qtbot, win, backend, spectr
                                        'resolved lines.'
     assert setup.method_note.styleSheet() == 'color: #ddaa33'
     QTest.keyClicks(setup.editors['input.resolution'].edit, '60000')  # a typed R moves the advice
-    assert setup.recommended.text().startswith('Recommended for R 60000, optical: Template fit, Telluric reference.')
+    assert setup.recommended.text().startswith('Recommended for R 60000, optical: Template fit, Telluric reference, '
+                                                    'Line centring.')
     assert setup.method_note.text().splitlines()[0].startswith('CCF: Optional: above R 20000')
     assert setup.method_note.text().splitlines()[1].startswith('LSD: Optional')
     boxes['lsd'].click()
@@ -144,7 +145,7 @@ def test_setup_advice_follows_applied_settings(qtbot, win, backend, spectra_dir)
     cfg.input.resolution = 60000.
     win.set_config(cfg)
     assert win.setup.recommended.text().startswith('Recommended for R 60000, optical: Template fit, Telluric '
-                                                   'reference.')
+                                                   'reference, Line centring.')
     assert win.setup.method_note.text().startswith('CCF: Optional: above R 20000')
 
 

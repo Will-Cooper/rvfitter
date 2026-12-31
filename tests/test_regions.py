@@ -59,7 +59,7 @@ def test_nir_only():
     spec = _synth((10000., 13500.))
     res = select(spec, teff=1800., methods=METHODS)
     names = {r.name for r in res['linecentre']}
-    assert {'K I 11693', 'K I 11776', 'K I 12436', 'K I 12526'} <= names
+    assert {'K I 11693', 'K I 12436', 'K I 12526'} <= names and 'K I 11776' not in names  # a blend
     assert 'Na I 11385' not in names  # inside the 1.11-1.16 um water band
     assert not any(n.startswith(('Rb', 'Cs')) for n in names)
     for regs in res.values():

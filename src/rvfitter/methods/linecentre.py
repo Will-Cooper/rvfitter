@@ -32,7 +32,7 @@ from scipy.special import voigt_profile
 
 from .. import broadening
 from ..constants import C_KMS
-from ..types import MethodResult, Region, Spectrum
+from ..types import MethodResult, NoVelocityError, Region, Spectrum
 from . import _common as C
 
 __all__ = ['measure', 'DEFAULTS', 'PROFILES']
@@ -137,7 +137,7 @@ def _at_star(spectrum: Spectrum, lines: Sequence[Region], masks: Sequence[Region
     The line regions moved to the velocity that the lines show together and widened to the width of each line there
 
     Lines within reach of each other over the search range are fitted together, since one would be found at the
-    other's place. NoVelocityError if no velocity stands out (`_common.joint_velocity`).
+    other's place. ValueError if no velocity stands out (`_common.joint_velocity`).
     """
     fwhm = C_KMS / resolution
     rv = np.arange(rv_min, rv_max + 1e-9, fwhm / 3.)
@@ -165,7 +165,10 @@ def _at_star(spectrum: Spectrum, lines: Sequence[Region], masks: Sequence[Region
         kept.append(g)
     if not kept:
         raise ValueError('no line has usable pixels over the velocity search range')
-    v = float(np.mean(C.joint_velocity(METHOD, rv, [c for c, _ in scans], n_pix, resolution)))
+    try:
+        v = float(np.mean(C.joint_velocity(METHOD, rv, [c for c, _ in scans], n_pix, resolution)))
+    except NoVelocityError as err:  # a few lines, not the spectrum: no evidence against another method's velocity
+        raise ValueError(f'the atomic lines do not show the velocity by themselves ({err})') from err
     at = int(np.argmin(np.abs(rv - v)))
     factor = broadening.doppler_factor(v)
     out = []

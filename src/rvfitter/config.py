@@ -733,10 +733,8 @@ def method_advice(regime: str, resolution: float | None = None) -> dict[str, Met
                                f'calibration and slit-centring offsets. {telluric_model} and spectra that are not '
                                'telluric-corrected.') if high else
                         (False, f'Not recommended below R 20000: it needs resolved telluric lines. {telluric_model}.'),
-        'linecentre': (True, 'Recommended: the model-free check, line centres against laboratory (NIST) wavelengths; '
-                             'it needs no templates.') if low else
-                      (False, 'Optional: model-free and needs no templates, but above R 4500 the template methods are '
-                              'more precise; add it as a template-independent check.'),
+        'linecentre': (True, 'Recommended: line centres against laboratory (NIST) wavelengths. It uses no model, so it '
+                             'keeps the bias of a model grid out of the adopted RV.'),
         'forward_mcmc': (False, 'Optional: slow (MCMC, on all but one CPU core); worth it at high R, especially for '
                                 'several epochs fitted together.' if high else
                          'Not recommended below R 20000: slow (MCMC), and at low R its vsini and Teff are not '
@@ -755,8 +753,7 @@ def default_for(spectrum: Spectrum) -> Config:
     """
     Regime defaults for a spectrum: the methods that `setting_advice` (from `method_advice`) recommends at its
     resolving power, i.e.
-    template_fit, ccf and linecentre at low R (R < 4500); template_fit (free vsini) and ccf at R 4500-20000;
-    template_fit (free vsini) and telluric_ref above.
+    linecentre and template_fit (vsini free from R 4500), with the check ccf below R 20000 and telluric_ref above.
 
     The spectrum's measured medium and resolution are written into the config, so that re-running it does not
     depend on header sniffing.

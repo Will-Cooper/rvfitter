@@ -14,7 +14,6 @@ from rvfitter import config, regions
 from rvfitter.constants import C_KMS
 from rvfitter.methods import REGISTRY, linecentre
 from rvfitter.methods import _common as C
-from rvfitter.types import NoVelocityError
 
 log = logging.getLogger(__name__)
 RV = 23.4
@@ -196,11 +195,11 @@ def test_default_is_model_free_and_shape_correction_opt_in(monkeypatch, caplog):
         assert m.rv == pytest.approx(m0.rv - d['shape_offset'])
 
 
-def test_blended_cs_8946_not_for_line_centring():
-    """Cs I 8946 is dropped from line centring through its catalogue caveat (not a hard-coded wavelength)"""
+def test_blended_lines_not_for_line_centring():
+    """Blended lines are dropped from line centring through their catalogue caveats (not a hard-coded wavelength)"""
     from rvfitter.features import features
     blocked = {f.name for f in features() if f.kind == 'line' and not f.line_centring}
-    assert blocked == {'Cs I 8946'}
+    assert blocked == {'Cs I 8946', 'K I 11776', 'Fe I 11886', 'Fe I 11887'}
     spec, _ = synth.make_spectrum(rv=RV, snr=300., wave_range=(8400., 9000.), rng=np.random.default_rng(1))
     names = {r.name for r in regions.select(spec, teff=2000., methods=['linecentre'])['linecentre']}
     assert 'Cs I 8523' in names and 'Cs I 8946' not in names
@@ -227,7 +226,7 @@ def test_high_resolution_without_lines_has_no_velocity():
     wave, _ = _template('gaussian')
     spec, _ = synth.make_spectrum(rv=0., snr=40., resolution=40000., template=(wave, np.ones_like(wave)),
                                   rng=np.random.default_rng(3))
-    with pytest.raises(NoVelocityError):
+    with pytest.raises(ValueError, match='do not show the velocity'):
         _measure(spec, _line_regions(spec))
 
 

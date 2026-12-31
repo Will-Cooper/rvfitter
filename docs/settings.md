@@ -334,16 +334,21 @@ It is held at the nearest grid point when no [alpha range](#templates-alpha_rang
 <a id="methods-enabled"></a>
 ### `methods.enabled`
 
-Which RV techniques run; each is a separate measurement, and they are combined into the adopted RV (see [`combine`](#combine)).
+Which RV techniques run; each is a separate measurement.
+The adopted RV is made from `linecentre`, which uses no model, and `template_fit`, which uses the whole spectrum; the others are checks (see [`combine`](#combine)).
 A list from `template_fit`, `ccf`, `linecentre`, `telluric_ref`, `forward_mcmc` and `lsd`; default `["template_fit", "ccf", "linecentre"]`.
 When a spectrum is opened, the defaults follow its resolving power:
 
 | Regime | R | Default methods | Why |
 |---|---|---|---|
-| low | < 4500 | `template_fit`, `ccf`, `linecentre` | The template fit is the most precise RV at low R, with vsini held at 0 because it is unresolved; the CCF gives one RV per window as a check; line centring is the model-free check against laboratory (NIST) wavelengths. |
-| mid | 4500–20 000 | `template_fit` (vsini free), `ccf` | vsini is resolved above R 4500, so it is fitted; line centring is optional because the template methods are more precise here. |
-| high | > 20 000 | `template_fit` (vsini free), `telluric_ref` | The telluric lines are resolved, so the star can be measured against them, free of the wavelength-calibration and slit-centring offsets; the CCF becomes an optional cross-check. |
+| low | < 4500 | `linecentre`, `template_fit`, `ccf` | vsini is held at 0 because it is unresolved; the CCF gives one RV per window as a check of the template fit. |
+| mid | 4500–20 000 | `linecentre`, `template_fit` (vsini free), `ccf` | vsini is resolved above R 4500, so it is fitted. |
+| high | > 20 000 | `linecentre`, `template_fit` (vsini free), `telluric_ref` | The telluric lines are resolved, so the star can be checked against them, free of the wavelength-calibration and slit-centring offsets; the CCF becomes optional. |
 
+Beware: each grid has its own RV bias, which depends on the feature, Teff and [M/H] (see [choosing a model grid](#choosing-a-model-grid)).
+Only `linecentre` uses no model: it measures atomic lines against laboratory (NIST) wavelengths.
+On 268 public spectra of 193 ultracool dwarfs its median offset from the literature was +0.1 km/s, against −1.0 km/s for the template fit, with a larger scatter (3.2 against 2.8 km/s).
+Together they gave the smallest scatter (2.5 km/s) and the fewest large misses (90 per cent within 5.4 km/s, against 7.1 and 8.9).
 We recommend keeping at least one model-free method (`linecentre`) or one that does not rely on the wavelength solution (`telluric_ref`) next to the template methods.
 This is because the template fit and the CCF share the same models, so their agreement alone does not test the models.
 `telluric_ref` needs resolved telluric lines, the telluric model (`rvfitter templates telluric --build`) and spectra that are not telluric-corrected, so it is not recommended below R 20 000.
@@ -441,7 +446,9 @@ The other mode is always run as a check: its RV difference is the `template_wind
 <a id="combine"></a>
 ## Combine
 
-The adopted RV comes from a hierarchical model of all regions and methods, v = μ + δ_line + β_method + ε, in which the line-to-line scatter τ_line and the method-to-method scatter τ_method are marginalised under half-Cauchy priors.
+The adopted RV is made from `linecentre` and `template_fit`, or from the methods you enabled if neither of them was run.
+The other template methods share the grid of the template fit, so counting them too would count its bias again.
+It comes from a hierarchical model of all regions of these methods, v = μ + δ_line + β_method + ε, in which the line-to-line scatter τ_line and the method-to-method scatter τ_method are marginalised under half-Cauchy priors.
 The adopted value is the posterior median of μ, and its error is half the central 68 per cent interval.
 This is because the region-to-region scatter is usually well above the formal errors (template mismatch, wavelength distortions), and a plain weighted mean would then let one region set the answer and understate the error.
 Before that, each method's regions must agree with each other.
@@ -449,7 +456,7 @@ With three or more, a region more than 5 times the robust scatter of the others 
 With two, nothing says which is right, so if they differ by more than 5 times their combined error both are flagged and the method gives no RV.
 The methods must then agree with each other, or there is no adopted RV (the methods' own RVs are still reported, and the failure says why):
 - if their RVs differ by more than 3 resolution elements (c/R), at least one is a chance match;
-- if only one method finds a velocity while another searched the same data and found none (no velocity stands out above the others, or every region it measured failed), nothing supports that velocity.
+- if only one method finds a velocity while another (at high R, other than `linecentre`, whose few lines often do not show by themselves) searched the same data and found none (no velocity stands out above the others, or every region it measured failed), nothing supports that velocity.
 
 A method that could not run on the spectrum at all (no template grid covers it, or none of its regions is in range) says nothing either way: the other method's RV is kept, with a WARNING that no method checks it.
 On the validation (1004 public spectra), the 761 adopted RVs whose methods agreed within one resolution element were 1.7 km/s (median) from the literature; the 13 whose methods differed by more than three, and the 24 that rested on one method, were 68 and 440 km/s from it.

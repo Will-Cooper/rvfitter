@@ -389,10 +389,15 @@ def measure_object(spectra: Sequence[Spectrum], cfg: Any, executor: Executor | N
     adopted: dict[str, Any] = {}
     if good and epoch_info:
         adopted = combine.adopted_over_epochs(epoch_info, cfg.combine.tau_scale, name)
-    elif good:  # every usable per-region measurement of every method; flagged ones are excluded (and logged)
-        adopted = combine.hierarchical_from_methods(good, tau_scale=cfg.combine.tau_scale)
-        if not np.isfinite(adopted['median']):  # nothing usable after the exclusions
-            adopted = {}
+    elif good:  # every usable per-region measurement of those methods; flagged ones are excluded (and logged)
+        adopting = {m: r for m, r in combine.adopting(results).items() if m in good}
+        if adopting:
+            adopted = combine.hierarchical_from_methods(adopting, tau_scale=cfg.combine.tau_scale)
+            if not np.isfinite(adopted['median']):  # nothing usable after the exclusions
+                adopted = {}
+        else:
+            why = f'only {", ".join(good)} gave a velocity; it needs one of {", ".join(combine.ADOPTED_METHODS)}'
+            failures.append((f'{name} adopted RV', why))
     if adopted and epoch_info:
         adopted['epochs'] = epoch_info
     if adopted:
