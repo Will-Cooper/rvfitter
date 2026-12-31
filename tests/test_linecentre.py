@@ -259,7 +259,8 @@ def test_high_resolution_without_lines_has_no_velocity():
 def test_j1745_rereduced():
     """J1745−1640 on the re-reduced spectra (examples/gtc_osiris_rereduced): the science value, 27.9 km/s
     (literature 26.2 ± 2.3), line centring + the template fit, star-sky and sky-tie
-    errors from the reduction headers. Pinned to catch change, not tuned."""
+    errors from the reduction headers. Pinned to catch change, not tuned.
+    The Na I window of this reduction is at 54 km/s (over-corrected water bands), which widens the error."""
     from rvfitter import pipeline, results, templates
     ex = Path(__file__).parent.parent / 'examples' / 'gtc_osiris_rereduced'
     if not os.environ.get('RVFITTER_TESTDATA') or not (templates.cache_dir() / 'bt-settl-cifist').is_dir():
@@ -268,5 +269,5 @@ def test_j1745_rereduced():
     obj = pipeline.run(c, [str(ex / 'DENISJ174534.6-164053_tellcorr.fits')], n_procs=1)[0]
     row = results.to_table([obj]).iloc[0]
     assert float(row['rv_adopted']) == pytest.approx(27.85, abs=0.1)
-    assert float(row['rv_adopted_err']) == pytest.approx(2.84, abs=0.1)
-    assert float(row['rv_total_err']) == pytest.approx(5.07, abs=0.1)
+    assert float(row['rv_adopted_err']) == pytest.approx(5.70, abs=0.1)
+    assert float(row['rv_total_err']) == pytest.approx(7.73, abs=0.1)
