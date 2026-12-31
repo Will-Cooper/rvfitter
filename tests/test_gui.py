@@ -266,6 +266,7 @@ def test_run_fills_table(qtbot, win, backend, spectra_dir):
     assert list(win.model.df['object']) == ['alpha', 'beta']
     assert backend.runs[0]['n_procs'] == 2
     assert 'computed' in win.diagnostics.bary.text()
+    assert 'Wavelength shift removed (telluric lines): -0.53 km/s' in win.diagnostics.bary.text()
 
 
 def test_run_with_automatic_processes(qtbot, win, backend, spectra_dir):
