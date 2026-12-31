@@ -213,7 +213,7 @@ The opt-in `shape_correction` subtracts, line by line, the RV that the same prof
 At R ≈ 2600 a single Voigt profile is biased on lines blended with neighbouring atomic and molecular features: on noise-free BT-Settl templates it returns −7.1 km/s for Rb I 7802, −5.1 km/s for Na I 8197, −0.4 km/s for Na I 8185 and +7.7 km/s for Rb I 7949.
 These per-line offsets partly cancel in the combined RV but inflate the line-to-line scatter (τ_line), and they do not average out when only some lines survive the selection.
 `shape_correction` calibrates these offsets on the template, but it makes the method depend on the model, so we keep it off: the adopted RV needs line centring free of the bias of a grid.
-Cs I 8946 is used from R 4000: below, the edge of the 8950 Å water band hides it (found in 5 of 52 public L-dwarf spectra blurred to R 2602).
+Cs I 8946 is used from R 4000: below, it blends with a feature of the star itself at 8942 Å, and its centre depends on the window (−15 to +21 km/s from the star's own RV in public L-dwarf spectra blurred to R 2602).
 Above, it agrees with the star's other lines (34 public L dwarfs: +0.4 ± 1.7 km/s below 2000 K, −1.8 ± 1.2 km/s above).
 
 Table: J1745−1640 line centring (Voigt; R 2602; `sky_source` and `telluric_source` = the Science spec1d; `input.raw_header_dir` = the raw headers), with the default (model-free) and with `shape_correction`.

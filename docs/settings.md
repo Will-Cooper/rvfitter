@@ -744,7 +744,7 @@ wave_rms_kms = 5.0                # your estimate; otherwise rv_total_err is und
 We recommend the low-R defaults, as in the optical: every grid whose files we have checked covers 0.6–15 µm or more, the J, H and K bands included ([Choosing a model grid](#choosing-a-model-grid)).
 We note candidly that the near-infrared validation ran line centring only, because our local BT-Settl-CIFIST grid had been cut to 4000–11 000 Å before rvfitter read it, so the template methods are not yet validated in this band.
 Without a grid, `enabled = ["linecentre"]` (the setting of `examples/near_infrared/`) runs on the J-band lines with no download.
-At R ≈ 2000 (SXD) the features that survive are K I (from R 1000), Na I 11385, 11407 (from R 1500) and the CO bandheads (from R 1000); ARCoIRIS at R ≈ 3500 adds Al I 13127, 13154 (from R 3000); Fe I needs R ≥ 4000 ([Features by band](#features-by-band) gives the Teff ranges).
+At R ≈ 2000 (SXD) the features that survive are K I (from R 1000), Na I 11385, 11407 (from R 1500) and the CO bandheads (from R 1000); ARCoIRIS at R ≈ 3500 adds Al I 13154 in M dwarfs (from R 2500); Fe I needs R ≥ 4000 ([Features by band](#features-by-band) gives the Teff ranges).
 Spextool files record no arc RMS and no sky, so no sky zero point can be measured and the calibration term needs [`calibration.wave_rms_kms`](#calibration-wave_rms_kms); the `auto` slit prior is computed from the slit width (`SLTW_ARC`) and the plate scale of `data/instruments.csv`, with the assumed [`calibration.seeing_fwhm`](#calibration-seeing_fwhm), because Spextool records no trace FWHM.
 Below R 1000 the catalogue offers no near-infrared feature (the lowest `r_min` there is 1000), so line centring gets no regions and the template methods fall back to the full spans, each with a WARNING; all three methods then refuse the spectrum (R below their minimum of 1000, an ERROR per method), and no RV is reported for it.
 This holds, for example, for a T dwarf at R 750 and for SpeX prism spectra (R ≈ 80–220), as intended: such R cannot constrain an RV, so the only thing to do is check that the R used is right (set [`input.resolution`](#input-resolution) if the header or the pixel-spacing estimate is wrong), not raise it to get past the limit.
@@ -850,12 +850,12 @@ Li I 6710 is the exception among the atomic lines: it is measured by line centri
 | Band | Atomic lines (line centring and feature windows) | Well-modelled bandheads | Poorly modelled bands |
 |---|---|---|---|
 | Optical (6500–10 000 Å) | Hα 6565 (1500–3500, R 1000); Li I 6710 (1500–3000, R 2000); K I 7667, 7701 (1200–3650, R 1000); Rb I 7802, 7949 (1000–2400, R 1500); Na I 8185, 8197 (1300–3650, R 1000); Cs I 8523 (1000–2300, R 1500), 8946 (1000–2300, R 4000) | – | TiO 7054, 7591, 8434 (1900–3500); VO 7334, 7851 (1700–3000); CrH 8613 (1300–2600); FeH 8694, 9899 (1300–3200) |
-| J (1.1–1.35 µm) | Na I 11385, 11407 (1500–3650, R 1500); K I 11693, 11776, 12436, 12526 (1000–3650, R 1000); Fe I 11886, 11887, 11976 (1800–3500, R 4000); Al I 13127, 13154 (1800–3200, R 3000) | – | – |
+| J (1.1–1.35 µm) | Na I 11385, 11407 (1500–3650, R 1500); K I 11693, 11776, 12436, 12526 (1000–3650, R 1000); Fe I 11886, 11887, 11976 (1800–3500, R 4000); Al I 13127 (2300–3200, R 8000), 13154 (2300–3200, R 2500) | – | – |
 | H (1.4–1.8 µm) | – | – | H2O 1.4 µm (500–3000); CH4 1.6 µm (400–1500) |
 | K (1.9–2.4 µm) | – | CO 22935, 23227, 23535 (1200–3500, R 1000) | H2O 1.9 µm (500–3000); CH4 2.2 µm (400–1500) |
 | L and M (2.9–5 µm) | – | – | – |
 
-For example, an M5 dwarf (about 3000 K) in the near infrared gets the J-band K I (R ≥ 1000), Na I (R ≥ 1500), Al I (R ≥ 3000) and Fe I (R ≥ 4000) lines and the K-band CO bandheads (R ≥ 1000), so at R 2000 only the K I and Na I lines and the CO bandheads survive; a T5 dwarf (about 1100 K) at J, H and K gets only the four J-band K I lines; and an L or T dwarf at 2.9–4.1 µm gets no catalogue feature, so line centring cannot run and the template methods use the full spans.
+For example, an M5 dwarf (about 3000 K) in the near infrared gets the J-band K I (R ≥ 1000), Na I (R ≥ 1500), Al I (R ≥ 2500) and Fe I (R ≥ 4000) lines and the K-band CO bandheads (R ≥ 1000), so at R 2000 only the K I and Na I lines and the CO bandheads survive; a T5 dwarf (about 1100 K) at J, H and K gets only the four J-band K I lines; and an L or T dwarf at 2.9–4.1 µm gets no catalogue feature, so line centring cannot run and the template methods use the full spans.
 
 <a id="choosing-a-model-grid"></a>
 ## Choosing a model grid

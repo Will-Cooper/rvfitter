@@ -30,24 +30,24 @@ R_LOW, R_HIGH = REGIME_EDGES
 R_SEARCH = 24. * 299792.458 / 1000.  # `_common.range_resolved` for the default range of ±500 km/s
 GRIDS = {'phoenix-newera': 'PHOENIX NewEra', 'sonora-diamondback': 'Sonora Diamondback',
          'sonora-flameskimmer': 'Sonora Flame Skimmer'}
-TEFF = 2000.  # [K] every catalogue line is within its Teff range here
+TEFF = 2300.  # [K] every catalogue line is within its Teff range here
 CASES = [('R 2600', 2600.), ('R 8000', 8000.), ('R 40 000', 40000.)]
-REASONS = {
-    'Li I 6710': 'Most field dwarfs have burnt their lithium, so there is no line to measure',
-    'H-alpha 6565': 'Emission from the active chromosphere, which moves on its own',
-    'K I 7667': 'Inside the O$_2$ A band: used only once the reduction has removed the atmosphere',
-    'K I 7701': 'Inside the O$_2$ A band: used only once the reduction has removed the atmosphere',
-    'Cs I 8946': 'Hidden by the edge of the 8950 Å water band at low resolution',
-    'Na I 11385': 'Inside the 1.13 μm water band, too deep to correct from the ground',
-    'Na I 11407': 'Inside the 1.13 μm water band, too deep to correct from the ground',
-    'K I 11776': 'Blended with molecular lines: 6 to 17 km/s off even in noise-free models',
-    'Fe I 11886': 'Blended with Fe I 11887, only 31 km/s away',
-    'Fe I 11887': 'Blended with Fe I 11886, only 31 km/s away',
-    'Fe I 11976': 'Blended with FeH lines at low resolution',
-    'Al I 13127': 'Not yet tested below a resolution of 3000',
-    'Al I 13154': 'Not yet tested below a resolution of 3000',
-    'K I 15167': 'Not yet tested below the resolution of APOGEE (22 500)',
-    'K I 15173': 'Not yet tested below the resolution of APOGEE (22 500)',
+REASONS = {  # why, and who or what shows it ('tested': the numbers are in the caveats of features.ecsv)
+    'Li I 6710': 'Most field dwarfs have burnt their lithium: no line to measure (Kirkpatrick+99; tested)',
+    'H-alpha 6565': 'Emission from the active chromosphere, not the photosphere (Kirkpatrick+99)',
+    'K I 7667': 'Inside the O$_2$ A band of our atmosphere: used once the reduction has removed it',
+    'K I 7701': 'Inside the O$_2$ A band of our atmosphere: used once the reduction has removed it',
+    'Cs I 8946': 'Strong, but blends with the star\'s own 8942 Å feature: 10 to 20 km/s off (tested)',
+    'Na I 11385': 'Inside the deep 1.13 μm water band of our atmosphere',
+    'Na I 11407': 'Inside the deep 1.13 μm water band of our atmosphere',
+    'K I 11776': 'Blended with molecular lines: 6 to 17 km/s off in noise-free models (tested)',
+    'Fe I 11886': 'Blended with Fe I 11887, only 31 km/s away (tested)',
+    'Fe I 11887': 'Blended with Fe I 11886, only 31 km/s away (tested)',
+    'Fe I 11976': 'Blended with FeH at low resolution: 4 to 8 km/s off (McLean+03; tested)',
+    'Al I 13127': 'Blended at low resolution: 10 to 77 km/s off (tested). Gone in L dwarfs (McLean+07)',
+    'Al I 13154': 'Gone in L dwarfs, as grains form (McLean+07)',
+    'K I 15167': 'Merges with K I 15173, only 105 km/s away (tested; one line at R 2000 in Cushing+05)',
+    'K I 15173': 'Merges with K I 15167, only 105 km/s away (tested; one line at R 2000 in Cushing+05)',
 }
 
 
@@ -101,8 +101,8 @@ def flow():
     _arrow(ax, (27, 48.2), (27, 45.2))
     _arrow(ax, (73, 48.2), (73, 45.2))
     _box(ax, 4, 31.2, 45, 14, '4a. Line centring (no model)',
-         'Centre of each atomic line against its\nlaboratory wavelength. A line must stand\n'
-         f'{linecentre.DETECTION:.0f}σ above the noise to count', fill='#EEF3F8')
+         'Gaussian, Lorentzian and Voigt profiles, best\nkept; centre against the laboratory wavelength.\n'
+         f'A line must stand {linecentre.DETECTION:.0f}σ above the noise to count', fill='#EEF3F8')
     _box(ax, 51, 31.2, 45, 14, '4b. Template fit (model)',
          'The frozen model is slid in velocity until\nit matches the spectrum; nothing else\nof the star changes',
          fill='#EEF3F8')
@@ -110,7 +110,7 @@ def flow():
     _arrow(ax, (73, 31.2), (73, 28))
     _box(ax, 12, 17.5, 76, 10.5, f'5. Do the two agree within {METHOD_AGREEMENT_RESEL:.0f} resolution elements?',
          'If one could not run on this spectrum, the other stands alone.\n'
-         'If one searched the same data and found no star, there is no RV')
+         'If one tried the same data and none of its fits held, there is no RV')
     _arrow(ax, (31, 17.5), (31, 12.9), 'yes', -1., 'right')
     _arrow(ax, (75, 17.5), (75, 12.9), 'no')
     _box(ax, 4, 1.4, 54, 11.5, 'Adopted RV: the two combined',
@@ -170,8 +170,8 @@ def lines():
                       ha='center', va='center', fontsize=9.5, color='white' if colour == BLUE else 'black')
         if set(states) != {BLUE} and f.name not in REASONS:
             raise ValueError(f'{f.name} is not used everywhere and REASONS has no reason for it')
-        why.text(0., i, REASONS.get(f.name, '') if set(states) != {BLUE} else 'Used', va='center', fontsize=11,
-                 color='black' if set(states) != {BLUE} else '#777777')
+        why.text(0., i, REASONS.get(f.name, 'Used'), va='center', fontsize=11,
+                 color='black' if f.name in REASONS else '#777777')
     ax.set(xlabel='Star\'s temperature [K]', ylim=(len(lines_) - .4, -.6), xlim=(900, 3750))
     ax.set_yticks(range(len(lines_)), [f.name for f in lines_], fontsize=11)
     ax.set_title('Star temperatures it is used for', fontsize=12, weight='bold')
@@ -181,14 +181,14 @@ def lines():
     grid.set_xticks([.5, 1.5, 2.5, 3.75], [*(n.replace('R ', 'Lines\nR ') for n, _ in CASES), 'Template\nR 2600'],
                     fontsize=10)
     grid.set_title('Used from the ground?', fontsize=12, weight='bold')
-    why.set_title('Why not', fontsize=12, weight='bold', loc='left')
+    why.set_title('Why it is left out, where it is', fontsize=12, weight='bold', loc='left')
     why.set(xlim=(0, 1), xticks=[])
     for a in (grid, why):
         a.tick_params(length=0, labelleft=False)
         a.spines[:].set_visible(False)
     fig.suptitle('Atomic lines in rvfitter: which are used, and why the others are not', fontsize=15, weight='bold')
     fig.supxlabel(
-        'Lines: line centring, for a star of 2000 K; "if corr.": only when the reduction has removed the atmosphere. '
+        'Lines: line centring, for a star of 2300 K; "if corr.": only when the reduction has removed the atmosphere. '
         f'Template: windows of the template fit below R {R_LOW:.0f};\nabove, it uses everything outside strong '
         'telluric bands. A blend spoils the centre of a single line but not the template fit, whose model contains the '
         'blend too.\nIn each spectrum a line must also have S/N of 3 and be detected at 5σ, and one more than 5σ away '

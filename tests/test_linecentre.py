@@ -218,7 +218,7 @@ def test_lines_not_for_line_centring():
 
 
 @pytest.mark.parametrize(('resolution', 'used'), [(2602., False), (8000., True)])
-def test_cs_8946_needs_the_resolution_to_clear_the_water_band(resolution, used):
+def test_cs_8946_needs_the_resolution_to_part_from_its_blend(resolution, used):
     spec, _ = synth.make_spectrum(rv=RV, resolution=resolution, snr=300., wave_range=(8400., 9000.),
                                   rng=np.random.default_rng(1))
     names = {r.name for r in regions.select(spec, teff=2000., methods=['linecentre'])['linecentre']}
