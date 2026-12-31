@@ -104,7 +104,6 @@ class SetupPanel(QWidget):
         self.detected.setWordWrap(True)
         self.advice: dict[str, Any] = {}  # method -> config.MethodAdvice for the detected spectrum
         self._detected: tuple[Any, str] | None = None  # (spectrum, where its R came from) of the advice
-        self._regime: tuple[str | None, str | None] = None, None  # `regime_for` of the advice
         self.recommended = QLabel()  # which methods suit the detected R and band
         self.method_note = QLabel()  # why a ticked method is not recommended
         self.method_note.setWordWrap(True)
@@ -191,7 +190,7 @@ class SetupPanel(QWidget):
         error = ''
         if text.strip():
             try:
-                teff, grid = for_spectral_type(text, regime=self._regime[0], band=self._regime[1])
+                teff, grid = for_spectral_type(text)
             except ValueError as exc:
                 error = str(exc)
         self.cfg.templates.teff_prior = self._spt_teff = teff
@@ -309,10 +308,7 @@ class SetupPanel(QWidget):
         R = self.editors[R_PATH].get() if self.sources[R_PATH] == 'user' else None
         estimated = R is None and r_src == 'estimated'
         R = spectrum.resolution if R is None else R
-        regime, band = self._regime = regime_for(R, (spectrum.wmin, spectrum.wmax))
-        if self.sources[GRID_PATH] == 'spt':  # the grid of a spectral type depends on the R and the band
-            self.editors[GRID_PATH].set(for_spectral_type(self.spt.text(), regime=regime, band=band)[1])
-            self.show_grid_status()
+        regime, band = regime_for(R, (spectrum.wmin, spectrum.wmax))
         self.advice = method_advice(regime, R)
         names = [METHOD_LABELS[m] for m, a in self.advice.items() if a.recommended]
         r_text = 'unknown R' if R is None else f'R {R:.0f}' + (' (estimated)' if estimated else '')

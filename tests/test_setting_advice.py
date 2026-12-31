@@ -26,7 +26,7 @@ def _values(advice):
 
 @pytest.mark.parametrize('name, expected', [
     ('gtc_osiris', {'input.telluric_corrected': True,
-                    'velocity_frame.correction': None, 'templates.grid': 'bt-settl-cifist',
+                    'velocity_frame.correction': None, 'templates.grid': 'sonora-diamondback',
                     'templates.teff_range': None, 'templates.logg_range': (4.5, 5.5),
                     'regions.template_windows': 'features', 'calibration.zero_point_known': None,
                     'methods.enabled': ['template_fit', 'ccf', 'linecentre']}),
@@ -72,51 +72,35 @@ def test_advice_paths_are_fixed_settings():
 
 
 @pytest.mark.parametrize('teff, met, grids', [
-    (5800., None, ['bt-settl-agss2009', 'bt-settl-cifist']),
-    (3200., None, ['phoenix-newera']),
-    (2400., None, ['phoenix-newera', 'sonora-diamondback']),  # the 100 K where the two overlap
-    (2200., None, ['sonora-diamondback']),  # below NewEra
-    (1500., None, ['sonora-diamondback', 'sonora-elfowl']),
-    (1000., None, ['sonora-elfowl', 'sonora-bobcat', 'sonora-diamondback']),
-    (300., None, ['sonora-elfowl', 'sonora-bobcat']),
-    (3000., -1., ['sand', 'bt-settl-agss2009', 'phoenix-newera']),
-    (1000., -1., ['sand', 'lowz', 'bt-settl-agss2009', 'sonora-elfowl', 'sonora-bobcat', 'sonora-diamondback']),
-    (100., None, []),
+    (5800., None, ['phoenix-newera']),
+    (2400., None, ['phoenix-newera', 'sonora-diamondback', 'sonora-flameskimmer']),  # the 100 K where all overlap
+    (2200., None, ['sonora-diamondback', 'sonora-flameskimmer']),  # below NewEra
+    (1500., -0.5, ['sonora-diamondback', 'sonora-flameskimmer']),
+    (1000., None, ['sonora-flameskimmer', 'sonora-diamondback']),
+    (300., None, ['sonora-flameskimmer']),
+    (3000., -1., ['phoenix-newera']),
+    (1500., -1., ['sonora-flameskimmer']),  # Diamondback ends at -0.5
+    (1500., -2., []),  # none of the recommended grids: said plainly rather than a biased one
+    (20., None, []),
 ])
 def test_grid_advice_by_teff(teff, met, grids):
-    from rvfitter.templates import KNOWN_GRIDS
-    ranked = config.grid_advice(teff, met, regime='high', band='nir')
-    assert [g for g, _ in ranked] == grids
-    assert all(KNOWN_GRIDS[g].coverage['teff'][0] <= teff <= KNOWN_GRIDS[g].coverage['teff'][1] for g in grids)
-
-
-@pytest.mark.parametrize('teff, met, R, wave, grids', [
-    (1500., None, 2602., (7300., 10150.), ['bt-settl-cifist']),
-    (2299., None, 2602., (7300., 10150.), ['bt-settl-cifist']),
-    (2300., None, 2602., (7300., 10150.), ['phoenix-newera', 'sonora-diamondback']),
-    (1499., None, 2602., (7300., 10150.), ['sonora-diamondback', 'sonora-elfowl']),
-    (1700., None, 4500., (7300., 10150.), ['sonora-diamondback', 'sonora-elfowl']),  # its fits use the molecular bands
-    (1700., None, 2000., (9500., 24000.), ['sonora-diamondback', 'sonora-elfowl']),  # BT-Settl's water lines
-    (1700., -1., 2602., (7300., 10150.), ['sand', 'bt-settl-agss2009', 'bt-settl-cifist']),
-])
-def test_low_resolution_optical_l_dwarfs_get_bt_settl(teff, met, R, wave, grids):
-    regime, band = config.regime_for(R, wave)
-    assert [g for g, _ in config.grid_advice(teff, met, regime=regime, band=band)] == grids
+    assert [g for g, _ in config.grid_advice(teff, met)] == grids
 
 
 def test_template_advice_follows_the_teff_source():
     _, cfg, spec = _example('jwst_ifu')
     fit = config.setting_advice(spec, cfg, fit_teff=1000.)
-    assert fit['templates.grid'].value == 'sonora-elfowl' and 'last-fit Teff' in fit['templates.teff_range'].reason
+    assert fit['templates.grid'].value == 'sonora-flameskimmer'
+    assert 'last-fit Teff' in fit['templates.teff_range'].reason
     assert fit['templates.teff_range'].value == (700., 1300.)
     cfg.templates.teff_prior = 5800.  # the prior wins over the fit; FGK: no catalogue features at this Teff
     hot = config.setting_advice(spec, cfg, fit_teff=1000.)
-    assert hot['templates.grid'].value == 'bt-settl-agss2009' and hot['regions.template_windows'].value == 'full'
+    assert hot['templates.grid'].value == 'phoenix-newera' and hot['regions.template_windows'].value == 'full'
     assert hot['templates.logg_range'].value is None
-    cfg.templates.teff_prior = 100.  # no grid covers it: said plainly, nothing to apply
+    cfg.templates.teff_prior = 20.  # no grid covers it: said plainly, nothing to apply
     cold = config.setting_advice(spec, cfg)
     assert cold['templates.grid'].value is None and cold['templates.teff_range'] == (None, '')
-    assert 'No known grid covers 100 K' in cold['templates.grid'].reason
+    assert 'No known grid covers 20 K' in cold['templates.grid'].reason
 
 
 @pytest.mark.parametrize('name', ['gtc_osiris', 'near_infrared', 'jwst_ifu', 'jwst_mos'])

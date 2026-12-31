@@ -207,7 +207,7 @@ The model-atmosphere grid used by `template_fit`, `ccf`, `lsd`, `forward_mcmc` a
 <a id="templates-grid"></a>
 ### `templates.grid`
 
-The grid name, or a list of names; default `bt-settl-cifist`.
+The grid name, or a list of names; default `phoenix-newera`, which starts at 2300 K: give the spectral type of an L, T or Y dwarf, or a grid that covers it.
 Templates are downloaded and cached on first use.
 With several grids, all are searched together; the spread of their RVs is reported as a diagnostic (column `template_grid_sd_kms`), not added to the error, because the grids differ in their physics and the choice between them is a choice of model.
 It is the default because it covers 1200–7000 K at solar metallicity and its medium has been verified against the NIST alkali lines.
@@ -270,7 +270,7 @@ A best fit at the end of the log g (or [M/H]) range is not flagged: most grids e
 
 The metallicity range searched, [min, max] in dex; default unset, which holds [M/H] at the grid point nearest the [metallicity prior](#templates-met_prior), or the grid default.
 We hold it fixed by default because each free axis multiplies the number of candidates, and at low R metallicity is poorly constrained by the RV windows.
-Free it for subdwarfs, together with a grid that varies it (SAND, BT-Settl-AGSS2009, LOWZ).
+Free it for subdwarfs, together with a grid that varies it (`phoenix-newera` or `sonora-flameskimmer`).
 A single value (e.g. `met_range = -1.0`) selects only that grid value, with the same error as for [`templates.logg_range`](#templates-logg_range) if it is absent.
 
 <a id="templates-alpha_range"></a>
@@ -285,7 +285,7 @@ The reasoning, and the single-value form, are as for [`templates.met_range`](#te
 Ranges of any other grid axes, e.g. `{co = [0.5, 1.0]}` for C/O, `kzz` for vertical mixing or `fsed` for the cloud sedimentation efficiency; default empty.
 An axis without a range is held at its default.
 A single value (e.g. `{co = 0.5}`) selects only that value, as for the other ranges.
-Free these only when the spectrum's band shapes clearly depend on them (e.g. T dwarfs with LOWZ or Elf Owl), since every free axis multiplies the run time.
+Free these only when the spectrum's band shapes clearly depend on them (e.g. T dwarfs with Flame Skimmer), since every free axis multiplies the run time.
 
 <a id="templates-teff_prior"></a>
 ### `templates.teff_prior`
@@ -780,8 +780,8 @@ JWST wavelengths are vacuum and already barycentric (the pipeline's `assign_wcs`
 A cube has no slit, so the slit-centring term, the DAR and the star − sky constant are not computed.
 JWST files record no arc RMS and no instrument in `data/instruments.csv` has a typical calibration accuracy, so without [`calibration.wave_rms_kms`](#calibration-wave_rms_kms) `sys_wavezp`, and so `rv_total_err`, is NaN (flag `total_err_undefined`); we recommend setting it to your own estimate of the NIRSpec wavelength-calibration accuracy (e.g. from the JWST documentation), which we have not sourced.
 The catalogue has no feature at 2.9–5 µm ([Features by band](#features-by-band)), so the template methods fall back to the full spans (WARNING) and line centring has no lines.
-VHS 1256 b is an L/T object at about 1100–1400 K, where the grid advice ranks `sonora-elfowl` first below 1300 K and `sonora-diamondback` first above it; all the Sonora grids reach 4.1 µm.
-We recommend `sonora-elfowl` for such an object; our example run used `sonora-bobcat` at 1000–1400 K only because that download was already in our cache, and its best template sat at the 1400 K edge, so we would extend the range upwards before trusting the result.
+VHS 1256 b is an L/T object at about 1100–1400 K, where the grid advice ranks `sonora-flameskimmer` first below 1300 K and `sonora-diamondback` first above it; all the Sonora grids reach 4.1 µm.
+We recommend `sonora-flameskimmer` for such an object; our example run used `sonora-bobcat` at 1000–1400 K only because that download was already in our cache, and its best template sat at the 1400 K edge, so we would extend the range upwards before trusting the result.
 The resolving power is not in the headers, so rvfitter estimates it from the pixel spacing (R ≈ 2090 for this cube, assuming 2.5 pixels per resolution element; flag `resolution_estimated`) and checks it against the documented range of the grating in `data/instruments.csv` (Jakobsen et al. 2022: PRISM 30–330, the M gratings 500–1340, the H gratings 1320–3600), widened by a factor 1.5.
 For G395H our only sourced value is that range, R 1320–3600 for the H gratings as a whole (the abstract of Jakobsen et al. 2022), which does not give R at 2.9–4.1 µm; the estimate of 2090 lies within it even without the widening.
 R varies along each grating, so set [`input.resolution`](#input-resolution) to the value at your wavelengths when you know it, e.g. from the dispersion curve the JWST documentation gives for the grating.
@@ -814,9 +814,9 @@ Alternatively, run groups of sources separately with different configs, untickin
 ### Stars (FGK and M dwarfs)
 
 rvfitter can measure stars, but its feature catalogue was built for ultracool dwarfs: its features cover Teff 400–3650 K and 6565–23 835 Å ([Features by band](#features-by-band)).
-For M dwarfs (2400–3650 K), use `phoenix-newera` at solar metallicity, or `sand` for metal-poor M subdwarfs (it varies [M/H] from −2.4 to +0.3 dex, with alpha enhancement), and free [`templates.met_range`](#templates-met_range) for those.
+For M dwarfs (2400–3650 K), use `phoenix-newera`, and free [`templates.met_range`](#templates-met_range) for metal-poor M subdwarfs (it varies [M/H] from −4 to +0.5 dex).
 For FGK stars, no catalogue feature applies at their Teff, so line centring has no lines and the feature windows are empty.
-We therefore recommend `template_fit` and `ccf` with `regions.template_windows = "full"` (the setting advice gives `full` above 3650 K, the upper Teff limit of the well-modelled features), and `bt-settl-agss2009` (400–70 000 K, [M/H] −4 to +0.5 dex, [α/M] 0 to 0.4 dex) with a metallicity range, or `bt-settl-cifist` up to 7000 K for solar-metallicity stars.
+We therefore recommend `template_fit` and `ccf` with `regions.template_windows = "full"` (the setting advice gives `full` above 3650 K, the upper Teff limit of the well-modelled features), and `phoenix-newera` (to 12 000 K, [M/H] −4 to +0.5 dex) with a metallicity range.
 For a field dwarf of known gravity, `logg_range = 5.0` fits only that gravity and needs fewer templates.
 A single value must be a grid point: for a log g between grid points (e.g. 4.4 dex) the run stops with an error naming the nearest grid values, so give one of them or a range that brackets it (e.g. `logg_range = [4.0, 4.5]`).
 For spectra that are not telluric-corrected at R ≥ 5000, `telluric_ref` also works for FGK stars ([Mid and high R](#recipe-high-r)).
@@ -857,13 +857,14 @@ All grids are converted to vacuum on reading, and their medium is verified again
 
 | Grid | Teff [K] | log g [dex] | [M/H] [dex] | Other axes | Physics | When to use | Reference |
 |---|---|---|---|---|---|---|---|
-| `bt-settl-cifist` (default) | 1200–7000 | 2.5–5.5 | 0 | – | PHOENIX with the BT-Settl cloud model, CIFIST solar abundances | Late-M and L dwarfs, M dwarfs, solar-metallicity stars to 7000 K; validated here | Allard et al. 2012; Caffau et al. 2011 |
-| `bt-settl-agss2009` | 400–70 000 | −0.5–6.0 | −4.0–+0.5 | [α/M] 0–0.4 | BT-Settl with Asplund et al. (2009) abundances | Non-solar metallicity, warmer stars | Allard et al. 2012 |
-| `sand` | 700–4000 | 2.0–6.0 | −2.4–+0.3 | [α/M] −0.05–0.4 | PHOENIX-based, metal-poor and alpha-enhanced (specific [M/H], [α/M] pairs) | M, L and T subdwarfs | Alvarado et al. 2024, RNAAS 8, 134 |
-| `phoenix-newera` | 2300–12 000 | 0.0–6.0 | −4.0–+0.5 | [α/Fe] −0.2–1.2 (for [M/H] −2 to 0, part of the grid) | PHOENIX with the ExoMol molecular line lists (POKAZATEL for H2O) | M dwarfs from M9 and hotter stars; its H and K water lines agree with Sonora Diamondback's within 0.2 km/s | Hauschildt et al. 2025 |
-| `sonora-bobcat` | 200–2400 | 3.0–5.5 | −0.5–+0.5 | C/O 0.5–1.5 | Cloud-free, chemical equilibrium | T and Y dwarfs; late-L dwarfs as a cloud-free comparison | Marley et al. 2021 |
+| `bt-settl-cifist` | 1200–7000 | 2.5–5.5 | 0 | – | PHOENIX with the BT-Settl cloud model, CIFIST solar abundances | Comparison only: its H2O, CH4 and FeH lines are 2 to 4 km/s blue | Allard et al. 2012; Caffau et al. 2011 |
+| `bt-settl-agss2009` | 400–70 000 | −0.5–6.0 | −4.0–+0.5 | [α/M] 0–0.4 | BT-Settl with Asplund et al. (2009) abundances | Comparison only: the same molecular lines as BT-Settl-CIFIST | Allard et al. 2012 |
+| `sand` | 700–4000 | 2.0–6.0 | −2.4–+0.3 | [α/M] −0.05–0.4 | PHOENIX-based, metal-poor and alpha-enhanced (specific [M/H], [α/M] pairs) | Comparison only: its molecular lines are 2 to 4 km/s blue | Alvarado et al. 2024, RNAAS 8, 134 |
+| `phoenix-newera` (default) | 2300–12 000 | 0.0–6.0 | −4.0–+0.5 | [α/Fe] −0.2–1.2 (for [M/H] −2 to 0, part of the grid) | PHOENIX with the ExoMol molecular line lists (POKAZATEL for H2O) | M dwarfs from M9 and hotter stars; its H and K water lines agree with Sonora Diamondback's within 0.2 km/s | Hauschildt et al. 2025 |
+| `sonora-bobcat` | 200–2400 | 3.0–5.5 | −0.5–+0.5 | C/O 0.5–1.5 | Cloud-free, chemical equilibrium | Superseded by Flame Skimmer | Marley et al. 2021 |
 | `sonora-diamondback` | 900–2400 | 3.5–5.5 | −0.5–+0.5 | f_sed 0–8 (0 cloud-free) | Silicate clouds of variable sedimentation efficiency; no Li, Rb or Cs opacity, so the template methods mask those lines (±10 resolution elements, `regions.template_window_resel`) when every candidate is Diamondback, and leave Diamondback out of the choice when another grid models them | Cloudy L and L/T transition dwarfs | Morley et al. 2024 |
-| `sonora-elfowl` | 275–2400 | 3.25–5.5 | −1.0–+1.0 | C/O 0.22–1.14, log K_zz 2–9 | Cloud-free, disequilibrium chemistry from vertical mixing | T and Y dwarfs, where CH4, CO and NH3 are out of equilibrium | Mukherjee et al. 2024; Wogan et al. 2025 |
+| `sonora-elfowl` | 275–2400 | 3.25–5.5 | −1.0–+1.0 | C/O 0.22–1.14, log K_zz 2–9 | Cloud-free, disequilibrium chemistry from vertical mixing | Superseded by Flame Skimmer | Mukherjee et al. 2024; Wogan et al. 2025 |
+| `sonora-flameskimmer` | 50–2400 | 2.0–5.5 | −1.0–+2.0 | C/O 0.5–2.5, log K_zz 2–9 | Cloud-free, disequilibrium chemistry from vertical mixing; the published wavelengths are half a pixel (2.5 km/s) short, which rvfitter corrects on reading | T and Y dwarfs; L dwarfs where Li, Rb or Cs lines matter | Mang et al. 2026 |
 | `lowz` | 500–1600 | 3.5–5.25 | −2.5–+1.0 | C/O 0.1–0.85, log K_zz −1–10 | Cloud-free, low-metallicity, with mixing | Metal-poor T dwarfs; download manually and use [`templates.local_dir`](#templates-local_dir) | Meisner et al. 2021 |
 
 rvfitter keeps the full wavelength range of every file it downloads (neither the SVO nor the Zenodo route cuts it), except for PHOENIX NewEra: its spectra (0.09–930 µm at λ/Δλ ≥ 10⁶) are cut to 0.3–5.5 µm and averaged into bins of λ/Δλ = 500 000, which keeps a model at about 40 MB.
@@ -878,41 +879,46 @@ The wavelength coverage below was read from a file of each grid where we could, 
 | `sonora-bobcat` | 0.4–50 | all | 6000–200 000 | the 27 cached files (Zenodo) |
 | `sonora-diamondback` | 0.3–250 | all | ≈50 000 at 0.3–0.8 µm, ≈200 000 at 0.8–2 µm, ≈30 000 at 2–20 µm | a Zenodo file (1300 K) |
 | `sonora-elfowl` | 0.6–15 | all (optical from 0.6 µm) | – | the Zenodo record's description |
+| `sonora-flameskimmer` | see the Zenodo record | optical to L/M | ≈30 000 | the downloaded models (500–2400 K) |
 | `lowz` | not checked (manual download) | – | – | – |
 
 A local grid can cover less: our local BT-Settl-CIFIST grid (the one the benchmark tests read) had been cut to 4000–11 000 Å before rvfitter read it, so it covers neither the J, H and K bands nor 2.9–5 µm; check the range of any grid you prepared yourself.
 At high R, we note that the Sonora resolving powers above (from their Zenodo records) set a limit: at 2–20 µm their spectra resolve no better than R ≈ 30 000.
 
-We recommend choosing the grid by the physics that dominates the RV windows, rather than by the widest coverage.
-This is because a template RV is set by the positions and shapes of the lines it matches, so a grid that mismodels the dominant opacity (clouds in L dwarfs, CH4 in T dwarfs, metallicity in subdwarfs) shifts the RV even when its Teff is right.
-The setting advice ranks the grids by Teff, using the Teff prior (or the best-fit Teff of the last run), and keeps those whose coverage contains it:
+We recommend only three grids: PHOENIX NewEra, Sonora Diamondback and Sonora Flame Skimmer.
+Beware: every grid has its own RV bias, which depends on the feature, the Teff and the [M/H], because a template RV is set by the wavelengths of the model's lines.
+The table gives the shift of each grid's features from those of NewEra (solar metallicity, log g 5, R 15 000; median over 2400–3000 K, but at 2400 K only for the Sonora grids, where they overlap; negative is blue, which makes a star's RV come out too high):
+
+| Feature | Diamondback, Flame Skimmer [km/s] | BT-Settl-CIFIST [km/s] | SAND [km/s] |
+|---|---|---|---|
+| H2O (H and K) | within 0.1 | −2.2 | −1.8 |
+| CH4 | within 0.1 | −3.7 | −3.7 |
+| FeH | within 0.1 | −3.2 | −3.5 |
+| Na I 8185, 8197 | 0.0, −0.3 | −1.6 | −3.8 |
+| Na I 11385, 11407 | +0.5, +0.8 | +0.4 | – |
+
+Line centring on the models themselves (R 15 000) puts the K I, Na I, Rb I and Cs I lines of the three grids within about 1 km/s (median) of the laboratory wavelengths, so they are not all wrong together.
+The atomic lines of BT-Settl are right too: its bias is in the molecular lines.
+On real M7 to M9 dwarfs with a literature RV, NewEra gave a median offset of −0.7 km/s against +4.9 km/s for SAND (158 spectra), and −0.9 km/s against +3.6 km/s for BT-Settl-CIFIST (133 spectra).
+The total error does not include this bias (`sys_template` compares models of one grid), which is why the adopted RV also uses line centring.
+
+The setting advice takes the first of these that covers the Teff prior (or the best-fit Teff of the last run) and the [metallicity prior](#templates-met_prior):
 
 | Teff [K] | Grids, best first |
 |---|---|
-| ≥ 4000 | `bt-settl-agss2009`, `bt-settl-cifist` |
-| 2000–4000 | `phoenix-newera` (from 2300 K), `sonora-diamondback` (to 2400 K) |
-| 1300–2000 | `sonora-diamondback`, `sonora-elfowl` |
-| < 1300 | `sonora-elfowl`, `sonora-bobcat`, `sonora-diamondback` |
-| 1500–2300, optical spectra below R 4500 | `bt-settl-cifist` |
+| ≥ 1300 | `phoenix-newera` (from 2300 K), `sonora-diamondback` (to 2400 K), `sonora-flameskimmer` (to 2400 K) |
+| < 1300 | `sonora-flameskimmer`, `sonora-diamondback` (from 900 K) |
 
-A [metallicity prior](#templates-met_prior) of −0.5 dex or lower puts `sand`, `lowz` and `bt-settl-agss2009` first.
-The reasons are those above.
-Above 4000 K the clouds and molecular bands that distinguish the other grids are absent, and only `bt-settl-agss2009` varies [M/H] and [α/M] there.
-Below 4000 K no BT-Settl grid is advised, because of its water lines, except for the L dwarfs in low-resolution optical spectra (below).
-They are 2 to 7 km/s blue of those of NewEra and Sonora Diamondback in the H and K bands (cross-correlation of models of the same Teff, 1600–3000 K, at log g 5 and R 45 000: 2.6 km/s at 1.48–1.56 µm, 6.4 km/s at 1.70–1.80 µm and 5.1 km/s at 1.98–2.19 µm for BT-Settl-CIFIST), while those two grids agree with each other within 0.1 km/s; the CO band and the atomic lines of the same BT-Settl spectra agree with them, so it is the water line list and not a wavelength zero point.
-For M7 to M8.5 dwarfs we measured median offsets from the literature of −0.3 km/s (APOGEE, 11 stars) and −0.8 km/s (IGRINS, 5 stars) with NewEra, against +3.2 and +3.4 km/s with BT-Settl.
-We do not recommend listing a BT-Settl grid with another one there: offered both, the fit chose BT-Settl for 3 of the 11 APOGEE stars, whose RVs moved by +2 to +7 km/s.
-The `sand` grid has blue water lines too (by 2 to 6 km/s in H and K, measured at its [M/H] of +0.1), so it is advised only for metal-poor objects.
-Their RVs from H and K spectra come out high by about as much, and the total error does not include it: `sys_template` compares models of one grid.
-`phoenix-newera` serves the M dwarfs from 2300 K, and `sonora-diamondback`, whose clouds shape the L dwarfs, takes over below (the two overlap at 2300–2400 K).
+Diamondback comes first for the L dwarfs because of its clouds, and Flame Skimmer for the T and Y dwarfs, which are cloud-free.
+Diamondback has no Li, Rb or Cs lines; listed together with Flame Skimmer, it is left out wherever the windows need them.
+Below [M/H] −0.5 only NewEra (from 2300 K) and Flame Skimmer (to −1) remain, and nothing is advised where neither covers the object.
+The other grids can still be chosen, as a comparison.
 
-For L dwarfs (a Teff prior of 1500–2300 K) in optical spectra below R 4500 we recommend `bt-settl-cifist`.
-The windows there are mostly Rb I and Cs I lines, which `sonora-diamondback` does not have, and the cloud-free `sonora-elfowl` fits them too hot, at its 2400 K edge for 7 of our 30 GTC/OSIRIS L dwarfs (R 2602).
-BT-Settl-CIFIST had the lower χ² for all 30 (median ratio 0.39), with no Teff at an edge.
-Its Na I 8185, 8197 window is left out for these spectra: the doublet itself is at the right wavelength, but at this resolution it is one blend with molecular lines that are not, and its RV was +17 km/s (median) from the line centres, against +1 km/s for Cs I 8523.
-Without it the adopted RVs of the 9 stars with a literature RV better than 12 km/s have a median offset of −0.6 km/s (scatter 3.2 km/s), against +3.1 km/s (11.6 km/s) with `sonora-elfowl`.
-We have tested this only at R 2602, so spectra from R 4500, near-infrared spectra and warmer or cooler objects keep the grids of the table.
-A grid of your own choice is always used as given, but the window is left out of any fit with `bt-settl-cifist` in that range.
+For L dwarfs in optical spectra below R 4500 all three recommended choices are weaker.
+On 32 such spectra (R about 1500 to 4500; 1500–2300 K) the median offsets of the template RV from the literature were −3.5 km/s with Diamondback, −1.8 km/s with Flame Skimmer and −0.5 km/s with BT-Settl-CIFIST, which also had the lowest χ² for 23 of them.
+Combined with line centring, 90 per cent were within 6.8, 6.8 and 6.0 km/s of the literature.
+The fitted Teff was often at the end of its 300 K range with the Sonora grids, so do not read it as a measured temperature.
+If you choose `bt-settl-cifist` for such a spectrum (Teff prior 1500–2300 K), its Na I 8185, 8197 window is left out: the doublet itself is at the right wavelength, but at this resolution it is one blend with molecular lines that are not (+17 km/s, median, from the line centres of 30 GTC/OSIRIS L dwarfs, against +1 km/s for Cs I 8523).
 Listing `sonora-diamondback` beside it adds nothing there: the two then have no line in common, so `template_grid_sd_kms` is empty.
 
 Below 1300 K, in the T dwarfs, CH4, CO and NH3 are out of equilibrium and clouds matter less, so the cloud-free disequilibrium grid `sonora-elfowl` comes first.
