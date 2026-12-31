@@ -794,7 +794,7 @@ GRID_PHYSICS = {
     'phoenix-newera': 'PHOENIX with the ExoMol line lists, from M dwarfs to hot stars',
 }
 # grid preference by Teff band [K] (the first lower edge the Teff reaches); `grid_advice` keeps the grids covering it.
-# No BT-Settl below 4000 K (but see LOW_R_OPTICAL_L): its water lines (BT2 list) are 2 to 8 km/s blue of NewEra's and
+# No BT-Settl below 4000 K (but see LOW_R_OPTICAL_L): its water lines (BT2 list) are 2 to 7 km/s blue of NewEra's and
 # Sonora's in H and K, and a fit offered both sometimes takes it. NewEra starts at 2300 K and Diamondback ends at 2400 K
 GRID_ORDER = ((4000., ('bt-settl-agss2009', 'bt-settl-cifist')),
               (2000., ('phoenix-newera', 'sonora-diamondback')),
