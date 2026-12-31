@@ -19,7 +19,6 @@ from .. import features as _features
 from .. import regions as _regions
 from .. import templates as T
 from ..combine import combine_regions
-from ..config import REGIME_EDGES, is_l_dwarf
 from ..constants import C_KMS
 from ..results import FLAGS as _FLAGS
 from ..types import Measurement, MethodResult, NoVelocityError, Region, Spectrum
@@ -290,12 +289,6 @@ def _absent(cand: Candidate) -> set[str]:
     return set(T.ABSENT_SPECIES.get(cand.grid.name, ())) if cand.grid is not None else set()
 
 
-def _blended(resolution: float, cfg: Any) -> set[str]:
-    """The lines (`templates.BLENDED_LINES`) that no grid can measure in this spectrum"""
-    low_r_l_dwarf = resolution < REGIME_EDGES[0] and is_l_dwarf(cfg.templates.teff_prior)
-    return set(T.BLENDED_LINES) if low_r_l_dwarf else set()
-
-
 def _lines(window: Region, masks: Sequence[Region] = ()) -> list[_features.Feature]:
     """The catalogue lines inside `window` and outside every mask"""
     return [f for f in _features.features() if f.kind == 'line' and window.wmin <= f.wave_vac <= window.wmax
@@ -353,7 +346,7 @@ def mask_unmodelled(regions: Sequence[Region], lines: set[str], resolution: floa
 def shared_regions(regions: Sequence[Region], grids: Sequence[str], resolution: float, cfg: Any,
                    rv_range: tuple[float, float]) -> list[Region]:
     """The regions with the lines that any of `grids` does not model in this spectrum masked (`mask_unmodelled`)"""
-    lines = _names(s for g in grids for s in T.ABSENT_SPECIES.get(g, ())) | _blended(resolution, cfg)
+    lines = _names(s for g in grids for s in T.ABSENT_SPECIES.get(g, ()))
     return mask_unmodelled(regions, lines, resolution, mask_resel(cfg), rv_range)[0]
 
 
@@ -367,9 +360,7 @@ def covered_regions(method: str, regions: Sequence[Region], cands: Sequence[Cand
     - a template cannot measure an RV from a line its grid has no opacity for (`templates.ABSENT_SPECIES`): the
       lines no candidate models are masked over `rv_range` [km/s] (`mask_unmodelled`; a window left too short
       is dropped), then the
-      candidates whose grid lacks a line of the windows are left out (WARNING for each);
-    - lines blended with molecular lines that no grid has right (`templates.BLENDED_LINES`, for the Teff
-      prior and R of `config.LOW_R_OPTICAL_L`) are masked in the same way for all of them.
+      candidates whose grid lacks a line of the windows are left out (WARNING for each).
 
     ValueError when no window or no candidate remains.
     """
@@ -403,7 +394,6 @@ def covered_regions(method: str, regions: Sequence[Region], cands: Sequence[Cand
     if left_out:
         log.warning('%s: %s left out of the template choice: no opacity for %s', method, ', '.join(left_out),
                     ', '.join(sorted(needed & set().union(*(_absent(c) for c in cands)))))
-    regions, _, _ = mask(_blended(resolution, cfg))
     return regions, kept
 
 

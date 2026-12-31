@@ -44,6 +44,7 @@ def j1745():
 def _cfg(mode='features'):
     from rvfitter import config
     c = config.Config()
+    c.templates.grid = 'bt-settl-cifist'
     c.templates.local_dir = str(_root() / 'templates' / 'bt-settl-cifist' / 'useful')
     c.templates.teff_prior = 2100.
     c.input.telluric_corrected = True
@@ -143,7 +144,8 @@ def make_j1745_like(spec, rng, v_true=BENCH_RV, cont_kms=20000.):
     """BT-Settl 2000/5.0 at R 2300, shifted by v_true, on J1745's pixels with its σ and broad flux shape"""
     from rvfitter.methods import _common as C
     from rvfitter.types import Spectrum
-    grid = C.open_grid(config.TemplatesConfig(local_dir=str(_root() / 'templates' / 'bt-settl-cifist' / 'useful')))
+    grid = C.open_grid(config.TemplatesConfig(
+        grid='bt-settl-cifist', local_dir=str(_root() / 'templates' / 'bt-settl-cifist' / 'useful')))
     tpl = C.build_template(C.Candidate('truth', grid=grid, params=(*TRUTH, 0.)), R_INJ, (spec.wmin, spec.wmax))
     model = tpl.at(spec.wave, v_true)
     good = np.isfinite(spec.flux) & np.isfinite(spec.sigma) & (spec.sigma > 0) & np.isfinite(model)

@@ -4,7 +4,6 @@ import multiprocessing
 import os
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from unittest import mock
 
 import numpy as np
 import pytest
@@ -106,20 +105,18 @@ def test_telluric_term_only_for_uncorrected_input(toy):
 
 
 def _bt_settl_trial(seed: int) -> tuple[float, float, bool]:
-    """One injection. The star comes from the grid it is fitted with, so its Na I window is right and is kept
-    (`templates.BLENDED_LINES` leaves it out for real L dwarfs)"""
+    """One injection; the star comes from the grid it is fitted with"""
     root = Path(os.environ['RVFITTER_TESTDATA']) / 'templates' / 'bt-settl-cifist' / 'useful'
     tpl = T.TemplateGrid(root, grid='bt-settl-cifist').broadened(2000., 5., resolution=None,
                                                                  wave_range=(7700., 9100.), dv=1.)
     spec, _ = synth.make_spectrum(rv=23.4, resolution=2500., snr=30., wave_range=(8000., 8800.),
                                   template=(tpl.wave, tpl.flux), rng=np.random.default_rng(seed))
-    cfg = injection.cfg_of({'templates': {'local_dir': str(root), 'teff_prior': 2000., 'teff_range': (2000., 2000.),
-                                          'logg_range': (5., 5.)},
+    cfg = injection.cfg_of({'templates': {'grid': 'bt-settl-cifist', 'local_dir': str(root), 'teff_prior': 2000.,
+                                          'teff_range': (2000., 2000.), 'logg_range': (5., 5.)},
                             'methods': {'options': {'forward_mcmc': {'segment_res': 0.},
                                                     'template_fit': {'segment_res': 0.}}}})
-    with mock.patch.object(T, 'BLENDED_LINES', ()):
-        m = forward.measure(spec, [Region('all', 'band', 8020., 8780.)], cfg,
-                            rng=np.random.default_rng(seed + 1000)).measurements[0]
+    m = forward.measure(spec, [Region('all', 'band', 8020., 8780.)], cfg,
+                        rng=np.random.default_rng(seed + 1000)).measurements[0]
     return m.rv, m.rv_err, m.diagnostics['converged']
 
 
@@ -147,7 +144,8 @@ def test_j1745(caplog):
         pytest.skip('RVFITTER_TESTDATA not set')
     caplog.set_level(logging.INFO, logger='rvfitter')
     sci = Path(root) / 'pypeit/R2500I/GTC54-15A0/OB0055/Science'
-    c = injection.cfg_of({'templates': {'local_dir': str(Path(root) / 'templates/bt-settl-cifist/useful'),
+    c = injection.cfg_of({'templates': {'grid': 'bt-settl-cifist',
+                                         'local_dir': str(Path(root) / 'templates/bt-settl-cifist/useful'),
                                         'teff_prior': 2100.}})
     c.input.telluric_corrected = True
     c.input.resolution = 2602.

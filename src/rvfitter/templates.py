@@ -221,11 +221,6 @@ KNOWN_GRIDS: dict[str, GridMeta] = {
 # Sonora Diamondback: the opacity list in each spectrum's header has Na and K but no Li, Rb or Cs; at 2000 K and
 # R 2500 its Rb I 7802/7949 depths are 0.04/0.00 (0.4-0.9 in BT-Settl, SAND, Bobcat and Elf Owl).
 ABSENT_SPECIES: dict[str, tuple[str, ...]] = {'sonora-diamondback': ('Li I', 'Rb I', 'Cs I')}
-# Lines (features.ecsv names) that no grid can measure in the L dwarfs of low-R optical spectra
-# (`config.LOW_R_OPTICAL_L`). Every grid has the Na I doublet at the right wavelength, but at low R it is one blend with
-# molecular lines that no grid has right: in 42 GTC/OSIRIS L dwarfs (R 2602) its window was +12 km/s (median, Sonora
-# Diamondback), +20 (Flame Skimmer) and +17 (BT-Settl-CIFIST, 30 of them) from the line centres.
-BLENDED_LINES = ('Na I 8185', 'Na I 8197')
 
 
 def write_metadata(directory: str | Path, meta: GridMeta) -> Path:

@@ -347,6 +347,7 @@ When a spectrum is opened, the defaults follow its resolving power:
 
 Beware: each grid has its own RV bias, which depends on the feature, Teff and [M/H] (see [choosing a model grid](#choosing-a-model-grid)).
 Only `linecentre` uses no model: it measures atomic lines against laboratory (NIST) wavelengths.
+A line must be detected at 5σ against its continuum to be used, because a fit to a line the star lacks takes any dip in its window.
 On 268 public spectra of 193 ultracool dwarfs its median offset from the literature was +0.1 km/s, against −1.0 km/s for the template fit, with a larger scatter (3.2 against 2.8 km/s).
 Together they gave the smallest scatter (2.5 km/s) and the fewest large misses (90 per cent within 5.4 km/s, against 7.1 and 8.9).
 We recommend keeping at least one model-free method (`linecentre`) or one that does not rely on the wavelength solution (`telluric_ref`) next to the template methods.
@@ -913,12 +914,6 @@ Diamondback comes first for the L dwarfs because of its clouds, and Flame Skimme
 Diamondback has no Li, Rb or Cs lines; listed together with Flame Skimmer, it is left out wherever the windows need them.
 Below [M/H] −0.5 only NewEra (from 2300 K) and Flame Skimmer (to −1) remain, and nothing is advised where neither covers the object.
 The other grids can still be chosen, as a comparison.
-
-For L dwarfs (a Teff prior of 1500–2300 K) in optical spectra below R 4500, the Na I 8185, 8197 window is left out of the template methods, whichever grid is used.
-The doublet itself is at the right wavelength in every grid, but at this resolution it is one blend with molecular lines that are not.
-On 42 GTC/OSIRIS L dwarfs (R 2602) that window was +11.7 km/s (median) from line centring with `sonora-diamondback` and +20.0 km/s with `sonora-flameskimmer`.
-Flame Skimmer still has the Rb I and Cs I windows there; Diamondback has neither line, so with Diamondback alone the RV comes from line centring only.
-From R 4700 to 10 600 (27 L dwarfs) the template RVs were within about 1 km/s (median) of line centring with both grids, so the window is kept there.
 Listing `sonora-diamondback` beside it adds nothing there: the two then have no line in common, so `template_grid_sd_kms` is empty.
 
 Below 1300 K, in the T dwarfs, CH4, CO and NH3 are out of equilibrium and clouds matter less, so the cloud-free disequilibrium grid `sonora-elfowl` comes first.

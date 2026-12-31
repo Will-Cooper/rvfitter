@@ -49,6 +49,7 @@ DEFAULTS: dict[str, Any] = dict(
     shape_correction=False,  # subtract the template-calibrated per-line fit bias (makes the method model-dependent)
 )
 MAX_FWHM = 200.  # [km/s] the widest line of the search: a pressure-broadened alkali core
+DETECTION = 5.  # [σ] a weaker line is not there, and its fit takes any dip of the window (√Δχ², as `C.joint_velocity`)
 _EDGE_FRAC = 0.01  # v within this fraction of its range from a bound: at the edge of the line window
 
 
@@ -198,6 +199,17 @@ def _model(lines: list[_Line], profile: str, params: np.ndarray) -> np.ndarray:
     return np.concatenate(out)
 
 
+def _detection(lines: list[_Line], chi2: float, dof: int, sigma_known: bool) -> float:
+    """How significant the fitted lines are [σ]: √(Δχ²) against their continuum alone, in units of √(χ²/ν) (when > 1)"""
+    flat = 0.
+    for ln in lines:
+        a = np.vander(ln.wave - ln.region.centre, 2) / ln.sigma[:, None]
+        y = ln.flux / ln.sigma
+        flat += float(np.sum((y - a @ np.linalg.lstsq(a, y, rcond=None)[0]) ** 2))
+    noise = max(1., chi2 / dof) if sigma_known else chi2 / dof
+    return float(np.sqrt(max(flat - chi2, 0.) / noise))
+
+
 def _fit(lines: list[_Line], profile: str, sigma_known: bool, name: str) -> tuple[float, float, int, float, dict]:
     """Fit lines sharing one v: (v, error, flag, χ²/ν, diagnostics)"""
     names = PROFILES[profile]
@@ -236,14 +248,17 @@ def _fit(lines: list[_Line], profile: str, sigma_known: bool, name: str) -> tupl
     absent = params[1::nb] <= 1e-6 * np.array([ln.p0[0] for ln in lines])  # no absorption
     widths = sum(params[2 + j::nb] for j in range(len(names)))  # σ + γ for a Voigt profile
     unresolved = widths <= half_pix * (1. + 1e-3)  # a width at its bound: a noise spike, not a line
-    if absent.all() or unresolved.any():
+    detection = _detection(lines, chi2, dof, sigma_known)
+    if absent.all() or unresolved.any() or detection < DETECTION:
         flag |= C.FLAG_FIT_FAILED
-        log.warning('%s %s: no line fitted (%s)', METHOD, name, 'no absorption' if absent.all() else 'unresolved')
+        log.warning('%s %s: no line fitted (%s)', METHOD, name, 'no absorption' if absent.all() else
+                    'unresolved' if unresolved.any() else f'detected at {detection:.1f} σ, needs {DETECTION:g}')
     per_line = {ln.region.name: dict(zip(['ew', *names, 'c0', 'c1'], map(float, params[1 + k * nb:1 + (k + 1) * nb]),
                                          strict=True)) for k, ln in enumerate(lines)}
     diag = dict(profile=profile, lines=per_line, rest_wave=[ln.region.centre for ln in lines],
                 fit_wave=[ln.region.centre * broadening.doppler_factor(v) for ln in lines],
-                chi2=chi2, dof=dof, chi2_scale=chi2_scale, cov_err=float(np.sqrt(cov[0, 0])), v_bounds=(v_lo, v_hi),
+                chi2=chi2, dof=dof,
+                detection=detection, chi2_scale=chi2_scale, cov_err=float(np.sqrt(cov[0, 0])), v_bounds=(v_lo, v_hi),
                 n_pix=len(flux), wave=np.concatenate([ln.wave for ln in lines]), data=flux, model=fit, sigma=sigma)
     return v, err, flag, chi2 / dof, diag
 
@@ -337,6 +352,8 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
         names = [ln.region.name for ln in lines]
         windows = [ln.region for ln in lines]
     fits = [_fit(g, profile, sigma_known, n) for g, n in zip(groups, names, strict=True)]
+    if not any(d.get('detection', 0.) >= DETECTION for *_, d in fits):  # says nothing about another method's velocity
+        raise ValueError(f'none of the lines is detected at {DETECTION:g} σ: {", ".join(names)}')
     if opts['shape_correction']:
         fits = _shape_corrected(spectrum, cfg, groups, names, fits, masks, profile)
     else:  # model-free: NIST rest wavelengths only

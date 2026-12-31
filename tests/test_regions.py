@@ -332,12 +332,11 @@ def test_template_windows_features_vs_full():
         select(spec, methods=['ccf'], options=SelectOptions(template_windows='bands'))
 
 
-def test_lithium_is_a_centred_line_but_no_template_window():
-    """Li I 6710 at R 3000 and 2600 K (a DESI late-M dwarf): line centring may try it, the template methods do not"""
+def test_lithium_is_not_used():
+    """Li I 6710 at R 3000 and 2600 K (a DESI late-M dwarf): most field dwarfs have none, so no method uses it"""
     spec = _synth((6400., 8600.), R=3000., snr=100.)
     sel = select(spec, teff=2600., methods=['template_fit', 'ccf', 'linecentre'], options=SelectOptions())
-    assert 'Li I 6710' in {r.name for r in sel['linecentre']}
-    assert not [r.name for m in ('template_fit', 'ccf') for r in sel[m] if 'Li I' in r.name]
+    assert not [r.name for m in sel for r in sel[m] if 'Li I' in r.name]
     assert [r.name for r in sel['template_fit']] == ['BAND Na I 8185+Na I 8197']
 
 

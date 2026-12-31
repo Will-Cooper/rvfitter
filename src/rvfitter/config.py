@@ -797,8 +797,6 @@ GRID_PHYSICS = {
 # Sonora grids. NewEra starts at 2300 K; Diamondback and Flame Skimmer end at 2400 K.
 GRID_ORDER = ((1300., ('phoenix-newera', 'sonora-diamondback', 'sonora-flameskimmer')),
               (0., ('sonora-flameskimmer', 'sonora-diamondback')))
-# Teff prior [K] of the L dwarfs `templates.BLENDED_LINES` was measured on (optical, R below REGIME_EDGES[0])
-LOW_R_OPTICAL_L = (1500., 2300.)
 
 
 class SettingAdvice(NamedTuple):
@@ -806,11 +804,6 @@ class SettingAdvice(NamedTuple):
     spectrum to say: the GUI then shows no line)"""
     value: Any
     reason: str
-
-
-def is_l_dwarf(teff: float | None) -> bool:
-    """Whether a Teff prior [K] is in `LOW_R_OPTICAL_L`"""
-    return teff is not None and LOW_R_OPTICAL_L[0] <= teff < LOW_R_OPTICAL_L[1]
 
 
 def grid_advice(teff: float, met: float | None = None) -> list[tuple[str, str]]:
