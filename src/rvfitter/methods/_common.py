@@ -692,13 +692,18 @@ def segment(windows: Sequence[Region], resolution: float, n_res: float | None) -
     return out
 
 
+def range_resolved(rv_min: float, rv_max: float, resolution: float) -> bool:
+    """
+    Whether ±JOINT_RESEL resolution elements are no more than a quarter of the search range (R > 7200 for
+    ±500 km/s); with fewer resolution elements left, chance matches are few and the rest of the range cannot show
+    whether the maximum stands out
+    """
+    return 2. * JOINT_RESEL * C_KMS / resolution <= 0.25 * (rv_max - rv_min)
+
+
 def joint_applies(n_segments: int, rv_min: float, rv_max: float, resolution: float) -> bool:
-    """
-    Whether `joint_velocity` can work: several segments, and ±JOINT_RESEL resolution elements no more than a quarter
-    of the search range (R > 7200 for ±500 km/s); with fewer resolution elements left, chance matches are few and the
-    rest of the range cannot show whether the maximum stands out
-    """
-    return n_segments > 1 and 2. * JOINT_RESEL * C_KMS / resolution <= 0.25 * (rv_max - rv_min)
+    """Whether `joint_velocity` can work: several segments, in a resolved search range"""
+    return n_segments > 1 and range_resolved(rv_min, rv_max, resolution)
 
 
 def joint_velocity(method: str, rv: np.ndarray, chi2s: Sequence[np.ndarray], n_pix: Sequence[int], resolution: float,

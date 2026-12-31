@@ -194,6 +194,13 @@ KNOWN_GRIDS: dict[str, GridMeta] = {
                                         'alpha': (0., 0.), 'co': (0.22, 1.14), 'kzz': (2., 9.)}, verified=False,
                               reference='Mukherjee et al. 2024; Wogan et al. 2025 (Elf Owl, Paper IV)',
                               upstream='https://doi.org/10.5281/zenodo.15150881'),
+    # Sonora Flame Skimmer, the cloud-free successor of Bobcat and Elf Owl: the disequilibrium models at R 30 000
+    'sonora-flameskimmer': GridMeta('sonora-flameskimmer', 'auto', extra_axes=('co', 'kzz'),
+                                    extra_defaults={'co': 1., 'kzz': 4.},
+                                    coverage={'teff': (50., 2400.), 'logg': (2., 5.5), 'met': (-1., 2.),
+                                              'alpha': (0., 0.), 'co': (0.5, 2.5), 'kzz': (2., 9.)}, verified=False,
+                                    reference='Mang et al. 2026, arXiv:2608.06454',
+                                    upstream='https://doi.org/10.5281/zenodo.20030439'),
     # PHOENIX NewEra: ExoMol line lists (the models' logs name POKAZATEL for H2O); the HSR spectra are in vacuum.
     # [alpha/Fe] varies only for [M/H] -2 to 0 and part of the (Teff, log g) plane. From the Hamburg repository (FDR).
     'phoenix-newera': GridMeta('phoenix-newera', 'vacuum',

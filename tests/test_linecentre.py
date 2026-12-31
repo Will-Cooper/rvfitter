@@ -14,6 +14,7 @@ from rvfitter import config, regions
 from rvfitter.constants import C_KMS
 from rvfitter.methods import REGISTRY, linecentre
 from rvfitter.methods import _common as C
+from rvfitter.types import NoVelocityError
 
 log = logging.getLogger(__name__)
 RV = 23.4
@@ -211,6 +212,23 @@ def test_line_outside_its_window_is_a_bound_hit():
     rest, _ = synth.make_spectrum(rv=0., snr=100., template=_template('gaussian'), rng=np.random.default_rng(1))
     hits = [m for m in _measure(spec, _line_regions(rest)).measurements if m.flag & C.FLAG_EDGE]
     assert hits and all(np.isfinite(m.rv_err) and m.rv_err >= 100. for m in hits)
+
+
+@pytest.mark.parametrize('rv', [-180., 0., 95.])
+def test_high_resolution_finds_a_fast_star(rv):
+    """At R 40 000 a window at rest is ±7 km/s wide: the lines are searched for the star's velocity first"""
+    spec, _ = synth.make_spectrum(rv=rv, snr=40., resolution=40000., template=_template('gaussian'),
+                                  rng=np.random.default_rng(3))
+    res = _measure(spec, _line_regions(spec))
+    assert abs(res.rv - rv) < 4. * res.rv_err + 0.3 and res.rv_err < 2.
+
+
+def test_high_resolution_without_lines_has_no_velocity():
+    wave, _ = _template('gaussian')
+    spec, _ = synth.make_spectrum(rv=0., snr=40., resolution=40000., template=(wave, np.ones_like(wave)),
+                                  rng=np.random.default_rng(3))
+    with pytest.raises(NoVelocityError):
+        _measure(spec, _line_regions(spec))
 
 
 @pytest.mark.data

@@ -5,6 +5,10 @@ Lorentzian or Voigt profile (`scipy.special.voigt_profile`). The fit uses the li
 gives; pressure-broadened alkali lines get core-only windows) and the region's continuum windows. The error is
 the covariance of v scaled by √max(1, χ²/ν). With `joint`, every line shares one v (the multi-feature fit).
 
+At high R (`_common.range_resolved`) a line window at rest is narrower than the star's velocity and than the line
+itself. There every line is first searched over `rv_min`-`rv_max` for the one velocity they share (`_at_star`:
+absorption at the NIST wavelengths, no template), and its window is moved to it and widened to the width found.
+
 By default the method is model-free: the RVs come from the NIST rest wavelengths alone, with no template
 involvement, so it is the template-independent cross-check of the template methods. With `shape_correction`
 (opt-in) each line's RV is corrected for the bias of the profile fit on the line's real, asymmetric or blended
@@ -39,10 +43,12 @@ METHOD = 'linecentre'
 PROFILES = {'gaussian': ('sigma',), 'lorentzian': ('gamma',), 'voigt': ('sigma', 'gamma')}  # free widths [Å]
 DEFAULTS: dict[str, Any] = dict(
     profile='voigt',  # 'gaussian' | 'lorentzian' | 'voigt'
+    rv_min=-500., rv_max=500.,  # the velocity search at high R [km/s]
     joint=False,  # one RV shared by every line (per-line depth, widths and continuum)
     outlier_k=5.,  # gross-outlier rejection among lines (0: off)
     shape_correction=False,  # subtract the template-calibrated per-line fit bias (makes the method model-dependent)
 )
+MAX_FWHM = 200.  # [km/s] the widest line of the search: a pressure-broadened alkali core
 _EDGE_FRAC = 0.01  # v within this fraction of its range from a bound: at the edge of the line window
 
 
@@ -96,6 +102,83 @@ def _line(spectrum: Spectrum, region: Region, masks: Sequence[Region], widths: t
     v0 = float(_velocity(wave[core][np.argmin(flux[core] / level[core])] / region.centre))
     return _Line(region, wave, flux / scale, sigma / scale, core,
                  [max(ew, 1e-3 * width0), *[width0] * len(widths), c0 / scale, c1 / scale], v0, v_bounds)
+
+
+def _absorption_scan(p: C.Prepared, centres: Sequence[float], rv: np.ndarray, fwhms: np.ndarray
+                     ) -> tuple[np.ndarray, np.ndarray]:
+    """
+    χ² [velocity] of a quadratic continuum with a Gaussian absorption line at every rest wavelength of `centres`, all
+    of one width, and the best width [km/s FWHM] at each velocity; without absorption in every line, the continuum's χ²
+    """
+    w, f = p.wave[p.mask], p.flux[p.mask]
+    s = p.sigma[p.mask] if p.sigma_known else np.ones(len(w))
+    x = (w - w.mean()) / np.ptp(w)
+    cont = np.vander(x, 3) / s[:, None]
+    y = f / s
+    flat = float(np.sum((y - cont @ np.linalg.lstsq(cont, y, rcond=None)[0]) ** 2))
+    velocity = np.array([_velocity(w / c) for c in centres])
+    chi2, width = np.full(len(rv), flat), np.full(len(rv), fwhms[0])
+    for i, v in enumerate(rv):
+        for fwhm in fwhms:
+            lines = np.exp(-4. * np.log(2.) * ((velocity - v) / fwhm) ** 2)
+            if not np.all(lines.max(axis=1) > 0.5):  # no pixels in the core of a line
+                continue
+            a = np.column_stack([cont, -(lines / s).T])
+            coef = np.linalg.lstsq(a, y, rcond=None)[0]
+            c = float(np.sum((y - a @ coef) ** 2))
+            if np.all(coef[3:] > 0) and c < chi2[i]:
+                chi2[i], width[i] = c, fwhm
+    return chi2, width
+
+
+def _at_star(spectrum: Spectrum, lines: Sequence[Region], masks: Sequence[Region], resolution: float,
+             rv_min: float, rv_max: float) -> list[Region]:
+    """
+    The line regions moved to the velocity that the lines show together and widened to the width of each line there
+
+    Lines within reach of each other over the search range are fitted together, since one would be found at the
+    other's place. NoVelocityError if no velocity stands out (`_common.joint_velocity`).
+    """
+    fwhm = C_KMS / resolution
+    rv = np.arange(rv_min, rv_max + 1e-9, fwhm / 3.)
+    fwhms = np.geomspace(fwhm, max(MAX_FWHM, 2. * fwhm), 6)
+    lo, hi = broadening.doppler_factor(rv_min - MAX_FWHM), broadening.doppler_factor(rv_max + MAX_FWHM)
+    groups: list[list[Region]] = []
+    for r in sorted((r for r in lines if r.centre is not None), key=lambda r: r.centre):
+        if groups and r.centre * lo < groups[-1][-1].centre * hi:
+            groups[-1].append(r)
+        else:
+            groups.append([r])
+    scans, n_pix, kept = [], [], []
+    for g in groups:
+        span = replace(g[0], wmin=g[0].centre * lo, wmax=g[-1].centre * hi)
+        try:
+            p = C.prepare(spectrum, span, masks)
+        except ValueError as err:
+            log.warning('%s: skipping %s (%s)', METHOD, ', '.join(r.name for r in g), err)
+            continue
+        if p.mask.sum() < 10 * len(g):
+            log.warning('%s: skipping %s (%d usable pixels)', METHOD, ', '.join(r.name for r in g), p.mask.sum())
+            continue
+        scans.append(_absorption_scan(p, [r.centre for r in g], rv, fwhms))
+        n_pix.append(int(p.mask.sum()))
+        kept.append(g)
+    if not kept:
+        raise ValueError('no line has usable pixels over the velocity search range')
+    v = float(np.mean(C.joint_velocity(METHOD, rv, [c for c, _ in scans], n_pix, resolution)))
+    at = int(np.argmin(np.abs(rv - v)))
+    factor = broadening.doppler_factor(v)
+    out = []
+    for g, (_, width) in zip(kept, scans, strict=True):
+        for r in g:
+            stretch = max(1., width[at] / C_KMS * r.centre / (0.5 * (r.wmax - r.wmin)))
+
+            def move(w: float, c: float = r.centre, k: float = stretch) -> float:
+                return float(factor * (c + k * (w - c)))
+            out.append(replace(r, wmin=move(r.wmin), wmax=move(r.wmax),
+                               continuum=tuple((move(a), move(b)) for a, b in r.continuum),
+                               reason=f'{r.reason}; moved to {v:.1f} km/s, window x {stretch:.1f}'))
+    return out
 
 
 def _model(lines: list[_Line], profile: str, params: np.ndarray) -> np.ndarray:
@@ -164,14 +247,19 @@ def _fit(lines: list[_Line], profile: str, sigma_known: bool, name: str) -> tupl
 
 def _shape_offsets(spectrum: Spectrum, template: Any, groups: list[list[_Line]], names: list[str],
                    masks: Sequence[Region], profile: str) -> np.ndarray:
-    """The RV [km/s] the fit measures on a noise-free, unshifted template on the data's pixels, per group"""
-    flux = template.at(spectrum.wave, 0.)
-    synth = replace(spectrum, flux=flux, sigma=np.abs(flux) * 1e-3)
+    """
+    The error [km/s] of the RV the fit measures on a noise-free template on the data's pixels, per group; the template
+    is at the velocity of the group's windows (0 unless `_at_star` moved them)
+    """
     out = []
     for g, n in zip(groups, names, strict=True):
+        ref = g[0].region
+        v = float(_velocity(0.5 * (ref.wmin + ref.wmax) / ref.centre))
+        flux = template.at(spectrum.wave, v)
+        synth = replace(spectrum, flux=flux, sigma=np.abs(flux) * 1e-3)
         try:
             sg = [_line(synth, ln.region, masks, PROFILES[profile]) for ln in g]
-            out.append(_fit(sg, profile, True, f'{n} (template {template.label})')[0])
+            out.append(_fit(sg, profile, True, f'{n} (template {template.label})')[0] - v)
         except ValueError as err:
             log.warning('%s %s: no shape offset from template %s (%s)', METHOD, n, template.label, err)
             out.append(np.nan)
@@ -216,13 +304,17 @@ def measure(spectrum: Spectrum, regions: Sequence[Region], cfg: Any, *, executor
     (a few fast, deterministic fits); they keep the method signature.
     """
     opts = C.options(cfg, METHOD, DEFAULTS)
-    C.check_resolution(METHOD, C.resolution_of(spectrum, cfg, opts))  # an unknown R is estimated (WARNING)
+    resolution = C.resolution_of(spectrum, cfg, opts)  # an unknown R is estimated (WARNING)
+    C.check_resolution(METHOD, resolution)
     profile = opts['profile']
     if profile not in PROFILES:
         raise ValueError(f'linecentre profile must be one of {sorted(PROFILES)}, not {profile!r}')
     masks = [r for r in regions if r.kind in C.MASK_KINDS]
+    targets = [r for r in regions if r.kind == 'line']
+    if targets and C.range_resolved(opts['rv_min'], opts['rv_max'], resolution):
+        targets = _at_star(spectrum, targets, masks, resolution, opts['rv_min'], opts['rv_max'])
     lines = []
-    for region in (r for r in regions if r.kind == 'line'):
+    for region in targets:
         try:
             lines.append(_line(spectrum, region, masks, PROFILES[profile]))
         except ValueError as err:

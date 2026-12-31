@@ -62,6 +62,7 @@ log = logging.getLogger(__name__)
 
 ZENODO_API = 'https://zenodo.org/api/records/'
 MAX_MEMBER_BYTES = 500 * 1024 ** 2
+FLAMESKIMMER_R = 60_000.  # of the grid the published R 30 000 spectra were binned from (their 'rebinned_from')
 LICENCE = 'CC-BY-4.0'
 RETRIES = 3  # attempts per network operation
 _BACKOFF = 2.  # s; the wait before attempt n + 1 is _BACKOFF * 2 ** (n - 1) seconds
@@ -219,6 +220,22 @@ def read_elfowl(data: bytes) -> tuple[np.ndarray, np.ndarray, str | None]:
     return (*_sorted(um * 1e4, flux * 1e-8), None)
 
 
+def read_flameskimmer(data: bytes) -> tuple[np.ndarray, np.ndarray, str | None]:
+    """
+    Sonora Flame Skimmer: netCDF-4 (HDF5) with 'wavelength' [μm] and 'flux_emission' [erg/s/cm²/cm]
+
+    The published wavelengths are half a pixel of the original R 60 000 grid (2.50 km/s) too short, and are corrected
+    here: every molecular band and atomic line, from 1200 to 2400 K at [M/H] -0.5, 0 and 0.5, is 2.5 km/s (median of
+    399 windows; quartiles 2.4 and 2.7) blue of Sonora Diamondback's and NewEra's, which agree with each other within
+    0.1 km/s. A line list would shift each species differently. Measured on Zenodo record 20030439, 2026-12-31.
+    """
+    import h5py
+    with h5py.File(io.BytesIO(data), 'r') as h:
+        um = np.asarray(h['wavelength'][()], dtype=float)
+        flux = np.asarray(h['flux_emission'][()], dtype=float)
+    return (*_sorted(um * 1e4 * (1. + 0.5 / FLAMESKIMMER_R), flux * 1e-8), None)
+
+
 def read_sand(data: bytes) -> tuple[np.ndarray, np.ndarray, str | None]:
     """SAND: FITS, extension 1 'Wavelength' [Å] and 'Flux density' [erg/s/cm²/Å]; AIRORVAC in the primary header"""
     from astropy.io import fits
@@ -267,6 +284,16 @@ def parse_elfowl(name: str) -> dict | None:
                 co=float(m['co']), kzz=float(m['kzz']))
 
 
+def parse_flameskimmer(name: str) -> dict | None:
+    """The disequilibrium models only: their names carry the mixing strength log K_zz"""
+    m = re.match(r'^spectra_logkzz_(?P<kzz>[\d.]+)_teff_(?P<teff>[\d.]+)_grav_(?P<g>[\d.]+)_mh_(?P<met>[-+\d.]+)'
+                 r'_co_(?P<co>[\d.]+)_R30000\.nc$', name)
+    if m is None:
+        return None
+    return dict(teff=float(m['teff']), logg=_logg_from_mks(m['g']), met=float(m['met']), alpha=0.,
+                co=float(m['co']), kzz=float(m['kzz']))
+
+
 def parse_sand(name: str) -> dict | None:
     m = re.match(r'^SAND_z(?P<met>[-+]?[\d.]+)_a(?P<alpha>[-+]?[\d.]+)_t(?P<teff>\d+)_g(?P<logg>[\d.]+)_(?P<conv>\w+)'
                  r'\.fits$', name)
@@ -292,6 +319,14 @@ def files_bobcat(key: str, want: Mapping[str, tuple[float, float]]) -> bool:
 
 def files_elfowl(key: str, want: Mapping[str, tuple[float, float]]) -> bool:
     m = re.match(r'^teff_(?P<lo>\d+)_(?P<hi>\d+)\.tar\.gz$', key)
+    if m is None:
+        return False
+    lo, hi = want.get('teff', (0., np.inf))
+    return float(m['lo']) <= hi and float(m['hi']) >= lo
+
+
+def files_flameskimmer(key: str, want: Mapping[str, tuple[float, float]]) -> bool:
+    m = re.match(r'^spectra_R30k_set\d+_teff_(?P<lo>\d+)-(?P<hi>\d+)_deq\.zip$', key)
     if m is None:
         return False
     lo, hi = want.get('teff', (0., np.inf))
@@ -334,6 +369,13 @@ ZENODO_GRIDS: dict[str, ZenodoGrid] = {
                                 doi='10.5281/zenodo.15150865 / 15150874 / 15150881',
                                 citation='Mukherjee et al. 2024, ApJ 963, 73 (Sonora Elf Owl); Zenodo records '
                                          '15150865, 15150874, 15150881'),
+    'sonora-flameskimmer': ZenodoGrid(('20030439',), files_flameskimmer, parse_flameskimmer, read_flameskimmer,
+                                      files="the record's spectra_R30k_set<n>_teff_<min>-<max>_deq.zip, or their "
+                                            'extracted spectra_logkzz_<kzz>_teff_<Teff>_grav_<g>_mh_<[M/H]>_co_<C/O>'
+                                            '_R30000.nc files',
+                                      doi='10.5281/zenodo.20030439',
+                                      citation='Mang et al. 2026, arXiv:2608.06454 (Sonora Flame Skimmer); Zenodo '
+                                               'record 20030439'),
     # SAND: only the "recommended" models (continuous synthetic photometry; see the record's README)
     'sand': ZenodoGrid(('11582126',), _single('SAND.zip'), parse_sand, read_sand,
                        member_filter=staticmethod(lambda path: '/recommended/' in f'/{path}'),

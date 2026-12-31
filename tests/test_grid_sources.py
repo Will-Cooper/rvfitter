@@ -18,6 +18,7 @@ import pytest
 from conftest import reachable
 from rvfitter import grid_sources as G
 from rvfitter import templates as T
+from rvfitter.constants import C_KMS
 from rvfitter.medium import vac_to_air
 
 
@@ -135,6 +136,12 @@ def test_parsers():
     assert G.parse_diamondback('t1100g31nc_m0.0_co1.0.spec')['fsed'] == 0.
     p = G.parse_elfowl('spectra_logzz_9.0_teff_450.0_grav_31.0_mh_-1.0_co_0.5.nc')
     assert p['kzz'] == 9. and p['logg'] == pytest.approx(3.49) and p['met'] == -1.
+    p = G.parse_flameskimmer('spectra_logkzz_4_teff_500_grav_31_mh_+0.5_co_1.0_R30000.nc')
+    assert p == dict(teff=500., logg=3.49, met=0.5, alpha=0., co=1., kzz=4.)
+    assert G.parse_flameskimmer('spectra_teff_500_grav_31_mh_+0.5_co_1.0_R30000.nc') is None  # equilibrium: no K_zz
+    want = {'teff': (1250., 1300.)}
+    assert [n for n in ('1000-1200_deq', '1300-1500_deq', '1300-1500_eq', '1600-1800_deq')
+            if G.files_flameskimmer(f'spectra_R30k_set12_teff_{n}.zip', want)] == ['1300-1500_deq']
     assert G.parse_sand('SAND_z-0.15_a-0.05_t700_g4.0_inconclusive.fits')['alpha'] == -0.05
 
 
@@ -404,7 +411,7 @@ def test_extracted_files_preferred_over_archives(tmp_path):
     assert len(tg.files) == 2
 
 
-def test_diamondback_and_elfowl_folders(tmp_path):
+def test_sonora_folders(tmp_path):
     import h5py
     um = np.linspace(0.6, 1.2, 20000)
     raw = tmp_path / 'db'
@@ -422,6 +429,16 @@ def test_diamondback_and_elfowl_folders(tmp_path):
             h['wavelength'] = um
             h['flux'] = _vacuum_lines(um * 1e4)
     tg = T.download('sonora-elfowl', (1300., 1400.), (5.0, 5.0), directory=tmp_path / 'eoo', source_dir=raw)
+    assert len(tg.files) == 2 and tg.meta.medium == 'vacuum' and tg.bounds()['kzz'] == (4., 4.)
+    raw = tmp_path / 'fs'
+    raw.mkdir()
+    for teff in (1300, 1400):  # as extracted from the record's spectra_R30k_set<n>_teff_<min>-<max>_deq.zip
+        with h5py.File(raw / f'spectra_logkzz_4_teff_{teff}_grav_1000_mh_+0.0_co_1.0_R30000.nc', 'w') as h:
+            h['wavelength'] = um
+            h['flux_emission'] = _vacuum_lines(um * 1e4)
+    tg = T.download('sonora-flameskimmer', (1300., 1400.), (5.0, 5.0), directory=tmp_path / 'fso', source_dir=raw)
+    # the published wavelengths are half a pixel short
+    assert tg.get(1300., 5.).wave[0] == pytest.approx(um[0] * 1e4 * (1. + 2.4983 / C_KMS), rel=1e-8)
     assert len(tg.files) == 2 and tg.meta.medium == 'vacuum' and tg.bounds()['kzz'] == (4., 4.)
 
 
