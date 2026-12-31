@@ -196,10 +196,11 @@ def test_default_is_model_free_and_shape_correction_opt_in(monkeypatch, caplog):
 
 
 def test_blended_lines_not_for_line_centring():
-    """Blended lines are dropped from line centring through their catalogue caveats (not a hard-coded wavelength)"""
+    """Blended lines are dropped from line centring below the catalogue's r_min_centring"""
     from rvfitter.features import features
-    blocked = {f.name for f in features() if f.kind == 'line' and not f.line_centring}
-    assert blocked == {'Cs I 8946', 'K I 11776', 'Fe I 11886', 'Fe I 11887'}
+    always = {'Cs I 8946', 'K I 11776', 'Fe I 11886', 'Fe I 11887'}
+    for R, blocked in ((2602., always | {'Na I 8197'}), (4500., always)):
+        assert {f.name for f in features() if f.kind == 'line' and not f.line_centring(R)} == blocked
     spec, _ = synth.make_spectrum(rv=RV, snr=300., wave_range=(8400., 9000.), rng=np.random.default_rng(1))
     names = {r.name for r in regions.select(spec, teff=2000., methods=['linecentre'])['linecentre']}
     assert 'Cs I 8523' in names and 'Cs I 8946' not in names
