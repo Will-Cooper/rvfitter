@@ -2075,8 +2075,8 @@ def read_spectrum(path: str | Path, *, medium: str = 'auto', medium_method: str 
         # PypeIt writes spec1d files before any telluric step (pypeit_tellfit is separate and later)
         meta['telluric_corrected'] = False
     if str(raw.header.get('PRODCATG', '')).strip() == 'SCIENCE.SPECTRUM' and str(
-            raw.header.get('PROCSOFT', '')).startswith(('uves/', 'xshoo/')):
-        # ESO's own UVES and X-shooter reductions (Phase 3) leave the telluric lines in
+            raw.header.get('PROCSOFT', '')).startswith(('uves/', 'xshoo/', 'esotk/')):
+        # ESO's own UVES and X-shooter reductions (Phase 3) and its stacks of them (esotk) leave the telluric lines in
         meta['telluric_corrected'] = False
     if raw.reader == 'echelle' and str(raw.header.get('RVF_EXTNAME', '')).upper() == 'SPEC_DIVIDE_A0V':
         # IGRINS RRISA plp products: SPEC_DIVIDE_A0V is the target divided by the A0V standard, i.e. telluric-corrected
