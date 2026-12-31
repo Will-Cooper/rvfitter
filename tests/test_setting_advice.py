@@ -44,7 +44,7 @@ def test_setting_advice_for_the_examples(name, expected):
     assert {k: _values(advice)[k] for k in expected} == expected
     if name == 'gtc_osiris':  # the velocity frame is unknown: the reader's note says what to do
         assert 'heliocentric' in advice['velocity_frame.correction'].reason
-        assert advice['templates.grid'].reason.startswith('Cloud-condensate settling')
+        assert advice['templates.grid'].reason.startswith('Silicate and iron clouds')
         assert advice['templates.teff_range'].reason.startswith('Leave unset: Teff is fitted within 2100 K ± 300 K')
     if name == 'jwst_mos':
         assert 'below 500' in advice['input.resolution'].reason
