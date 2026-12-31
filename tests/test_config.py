@@ -196,7 +196,8 @@ def test_default_for_regimes():
     assert nir.methods.enabled == ['template_fit', 'ccf', 'linecentre']
     assert not nir.methods.options and nir.input.medium == 'air'
     mid = default_for(_spec(7000., 9000., 6000.))
-    assert mid.methods.enabled == ['template_fit', 'ccf', 'linecentre'] and mid.methods.options['template_fit']['fit_vsini'] is True
+    assert mid.methods.enabled == ['template_fit', 'ccf', 'linecentre']
+    assert mid.methods.options['template_fit']['fit_vsini'] is True
     high = default_for(_spec(9000., 25000., 60000.))
     assert high.methods.enabled == ['template_fit', 'telluric_ref', 'linecentre']
     for cfg in (opt, nir, mid, high):
