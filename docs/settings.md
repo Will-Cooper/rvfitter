@@ -892,10 +892,11 @@ A [metallicity prior](#templates-met_prior) of −0.5 dex or lower puts `sand`, 
 The reasons are those above.
 Above 4000 K the clouds and molecular bands that distinguish the other grids are absent, and only `bt-settl-agss2009` varies [M/H] and [α/M] there.
 Below 4000 K no BT-Settl grid is advised, because of its water lines, except for the L dwarfs in low-resolution optical spectra (below).
-They are 2 to 8 km/s blue of those of NewEra and Sonora Diamondback in the H and K bands, while those two grids agree with each other within 0.2 km/s; the CO band and the atomic lines of the same BT-Settl spectra agree with them, so it is the water line list and not a wavelength zero point.
+They are 2 to 7 km/s blue of those of NewEra and Sonora Diamondback in the H and K bands (cross-correlation of models of the same Teff, 1600–3000 K, at log g 5 and R 45 000: 2.6 km/s at 1.48–1.56 µm, 6.4 km/s at 1.70–1.80 µm and 5.1 km/s at 1.98–2.19 µm for BT-Settl-CIFIST), while those two grids agree with each other within 0.1 km/s; the CO band and the atomic lines of the same BT-Settl spectra agree with them, so it is the water line list and not a wavelength zero point.
 For M7 to M8.5 dwarfs we measured median offsets from the literature of −0.3 km/s (APOGEE, 11 stars) and −0.8 km/s (IGRINS, 5 stars) with NewEra, against +3.2 and +3.4 km/s with BT-Settl.
 We do not recommend listing a BT-Settl grid with another one there: offered both, the fit chose BT-Settl for 3 of the 11 APOGEE stars, whose RVs moved by +2 to +7 km/s.
-The `sand` grid has the same blue water lines as BT-Settl, so it is advised only for metal-poor objects.
+The `sand` grid has blue water lines too (by 2 to 6 km/s in H and K, measured at its [M/H] of +0.1), so it is advised only for metal-poor objects.
+Their RVs from H and K spectra come out high by about as much, and the total error does not include it: `sys_template` compares models of one grid.
 `phoenix-newera` serves the M dwarfs from 2300 K, and `sonora-diamondback`, whose clouds shape the L dwarfs, takes over below (the two overlap at 2300–2400 K).
 
 For L dwarfs (a Teff prior of 1500–2300 K) in optical spectra below R 4500 we recommend `bt-settl-cifist`.
