@@ -193,6 +193,11 @@ The depths of the water lines matter as well.
 At R 2602 the water lines beside the Na I doublet moved the line centring of an M8 model star from −2 to +13 km/s between −60 and +60 km/s, partly because the line windows stayed at rest.
 With the windows moving with the star and the measured absorption divided out, it stays within 2 km/s.
 
+At high resolution the line windows had the opposite fault: they were widened to as much as 200 km/s and took in the blends beside the Na I doublet.
+On noise-free NewEra and Diamondback stars of 1800 to 2600 K this moved Na I 8185 by about −5 and Na I 8197 by about +3 km/s.
+The windows now keep to the line's core (60 km/s at most), which leaves 1 to 2 km/s for stars that rotate at up to 40 km/s.
+In UVES spectra of L dwarfs the two lines then agree with each other (+1.5 km/s each against the literature, before +0.4 and +2.9).
+
 ### J1745−1640 line centring
 
 Line centring is model-free by default: its RVs come from the NIST rest wavelengths alone, with no template, so it is the template-independent cross-check of CCF and the template fit, whose agreement would otherwise rest on the same models.
